@@ -1,0 +1,591 @@
+"""Windows tray client for the capture-free live trial."""
+import ctypes as ct
+from datetime import datetime
+import os
+import sys
+import time
+import winsound
+from copy import deepcopy
+from PySide6.QtCore import Qt, QThread, Signal, QTimer, QLockFile
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QPen, QFont
+from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
+    QDialog,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
+    QSystemTrayIcon,QMenu,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
+from eyecare.live import Live,DATA,NAMES,LABEL,ELIGIBLE,category,defaults,read,save,validate
+from eyecare.focus import foreground_exe
+from eyecare.silent_trial import Summary, Baselines, library
+
+PREF=DATA/"preferences.json"
+STATE=DATA/"totals.json"
+STYLE="""
+QWidget{color:#193d37;font:10pt "Microsoft YaHei UI";background:#f5f7f4}
+QLabel{background:transparent}
+QLabel#title{font-size:21pt;font-weight:600}
+QLabel#big{font-size:17pt;font-weight:600}
+QLabel#muted{color:#506a65;font-size:9pt}
+QFrame#card{background:white;border:1px solid #d9e6df;border-radius:14px}
+QPushButton,QLineEdit,QSpinBox,QComboBox{border:1px solid #c1d6ce;background:white;
+ border-radius:7px;padding:7px 10px;min-height:19px}
+QPushButton:hover{background:#e2f1ec} QPushButton:disabled{color:#9aafa7;background:#f0f3f1}
+QPushButton#primary{background:#196956;color:white;border:1px solid #196956}
+QPushButton#primary:hover{background:#115343}
+QMenu{background:white;padding:5px} QMenu::item{padding:8px 24px} QMenu::item:selected{background:#d9efe6}
+QTabWidget::pane{border:none}QTabBar::tab{padding:9px 15px}QTabBar::tab:selected{color:#12674f;background:white}
+QProgressBar{border:none;background:#e0ece6;border-radius:4px;max-height:8px;min-height:8px}
+QProgressBar::chunk{background:#398570;border-radius:4px}
+QTableWidget{background:white;gridline-color:#dfebe6}
+"""
+def label(text="",name=""):
+    obj=QLabel(text)
+    obj.setObjectName(name)
+    obj.setWordWrap(True)
+    obj.setTextFormat(Qt.PlainText)
+    return obj
+
+
+def button(text,fn,primary=False):
+    b=QPushButton(text)
+    if primary:b.setObjectName("primary")
+    b.clicked.connect(lambda:fn())
+    return b
+
+
+def row(parent,*widgets):
+    box=QHBoxLayout()
+    for w in widgets:box.addWidget(w)
+    parent.addLayout(box)
+    return box
+
+
+def icon():
+    pix=QPixmap(64,64)
+    pix.fill(Qt.transparent)
+    p=QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor("#196956"))
+    p.drawEllipse(1,1,62,62)
+    p.setPen(QPen(QColor("#e5fff3"),4))
+    p.drawEllipse(11,19,42,26)
+    p.setBrush(QColor("#d4f096"))
+    p.drawEllipse(26,26,12,12)
+    p.end()
+    return QIcon(pix)
+
+
+def secs(v):
+    return f"{v//3600} 小时 {(v%3600)//60} 分" if v>=3600 else f"{v//60} 分 {v%60} 秒"
+
+
+def allowed_now():
+    state=ct.c_int()
+    return ct.windll.shell32.SHQueryUserNotificationState(ct.byref(state))==0 and state.value==5
+
+
+class Probe(QThread):
+    sampleReady=Signal(object)
+    failed=Signal()
+    def run(self):
+        try:
+            lib=library()
+            lib.beginProbe()
+            try:
+                while not self.isInterruptionRequested():
+                    before=foreground_exe()
+                    s=Summary()
+                    lib.sample(ct.byref(s))
+                    after=foreground_exe()
+                    self.sampleReady.emit((datetime.now().replace(microsecond=0),before,after,s,
+                                           lib.controllerChanges(),lib.singleController()))
+            finally:
+                lib.endProbe()
+        except Exception:
+            self.failed.emit()
+
+
+class Preferences(QDialog):
+    def __init__(self,parent,c):
+        super().__init__(parent)
+        self.setWindowTitle("提醒设置")
+        self.resize(540,540)
+        self.cfg=deepcopy(c)
+        layout=QVBoxLayout(self)
+        tabs=QTabWidget()
+        layout.addWidget(tabs)
+        def tab(name):
+            page=QWidget()
+            form=QFormLayout(page)
+            form.setSpacing(10)
+            tabs.addTab(page,name)
+            return form
+        f=tab("提醒")
+        self.fields={}
+        for key,title in (("enabled","开启真实提醒"),("sound","提醒时播放提示音")):
+            self.fields[key]=QCheckBox(title)
+            self.fields[key].setChecked(c[key])
+            f.addRow(self.fields[key])
+        self.mode=QComboBox()
+        self.mode.addItems(["有效休息后轮换","仅固定计时","仅自适应"])
+        self.mode.setCurrentIndex(["rotate","fixed","adaptive"].index(c["strategy"]))
+        f.addRow("策略",self.mode)
+        self.cap=QComboBox()
+        self.cap.addItems(["关闭","被动角落提示"])
+        self.cap.setCurrentIndex(int(c["ceiling"]=="passive"))
+        f.addRow("提示上限",self.cap)
+        self.numbers={}
+        for k,title,unit in [("fixed_s","固定间隔",60),("adaptive_s","自适应基准",60),
+                            ("minimum_s","最短提醒间隔",60),("snooze_s","稍后提醒",60),
+                            ("cooldown_s","忽略后冷却",60),("max_break_s","最长休息建议",1),
+                            ("night_start","夜间开始",0),("night_end","夜间结束",0)]:
+            box=QSpinBox()
+            box.setRange(1,1440) if unit else box.setRange(0,23)
+            box.setSuffix({0:" 时",60:" 分钟",1:" 秒"}[unit])
+            box.setValue(c[k]//(unit or 1))
+            f.addRow(title,box)
+            self.numbers[k]=(box,unit or 1)
+        apps=tab("应用")
+        self.all=QCheckBox("允许所有可识别的普通应用")
+        self.all.setChecked(c["all_apps"])
+        apps.addRow(self.all)
+        apps.addRow(label("关闭此项后只允许编辑器和 PDF 阅读器。游戏、应用例外、未能识别进程或系统不允许通知时均静默。每行可填多个 .exe 文件名，用英文逗号分隔。","muted"))
+        self.names={}
+        for k,title in [("code","编辑器"),("pdf","PDF 阅读器"),("fight","格斗游戏"),("fps","FPS 游戏"),("exclude","静默例外")]:
+            self.names[k]=QLineEdit(", ".join(c["exclude"] if k=="exclude" else c["apps"][k]))
+            apps.addRow(title,self.names[k])
+        acts=tab("活动")
+        acts.addRow(label("按列表顺序推荐。夜间仅提供室内安静活动。","muted"))
+        self.checks=[]
+        for a in c["activities"]:
+            day,night=QCheckBox("白天"),QCheckBox("夜间")
+            day.setChecked(a.get("day",True))
+            night.setChecked(a["night"])
+            if "窗外" in a["name"]:night.setEnabled(False)
+            line=QHBoxLayout()
+            line.addWidget(day);line.addWidget(night)
+            acts.addRow(f'{a["name"]} · {a["seconds"]} 秒',line)
+            self.checks.append((day,night))
+        row(layout,button("取消",self.reject),button("保存设置",self.apply,True))
+
+    def apply(self):
+        c=deepcopy(self.cfg)
+        for k,b in self.fields.items():c[k]=b.isChecked()
+        c["strategy"]=["rotate","fixed","adaptive"][self.mode.currentIndex()]
+        c["ceiling"]=["off","passive"][self.cap.currentIndex()]
+        for k,(b,unit) in self.numbers.items():c[k]=b.value()*unit
+        c["all_apps"]=self.all.isChecked()
+        for k,b in self.names.items():
+            names=[n.strip().casefold() for n in b.text().replace("，",",").split(",") if n.strip()]
+            if any(not n.endswith(".exe") or "/" in n or "\\" in n for n in names):
+                QMessageBox.warning(self,"无法保存","请填写 .exe 文件名，不含路径。")
+                return
+            if k=="exclude":c[k]=names
+            else:c["apps"][k]=names
+        for a,(day,night) in zip(c["activities"],self.checks):
+            a.update(day=day.isChecked(),night=night.isChecked())
+        try:
+            validate(c)
+            for period in ("day","night"):
+                if not any(a[period] and a["seconds"]<=c["max_break_s"] for a in c["activities"]):
+                    raise ValueError("请为白天和夜间各保留一项符合最长时长的活动。")
+        except ValueError as e:
+            QMessageBox.warning(self,"请检查设置",str(e))
+            return
+        self.cfg=c
+        self.accept()
+
+
+class Cue(QWidget):
+    def __init__(self):
+        flags=Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput
+        super().__init__(None,flags)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setFixedWidth(360)
+        box=QVBoxLayout(self)
+        box.setContentsMargins(20,16,20,16)
+        self.heading=label("","big")
+        self.details=label()
+        box.addWidget(self.heading)
+        box.addWidget(self.details)
+        box.addWidget(label("从托盘选择开始、稍后或忽略","muted"))
+        self.timeout=QTimer(self)
+        self.timeout.setSingleShot(True)
+        self.timeout.timeout.connect(self.hide)
+
+    def present(self,title,details):
+        self.heading.setText(title)
+        self.details.setText(details)
+        self.adjustSize()
+        screen=QApplication.primaryScreen().availableGeometry()
+        self.move(screen.right()-self.width()-20,screen.bottom()-self.height()-20)
+        self.show()
+        self.timeout.start(10000)
+
+class Window(QWidget):
+    def __init__(self,testing=False):
+        super().__init__()
+        self.setWindowTitle("歇一会 · Adaptive Eye Care")
+        self.resize(600,460)
+        self.setMinimumWidth(540)
+        self.testing=testing
+        now=datetime.now().replace(microsecond=0)
+        c=read(PREF) if not testing and PREF.exists() else defaults()
+        self.live=Live(c,now,read(STATE) if not testing and STATE.exists() else {})
+        self.levels=Baselines()
+        self.exe=""
+        self.last_app=""
+        self.pad="检测中"
+        self.cue=Cue()
+        self.paused=False
+        self.stamp=0
+        self.exiting=False
+        self.last_save=0
+        self.last_sample=time.monotonic()
+        self.tip_target=""
+        self.problem=""
+        self.worker=None
+        outer=QVBoxLayout(self)
+        outer.setContentsMargins(24,22,24,20)
+        outer.setSpacing(12)
+        head=QHBoxLayout()
+        head.addWidget(label("歇一会","title"))
+        head.addStretch()
+        self.pause_button=button("暂停提醒",self.toggle)
+        head.addWidget(self.pause_button)
+        head.addWidget(button("设置",self.settings))
+        outer.addLayout(head)
+        self.info=label("","muted")
+        outer.addWidget(self.info)
+        card=QFrame()
+        card.setObjectName("card")
+        panel=QVBoxLayout(card)
+        panel.setContentsMargins(18,17,18,17)
+        self.next=label("","big")
+        self.why=label()
+        self.times=label("","muted")
+        self.progress=QProgressBar()
+        self.progress.setTextVisible(False)
+        panel.setSpacing(12)
+        for w in (self.next,self.progress,self.why,self.times):panel.addWidget(w)
+        outer.addWidget(card)
+        self.activity=label()
+        outer.addWidget(self.activity)
+        self.start=button("开始休息",lambda:self.act("start"),True)
+        self.swap=button("换一个",lambda:self.act("replace"))
+        self.later=button("稍后",lambda:self.act("snooze"))
+        self.ignore=button("忽略",lambda:self.act("ignore"))
+        row(outer,self.start,self.swap,self.later,self.ignore)
+        self.done=button("确认完成",lambda:self.act("complete"),True)
+        self.abort=button("中断休息",lambda:self.act("interrupt"))
+        row(outer,self.done,self.abort)
+        self.review=QFrame()
+        self.review.setObjectName("card")
+        form=QVBoxLayout(self.review)
+        form.addWidget(label("上次提醒反馈 · 自愿填写","muted"))
+        self.timing=QComboBox()
+        self.timing.addItems(["合适","太早","太晚"])
+        self.score=QComboBox()
+        self.score.addItems(["1 · 不打扰","2","3","4","5 · 很打扰"])
+        row(form,self.timing,self.score,button("记录反馈",self.rate))
+        outer.addWidget(self.review)
+        outer.addStretch()
+        row(outer,button("纠正场景",self.correct),button("记录漏提醒",self.missed),
+            button("查看对比",self.report))
+        self.footer=label("","muted")
+        outer.addWidget(self.footer)
+        self.tray=QSystemTrayIcon(QApplication.windowIcon(),self)
+        self.menu=QMenu()
+        self.actions={}
+        for k,text,fn in [
+            ("open","查看状态",self.open_status),("start","开始休息",lambda:self.act("start")),
+            ("complete","确认完成",lambda:self.act("complete")),("interrupt","中断休息",lambda:self.act("interrupt")),
+            ("snooze","稍后提醒",lambda:self.act("snooze")),("ignore","忽略",lambda:self.act("ignore")),
+            ("replace","更换活动",lambda:self.act("replace")),("pause","暂停提醒",self.toggle),
+            ("settings","设置",self.settings),("exit","退出",self.shutdown)]:
+            self.actions[k]=self.menu.addAction(text,fn)
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self.activate)
+        self.guard=QTimer(self)
+        self.guard.timeout.connect(self.check_cue)
+        self.guard.start(150)
+        self.refresh()
+        if not testing:
+            self.tray.show()
+            self.worker=Probe(self)
+            self.worker.sampleReady.connect(self.sample)
+            self.worker.failed.connect(self.fail)
+            self.worker.start()
+
+    def activate(self,reason):
+        if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick):self.open_status()
+
+    def open_status(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def closeEvent(self,event):
+        if not self.exiting and QSystemTrayIcon.isSystemTrayAvailable():
+            event.ignore()
+            self.hide()
+        else:
+            self.shutdown()
+
+    def shutdown(self):
+        if self.exiting:return
+        self.exiting=True
+        self.guard.stop()
+        self.cue.hide()
+        self.tray.hide()
+        if self.worker:
+            self.worker.requestInterruption()
+            self.worker.wait()
+        self.persist()
+        QApplication.quit()
+
+    def persist(self):
+        if not self.testing:
+            try:
+                save(STATE,self.live.snapshot())
+            except OSError:
+                self.problem="本地统计无法保存，已暂停提醒。请检查存储权限。"
+                self.cue.hide()
+        self.last_save=self.live.t
+
+    def fail(self):
+        self.problem="采集模块不可用，已停止提醒。请检查 silent/aggregate.dll。"
+        self.paused=True
+        self.live.cancel()
+        self.cue.hide()
+        self.refresh()
+
+    def enabled(self):
+        c=self.live.c
+        return not self.paused and c["enabled"] and c["ceiling"]!="off" and not self.problem
+
+    def can_deliver(self,exe):
+        return (self.enabled() and bool(exe) and category(exe,self.live.c) in ELIGIBLE
+                and allowed_now() and foreground_exe()==exe and not self.exiting)
+
+    def check_cue(self):
+        if self.cue.isVisible() and (not self.can_deliver(self.tip_target)
+                or time.monotonic()-self.last_sample>2.5):
+            self.cue.hide()
+
+    def sample(self,data):
+        now,before,exe,s,pad,slot=data
+        if self.exiting or (datetime.now()-now).total_seconds()>2.5:return
+        self.last_sample=time.monotonic()
+        m=self.live
+        self.pad="XInput 已连接" if pad>=0 else ("多个控制器，已跳过" if slot==-2 else "手柄未就绪")
+        own=QApplication.activeWindow() is not None
+        ctx=category(exe,m.c)
+        if s.session!=1:
+            ctx="locked" if s.session==0 else "missing"
+        elif own:
+            ctx="assistant"
+        elif before!=exe:
+            ctx="unknown"
+        elif ctx in ELIGIBLE and not allowed_now():
+            ctx="busy"
+        if ctx!="assistant" and before==exe and exe and s.session==1:
+            self.last_app=exe
+        if before!=exe or s.session!=1:s.valid=0
+        level=self.levels.level(ctx,s,pad)
+        self.exe=exe
+        if m.prompt and m.t-self.stamp>=90:
+            key=m.prompt
+            m.add(key,"unanswered")
+            m.cancel()
+            m.block=max(m.block,m.t+m.c["cooldown_s"])
+        delivery=m.step(now,ctx,level,lambda:self.can_deliver(exe))
+        if delivery:
+            self.timing.setCurrentIndex(0)
+            self.score.setCurrentIndex(0)
+            self.tip_target=exe
+            self.stamp=m.t
+            a=m.choice()
+            self.cue.present(f'{a["name"]} · {a["seconds"]} 秒',self.reason())
+            if m.c["sound"] and self.can_deliver(exe):
+                winsound.PlaySound("SystemAsterisk",winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
+        elif not m.prompt:
+            self.cue.hide()
+        if delivery or m.t-self.last_save>=30:self.persist()
+        self.refresh()
+
+    def reason(self):
+        m=self.live
+        if m.active:
+            return f"连续使用约 {secs(m.u.streak)}，其中高输入 {secs(m.u.high)}。根据使用负荷估算。"
+        return f"连续使用约 {secs(m.u.streak)}，固定间隔 {m.c['fixed_s']//60} 分钟。"
+
+    def refresh(self):
+        m=self.live
+        rest=bool(m.rest)
+        prompt=bool(m.prompt)
+        on=self.enabled()
+        shown_ctx=LABEL[m.ctx] if m.ctx!="assistant" else "最近 · "+LABEL[category(self.last_app,m.c)]
+        self.info.setText(f"{NAMES[m.active]}策略　·　{shown_ctx}　·　{self.pad}　·　{'有声' if m.c['sound'] else '静音'}")
+        self.times.setText(f"今日已记录 {secs(m.u.daily)}　　上次有效休息 {m.u.last}")
+        text=self.reason()
+        if rest:
+            _,start,a=m.rest
+            elapsed=m.t-start
+            title="休息中　"+secs(elapsed)
+            text="建议时间已到，请确认完成或中断。" if elapsed>=a["seconds"] else "还剩 "+secs(a["seconds"]-elapsed)
+        elif not on:title="提醒已暂停"
+        elif prompt:title="可以休息一会了"
+        elif m.estimate():title="预计 "+secs(m.estimate())+" 后提醒"
+        else:title="等待合适时机"
+        if not rest and not prompt and m.ctx not in ELIGIBLE and m.ctx!="assistant":
+            text+=f" 当前为{LABEL[m.ctx]}，保持静默。"
+        elif not rest and not prompt and m.result and m.result["state"].startswith("推迟"):
+            text+=" "+m.result["state"]
+        target=m.rest[2]["seconds"] if rest else m.c["adaptive_s" if m.active else "fixed_s"]
+        value=elapsed if rest else target-m.estimate()
+        self.progress.setRange(0,target)
+        self.progress.setValue(min(target,max(0,value)))
+        self.next.setText(title)
+        self.why.setText(text)
+        a=m.rest[2] if rest else m.choice()
+        self.activity.setText(f'{"进行中" if rest else "建议活动"}　{a["name"]}　·　{a["seconds"]} 秒' if a else "暂无符合偏好的活动")
+        for w in (self.start,self.swap,self.later,self.ignore):w.setVisible(not rest)
+        self.start.setEnabled(bool(a))
+        self.done.setVisible(rest)
+        self.abort.setVisible(rest)
+        self.later.setEnabled(prompt)
+        self.ignore.setEnabled(prompt)
+        self.review.setVisible(bool(m.feedback))
+        self.pause_button.setText("暂停提醒" if on else "恢复提醒")
+        self.actions["pause"].setText(self.pause_button.text())
+        for k in ("snooze","ignore"):self.actions[k].setEnabled(prompt)
+        for k in ("complete","interrupt"):self.actions[k].setVisible(rest)
+        for k in ("start","replace"):self.actions[k].setVisible(not rest)
+        self.actions["start"].setEnabled(bool(a))
+        self.tray.setToolTip(f"歇一会 · {title}\n{self.activity.text()}")
+        self.footer.setText(self.problem or "本地估计 · 不截图 · 关闭窗口后留在托盘，右键可退出")
+
+    def act(self,what):
+        if what=="start" and not self.live.choice():return
+        self.live.action(what)
+        self.cue.hide()
+        self.persist()
+        self.refresh()
+
+    def toggle(self):
+        if not self.live.c["enabled"] or self.live.c["ceiling"]=="off":
+            self.settings()
+            return
+        self.paused=not self.paused
+        self.live.cancel()
+        self.cue.hide()
+        self.refresh()
+
+    def settings(self):
+        dlg=Preferences(self,self.live.c)
+        if dlg.exec():
+            save(PREF,dlg.cfg)
+            self.live.change_settings(dlg.cfg)
+            self.cue.hide()
+            self.refresh()
+
+    def rate(self):
+        self.live.rate(["ok","early","late"][self.timing.currentIndex()],self.score.currentIndex()+1)
+        self.persist()
+        self.refresh()
+
+    def missed(self):
+        m=self.live
+        ctx=category(self.last_app,m.c)
+        m.add(f"{m.active}/{ctx}","missed")
+        self.persist()
+        self.footer.setText("已记录一次漏提醒 · "+LABEL[ctx])
+
+    def correct(self):
+        exe=self.last_app
+        if not exe:
+            self.footer.setText("还没有识别到外部应用，请先切换到目标应用。")
+            return
+        dlg=QDialog(self)
+        dlg.setWindowTitle("纠正最近的应用场景")
+        box=QVBoxLayout(dlg)
+        box.addWidget(label("最近应用　"+exe))
+        items=["code","pdf","fight","fps","muted","other"]
+        cb=QComboBox()
+        cb.addItems([LABEL[k] for k in items])
+        box.addWidget(cb)
+        box.addWidget(button("保存并应用",dlg.accept,True))
+        if dlg.exec():
+            new=items[cb.currentIndex()]
+            c=deepcopy(self.live.c)
+            for group in [*c["apps"].values(),c["exclude"]]:
+                if exe in group:group.remove(exe)
+            if new=="muted":c["exclude"].append(exe)
+            elif new!="other":c["apps"][new].append(exe)
+            self.live.correct(new,category(exe,c=self.live.c))
+            self.live.change_settings(c)
+            self.cue.hide()
+            save(PREF,c)
+            self.persist()
+            self.refresh()
+
+    def report(self):
+        dlg=QDialog(self)
+        dlg.setWindowTitle("实际提醒与静默预测")
+        dlg.resize(940,490)
+        layout=QVBoxLayout(dlg)
+        layout.addWidget(label("完成率按已确认完成 ÷ 开始计算。静默预测不计入实际提示或评分。","muted"))
+        heads=["策略 / 场景","提示","预测","开始","完成","完成率","中断","稍后","忽略","过早","过晚","遗漏","打扰 / 5","最长等待"]
+        rows=[(k,r) for k,r in self.live.stats.items() if any(r.values())]
+        table=QTableWidget(len(rows),len(heads))
+        table.setHorizontalHeaderLabels(heads)
+        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        for i,(k,r) in enumerate(rows):
+            name="手动" if k=="manual" else NAMES[int(k[0])]+" / "+LABEL[k[2:]]
+            vals=[name,*[r.get(x,0) for x in ("shown","shadow","start","complete")],
+                  f'{r.get("complete",0)/r["start"]:.0%}' if r.get("start") else "—",
+                  *[r.get(x,0) for x in ("interrupt","snooze","ignore","early","late","missed")],
+                  f'{r["rating"]/r["rated"]:.1f}' if r.get("rated") else "—",secs(r.get("wait",0))]
+            for j,v in enumerate(vals):table.setItem(i,j,QTableWidgetItem(str(v)))
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        layout.addWidget(table)
+        layout.addWidget(label("最近纠正记录","muted"))
+        for e in self.live.errors[-4:]:
+            layout.addWidget(label(e["day"]+"　"+LABEL[e["key"][2:]]+" → "+LABEL[e["actual"]]))
+        dlg.exec()
+
+
+def main():
+    app=QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
+    app.setStyleSheet(STYLE)
+    app.setWindowIcon(icon())
+    DATA.mkdir(parents=True,exist_ok=True)
+    endpoint="AdaptiveEyeCare-"+os.environ.get("USERNAME","local")
+    lock=QLockFile(str(DATA/"app.lock"))
+    if not lock.tryLock(0):
+        client=QLocalSocket()
+        client.connectToServer(endpoint)
+        if client.waitForConnected(800):
+            client.disconnectFromServer()
+        else:
+            QMessageBox.information(None,"歇一会","助手已在运行，请从系统托盘打开。")
+        return
+    w=Window()
+    server=QLocalServer(app)
+    server.setSocketOptions(QLocalServer.UserAccessOption)
+    def reopen():
+        while server.hasPendingConnections():
+            client=server.nextPendingConnection()
+            client.close()
+            client.deleteLater()
+        w.open_status()
+    server.newConnection.connect(reopen)
+    server.listen(endpoint)
+    app.aboutToQuit.connect(w.shutdown)
+    if "--tray" not in sys.argv or not QSystemTrayIcon.isSystemTrayAvailable():
+        w.show()
+    app.exec()
+
+
+if __name__=="__main__":main()

@@ -1,0 +1,1 @@
+# One executable basename per line. All non-excluded windows on the selected display are in scope only with --monitor.
