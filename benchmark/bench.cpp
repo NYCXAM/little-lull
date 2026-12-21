@@ -216,6 +216,7 @@ struct Pipeline{
     com_ptr<ID3D11UnorderedAccessView> uav;
     float previous[16]{};
     bool have=false;
+    int cues=0;
     explicit Pipeline(Device& device):d(device){
         const char* code=R"(
 Texture2D<float4> src:register(t0);
@@ -289,6 +290,8 @@ void main(uint3 p:SV_DispatchThreadID){
             if(avg<0.001f || !isfinite(contrast) || (have && delta>2*W*H)){
                 d.ctx->Unmap(staging.get(),0);throw runtime_error("invalid_summary");
             }
+            // Experimental indicators only, not luminance or measured strain.
+            cues=int(avg>=.75f)+int(contrast>=.30f)+int(have && delta>=.70f*W*H);
             have=true;
         }
         d.ctx->Unmap(staging.get(),0);
@@ -449,6 +452,43 @@ void run(Output& o,Scene& scene,Device& device,Pipeline& pipe,Gpu& gpu,bool wgc,
         p(s.acq,.5),p(s.dispatch,.5),p(s.read,.5),p(s.analyze,.5),p(s.draw,.95),p(s.draw,.99),p(s.latency,.5),p(s.latency,.95),p(s.attempts,.5),systemCpu,gpu.system,gpu.systemCopy);
     fflush(stdout);
 }
+// Optional IPC stream for the isolated shadow trial. No window, overlay or image output.
+void shadow(Output& o,bool wgc,int seconds,int interval){
+    if(GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))!=FILE_TYPE_PIPE)
+        throw runtime_error("pipe_required");
+    MONITORINFO mi{sizeof(MONITORINFO)};
+    if(!GetMonitorInfoW(o.desc.Monitor,&mi) || !(mi.dwFlags&MONITORINFOF_PRIMARY))
+        throw runtime_error("not_primary");
+    Guard guard{o.desc.DesktopCoordinates,nullptr};
+    auto gate=[&]{
+        checkEnabled();checkOutput(o);
+        if(!guard.isolated())throw runtime_error("shared_display");
+    };
+    gate();
+    Device device(o);Pipeline pipe(device);Source source;
+    source.open(wgc,device,o,nullptr);
+    int slow=0;
+    double start=ms(),next=start+150;
+    while(ms()-start<seconds*1000.){
+        gate();
+        if(ms()<next){Sleep(40);continue;}
+        double ts=ms();
+        auto frame=source.next();
+        if(!frame && ms()-next<300){Sleep(10);continue;}
+        int indicators=-1;
+        if(frame){
+            gate();
+            pipe.dispatch(frame.get());frame=nullptr;source.release();
+            double read=0,analysis=0;
+            pipe.read(true,read,analysis);
+            trackCost(ms()-ts,slow);
+            indicators=pipe.cues;
+        }else pipe.have=false;
+        if(printf("%d\n",indicators)<0 || fflush(stdout))return;
+        next+=interval;
+        if(next<ms())next=ms()+interval;
+    }
+}
 int main(int argc,char** argv){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     init_apartment(apartment_type::multi_threaded);
@@ -479,13 +519,15 @@ int main(int argc,char** argv){
             return 0;
         }
         bool preflight=argc==8 && string(argv[7])=="--check-monitor-only";
-        monitorMode=preflight || (argc==8 && string(argv[7])=="--monitor");
+        bool stream=argc==8 && string(argv[7])=="--shadow-monitor";
+        monitorMode=stream || preflight || (argc==8 && string(argv[7])=="--monitor");
         if((argc!=7 && !monitorMode) || string(argv[1])!="--enable")throw runtime_error("capture_disabled");
         string api=argv[2];bool wgc=api=="wgc";
         if(!wgc && api!="dxgi")throw runtime_error("bad_api");
         auto o=outputs().at(stoul(argv[3]));
         int reps=stoi(argv[4]),duration=stoi(argv[5]),interval=stoi(argv[6]);
-        if(reps<1||reps>10||duration<1000||duration>60000||interval<250||interval>duration-500)
+        if(stream ? (reps!=1||duration<5||duration>3600||interval<1000||interval>10000)
+                  : (reps<1||reps>10||duration<1000||duration>60000||interval<250||interval>duration-500))
             throw runtime_error("bad_parameters");
         checkEnabled();checkOutput(o);
         // Load immutable exclusions for this trial before any session starts.
@@ -507,6 +549,19 @@ int main(int argc,char** argv){
         if(!exclusions.eof())throw runtime_error("invalid_exclusions");
         if((monitorMode||!wgc) && !Guard{o.desc.DesktopCoordinates,nullptr}.isolated())throw runtime_error("shared_display");
         if(preflight){puts("eligible");return 0;}
+        if(stream){
+            wchar_t names[8192]{};
+            auto lenNames=GetEnvironmentVariableW(L"EYE_EXCLUSIONS",names,8192);
+            if(lenNames>=8192)throw runtime_error("invalid_exclusions");
+            wstring all(names);
+            for(size_t i=0;i<all.size();){
+                auto end=all.find(L'|',i);
+                excluded.push_back(all.substr(i,end-i));
+                if(end==wstring::npos)break;
+                i=end+1;
+            }
+            shadow(o,wgc,duration,interval);return 0;
+        }
         Scene scene(o.desc.DesktopCoordinates);scene.draw(0);
         Device device(o);Pipeline pipe(device);Gpu gpu;
         puts("api,rep,stage,elapsed_ms,cpu_core_pct,gpu_sum_pct,gpu_copy_pct,before_mb,active_mb,after_mb,samples,misses,discarded,wall_p50,wall_p95,acquire_p50,dispatch_p50,read_p50,analysis_p50,draw_p95,draw_p99,latency_p50,latency_p95,attempts_p50,system_cpu,system_gpu,system_copy");

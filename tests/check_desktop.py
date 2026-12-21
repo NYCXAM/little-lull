@@ -17,7 +17,8 @@ def check():
     w.tray.show()
     app.processEvents()
     assert w.tray.isVisible()
-    w.actions["start"].trigger()
+    with patch.object(w,"open_status"):
+        w.actions["start"].trigger()
     assert w.live.rest
     w.actions["interrupt"].trigger()
     assert not w.live.rest
@@ -25,7 +26,7 @@ def check():
     dlg.apply()
     assert dlg.cfg["sound"] and dlg.cfg["all_apps"]
     assert w.cue.windowFlags() & Qt.WindowDoesNotAcceptFocus
-    assert w.cue.windowFlags() & Qt.WindowTransparentForInput
+    assert not w.cue.windowFlags() & Qt.WindowTransparentForInput
     with patch("eyecare.desktop.foreground_exe",return_value="code.exe"),patch("eyecare.desktop.allowed_now",return_value=True),patch("eyecare.desktop.winsound.PlaySound") as sound:
         w.live.c["adaptive_s"]=1
         w.live.block=0

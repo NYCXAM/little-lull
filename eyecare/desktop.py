@@ -2,6 +2,7 @@
 import ctypes as ct
 from datetime import datetime
 import os
+import math
 import sys
 import time
 import winsound
@@ -10,7 +11,7 @@ from PySide6.QtCore import Qt, QThread, Signal, QTimer, QLockFile
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QPen, QFont
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-    QDialog,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
+    QDialog,QStackedWidget,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
     QSystemTrayIcon,QMenu,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 from eyecare.live import Live,DATA,NAMES,LABEL,ELIGIBLE,category,defaults,read,save,validate
 from eyecare.focus import foreground_exe
@@ -21,6 +22,7 @@ STATE=DATA/"totals.json"
 STYLE="""
 QWidget{color:#193d37;font:10pt "Microsoft YaHei UI";background:#f5f7f4}
 QLabel{background:transparent}
+QLabel#clock{font:600 58pt "Segoe UI";color:#135946}
 QLabel#title{font-size:21pt;font-weight:600}
 QLabel#big{font-size:17pt;font-weight:600}
 QLabel#muted{color:#506a65;font-size:9pt}
@@ -196,30 +198,98 @@ class Preferences(QDialog):
 
 
 class Cue(QWidget):
+    """A normal desktop notification. Game experiments use a separate pass-through surface."""
+    startRequested=Signal()
+    dismissed=Signal()
+
     def __init__(self):
-        flags=Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput
+        flags=Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus
         super().__init__(None,flags)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedWidth(360)
+        self.setFixedWidth(372)
+        self.setObjectName("notice")
+        self.setStyleSheet("QWidget#notice{background:#f8fbf8;border:1px solid #b4d7c7}")
         box=QVBoxLayout(self)
-        box.setContentsMargins(20,16,20,16)
+        box.setContentsMargins(20,17,20,18)
+        box.setSpacing(10)
         self.heading=label("","big")
         self.details=label()
+        self.hint=label("点击其他区域关闭","muted")
+        for child in (self.heading,self.details,self.hint):
+            child.setAttribute(Qt.WA_TransparentForMouseEvents)
         box.addWidget(self.heading)
         box.addWidget(self.details)
-        box.addWidget(label("从托盘选择开始、稍后或忽略","muted"))
+        self.begin=button("开始休息",self.startRequested.emit,True)
+        self.begin.setFocusPolicy(Qt.NoFocus)
+        row(box,self.hint,self.begin)
         self.timeout=QTimer(self)
         self.timeout.setSingleShot(True)
-        self.timeout.timeout.connect(self.hide)
+        self.timeout.timeout.connect(self.dismiss)
+        self.reminder=False
 
-    def present(self,title,details):
+    def nativeEvent(self,event_type,message):
+        if sys.platform=="win32" and bytes(event_type)==b"windows_generic_MSG":
+            from ctypes.wintypes import MSG
+            # WM_MOUSEACTIVATE: receive this click without first activating the toast.
+            if MSG.from_address(int(message)).message==0x0021:
+                return True,3  # MA_NOACTIVATE
+        return super().nativeEvent(event_type,message)
+
+    def hideEvent(self,event):
+        self.timeout.stop()
+        super().hideEvent(event)
+
+    def mouseReleaseEvent(self,event):
+        self.dismiss()
+        event.accept()
+
+    def dismiss(self):
+        if not self.isVisible():return
+        self.hide()
+        if self.reminder:self.dismissed.emit()
+
+    def present(self,title,details,*,reminder=True):
+        self.reminder=reminder
         self.heading.setText(title)
         self.details.setText(details)
+        self.begin.setVisible(reminder)
+        self.hint.setText("点击其他区域关闭" if reminder else "点击关闭")
+        self.layout().activate()
         self.adjustSize()
         screen=QApplication.primaryScreen().availableGeometry()
         self.move(screen.right()-self.width()-20,screen.bottom()-self.height()-20)
         self.show()
         self.timeout.start(10000)
+
+
+class RestPage(QWidget):
+    def __init__(self,finish,interrupt):
+        super().__init__()
+        layout=QVBoxLayout(self)
+        layout.setContentsMargins(38,32,38,28)
+        layout.setSpacing(12)
+        self.activity=label("","big")
+        self.clock=label("","clock")
+        self.note=label("","muted")
+        self.bar=QProgressBar()
+        self.bar.setTextVisible(False)
+        layout.addStretch()
+        for item in (self.activity,self.clock,self.note):
+            item.setAlignment(Qt.AlignCenter)
+            layout.addWidget(item)
+        layout.addWidget(self.bar)
+        layout.addStretch()
+        self.done=button("确认完成",finish,True)
+        self.abort=button("中断休息",interrupt)
+        row(layout,self.abort,self.done)
+
+    def update_clock(self,activity,remaining):
+        self.activity.setText(activity["name"] if remaining else "休息时间到")
+        self.clock.setText(f"{remaining//60:02d}:{remaining%60:02d}")
+        self.note.setText("可以移开视线了，到点会通知你。" if remaining else "准备好后，确认完成这次休息。")
+        self.bar.setRange(0,activity["seconds"])
+        self.bar.setValue(activity["seconds"]-remaining)
+
 
 class Window(QWidget):
     def __init__(self,testing=False):
@@ -237,14 +307,29 @@ class Window(QWidget):
         self.pad="检测中"
         self.cue=Cue()
         self.paused=False
-        self.stamp=0
+        self.deadline=None
+        self.end_pending=False
+        self.alarm=QTimer(self)
+        self.alarm.setSingleShot(True)
+        self.alarm.setTimerType(Qt.PreciseTimer)
+        self.alarm.timeout.connect(self.finish_timer)
+        self.cue.startRequested.connect(self.start_from_cue)
+        self.cue.dismissed.connect(self.dismiss_prompt)
         self.exiting=False
         self.last_save=0
         self.last_sample=time.monotonic()
         self.tip_target=""
         self.problem=""
         self.worker=None
-        outer=QVBoxLayout(self)
+        shell=QVBoxLayout(self)
+        shell.setContentsMargins(0,0,0,0)
+        self.pages=QStackedWidget()
+        shell.addWidget(self.pages)
+        self.dashboard=QWidget()
+        self.pages.addWidget(self.dashboard)
+        self.rest_page=RestPage(lambda:self.act("complete"),lambda:self.act("interrupt"))
+        self.pages.addWidget(self.rest_page)
+        outer=QVBoxLayout(self.dashboard)
         outer.setContentsMargins(24,22,24,20)
         outer.setSpacing(12)
         head=QHBoxLayout()
@@ -275,9 +360,6 @@ class Window(QWidget):
         self.later=button("稍后",lambda:self.act("snooze"))
         self.ignore=button("忽略",lambda:self.act("ignore"))
         row(outer,self.start,self.swap,self.later,self.ignore)
-        self.done=button("确认完成",lambda:self.act("complete"),True)
-        self.abort=button("中断休息",lambda:self.act("interrupt"))
-        row(outer,self.done,self.abort)
         self.review=QFrame()
         self.review.setObjectName("card")
         form=QVBoxLayout(self.review)
@@ -335,6 +417,7 @@ class Window(QWidget):
         if self.exiting:return
         self.exiting=True
         self.guard.stop()
+        self.alarm.stop()
         self.cue.hide()
         self.tray.hide()
         if self.worker:
@@ -367,9 +450,58 @@ class Window(QWidget):
         return (self.enabled() and bool(exe) and category(exe,self.live.c) in ELIGIBLE
                 and allowed_now() and foreground_exe()==exe and not self.exiting)
 
+    def dismiss_prompt(self):
+        if self.live.prompt:
+            self.act("ignore")
+
+    def start_from_cue(self):
+        if not (self.cue.isVisible() and self.cue.reminder and self.live.prompt):return
+        if not self.can_deliver(self.tip_target):
+            self.cue.dismiss()
+            return
+        self.act("start")
+
+    def finish_timer(self):
+        if self.deadline is None or not self.live.rest:return
+        remaining=self.deadline-time.monotonic()
+        if remaining>0:
+            self.alarm.start(max(1,math.ceil(remaining*1000)))
+            return
+        self.deadline=None
+        self.end_pending=self.live.timer_elapsed()
+        self.refresh()
+        self.persist()
+        self.notify_end()
+
+    def notify_end(self):
+        if not self.end_pending or not self.live.finished:return
+        exe=foreground_exe()
+        # Keep the completion available on the rest page in a game or locked session.
+        if (not exe or category(exe,self.live.c) not in ELIGIBLE or not allowed_now()
+                or self.live.ctx in ("locked","missing") or self.exiting or foreground_exe()!=exe):return
+        self.end_pending=False
+        a=self.live.finished[2]
+        self.tip_target=exe
+        self.cue.present("休息时间到",f'{a["name"]} · {a["seconds"]} 秒。可以回来啦。',reminder=False)
+        if self.live.c["sound"]:self.chime()
+
+    @staticmethod
+    def chime():
+        try:
+            winsound.PlaySound("SystemAsterisk",winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
+        except RuntimeError:
+            winsound.MessageBeep()
+
     def check_cue(self):
-        if self.cue.isVisible() and (not self.can_deliver(self.tip_target)
-                or time.monotonic()-self.last_sample>2.5):
+        if self.deadline is not None and self.live.rest:
+            left=max(0,math.ceil(self.deadline-time.monotonic()))
+            self.rest_page.update_clock(self.live.rest[2],left)
+        if not self.cue.isVisible():return
+        if self.cue.reminder:
+            if QApplication.activeWindow() is self or self.menu.isVisible():return
+            if not self.can_deliver(self.tip_target) or time.monotonic()-self.last_sample>2.5:
+                self.cue.dismiss()
+        elif category(foreground_exe(),self.live.c) not in ELIGIBLE or not allowed_now():
             self.cue.hide()
 
     def sample(self,data):
@@ -393,23 +525,17 @@ class Window(QWidget):
         if before!=exe or s.session!=1:s.valid=0
         level=self.levels.level(ctx,s,pad)
         self.exe=exe
-        if m.prompt and m.t-self.stamp>=90:
-            key=m.prompt
-            m.add(key,"unanswered")
-            m.cancel()
-            m.block=max(m.block,m.t+m.c["cooldown_s"])
         delivery=m.step(now,ctx,level,lambda:self.can_deliver(exe))
         if delivery:
             self.timing.setCurrentIndex(0)
             self.score.setCurrentIndex(0)
             self.tip_target=exe
-            self.stamp=m.t
             a=m.choice()
             self.cue.present(f'{a["name"]} · {a["seconds"]} 秒',self.reason())
-            if m.c["sound"] and self.can_deliver(exe):
-                winsound.PlaySound("SystemAsterisk",winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
-        elif not m.prompt:
+            if m.c["sound"] and self.can_deliver(exe):self.chime()
+        elif not m.prompt and self.cue.reminder:
             self.cue.hide()
+        if self.end_pending:self.notify_end()
         if delivery or m.t-self.last_save>=30:self.persist()
         self.refresh()
 
@@ -421,7 +547,8 @@ class Window(QWidget):
 
     def refresh(self):
         m=self.live
-        rest=bool(m.rest)
+        rest=bool(m.rest or m.finished)
+        self.pages.setCurrentWidget(self.rest_page if rest else self.dashboard)
         prompt=bool(m.prompt)
         on=self.enabled()
         shown_ctx=LABEL[m.ctx] if m.ctx!="assistant" else "最近 · "+LABEL[category(self.last_app,m.c)]
@@ -429,10 +556,10 @@ class Window(QWidget):
         self.times.setText(f"今日已记录 {secs(m.u.daily)}　　上次有效休息 {m.u.last}")
         text=self.reason()
         if rest:
-            _,start,a=m.rest
-            elapsed=m.t-start
-            title="休息中　"+secs(elapsed)
-            text="建议时间已到，请确认完成或中断。" if elapsed>=a["seconds"] else "还剩 "+secs(a["seconds"]-elapsed)
+            a=(m.rest or m.finished)[2]
+            left=max(0,math.ceil(self.deadline-time.monotonic())) if self.deadline else 0
+            self.rest_page.update_clock(a,left)
+            title="休息中 · 还剩 "+secs(left) if left else "休息时间到"
         elif not on:title="提醒已暂停"
         elif prompt:title="可以休息一会了"
         elif m.estimate():title="预计 "+secs(m.estimate())+" 后提醒"
@@ -441,18 +568,16 @@ class Window(QWidget):
             text+=f" 当前为{LABEL[m.ctx]}，保持静默。"
         elif not rest and not prompt and m.result and m.result["state"].startswith("推迟"):
             text+=" "+m.result["state"]
-        target=m.rest[2]["seconds"] if rest else m.c["adaptive_s" if m.active else "fixed_s"]
-        value=elapsed if rest else target-m.estimate()
+        target=m.c["adaptive_s" if m.active else "fixed_s"]
+        value=target-m.estimate()
         self.progress.setRange(0,target)
         self.progress.setValue(min(target,max(0,value)))
         self.next.setText(title)
         self.why.setText(text)
-        a=m.rest[2] if rest else m.choice()
+        a=(m.rest or m.finished)[2] if rest else m.choice()
         self.activity.setText(f'{"进行中" if rest else "建议活动"}　{a["name"]}　·　{a["seconds"]} 秒' if a else "暂无符合偏好的活动")
         for w in (self.start,self.swap,self.later,self.ignore):w.setVisible(not rest)
         self.start.setEnabled(bool(a))
-        self.done.setVisible(rest)
-        self.abort.setVisible(rest)
         self.later.setEnabled(prompt)
         self.ignore.setEnabled(prompt)
         self.review.setVisible(bool(m.feedback))
@@ -466,11 +591,24 @@ class Window(QWidget):
         self.footer.setText(self.problem or "本地估计 · 不截图 · 关闭窗口后留在托盘，右键可退出")
 
     def act(self,what):
-        if what=="start" and not self.live.choice():return
+        if what=="start" and (self.live.rest or not self.live.choice()):return
         self.live.action(what)
-        self.cue.hide()
+        if what=="start":
+            duration=self.live.rest[2]["seconds"]
+            self.end_pending=False
+            self.deadline=time.monotonic()+duration
+            self.alarm.start(duration*1000)
+        elif what in ("complete","interrupt"):
+            self.end_pending=False
+            self.deadline=None
+            self.alarm.stop()
+        if what=="replace" and self.live.prompt and self.cue.isVisible():
+            a=self.live.choice()
+            self.cue.heading.setText(f'{a["name"]} · {a["seconds"]} 秒')
+        else:self.cue.hide()
         self.persist()
         self.refresh()
+        if what=="start":self.open_status()
 
     def toggle(self):
         if not self.live.c["enabled"] or self.live.c["ceiling"]=="off":

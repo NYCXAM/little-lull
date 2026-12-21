@@ -62,7 +62,7 @@ class Live:
         self.turn=h.get("turn",1)
         self.block=max(0,int(h.get("block",0)-now.timestamp()))
         self.snooze=max(0,int(h.get("snooze",0)-now.timestamp()))
-        self.prompt=self.rest=self.feedback=None
+        self.prompt=self.rest=self.feedback=self.finished=None
         self.ctx="unknown"
         self.level="unknown"
         self.result=None
@@ -164,6 +164,7 @@ class Live:
                 p.counts["shown"]=prior[2]
                 self.result=r | {"state":"前台变化，已推迟"}
                 continue
+            self.finished=None
             self.prompt=self.feedback=key
             self.idx=0
             self.add(key,"shown")
@@ -175,8 +176,28 @@ class Live:
         choices=options(self.c,self.u.now)
         return choices[self.idx%len(choices)] if choices else None
 
+    def timer_elapsed(self):
+        """Stop crediting time away. Only explicit confirmation counts as completion."""
+        if not self.rest:
+            return False
+        key,_,activity=self.rest
+        self.finished,self.rest=self.rest,None
+        for p in self.p:
+            p.running=False
+        # The monotonic alarm can precede the next 1 Hz usage sample.
+        if activity["seconds"]>=self.c["effective_break_s"] and not self.rotate_pending:
+            self.u.streak=self.u.high=self.u.late=0
+            self.u.gap=False
+            self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
+            self.snooze=0
+            self.rotate_pending=True
+        self.add(key,"elapsed")
+        self.block=max(self.block,self.t+self.c["minimum_s"])
+        return True
+
     def action(self,what):
-        if what=="start" and not self.rest:
+        if what=="start" and not self.rest and self.choice():
+            self.finished=None
             key=self.prompt or "manual"
             self.snooze=0
             self.rest=(key,self.t,self.choice())
@@ -187,10 +208,10 @@ class Live:
                 p.due=None
                 p.shown=False
                 p.snoozed_until=0
-        elif what in ("complete","interrupt") and self.rest:
-            key,_,_=self.rest
+        elif what in ("complete","interrupt") and (self.rest or self.finished):
+            key,_,_=self.rest or self.finished
             self.add(key,what)
-            self.rest=None
+            self.rest=self.finished=None
             for p in self.p:
                 p.running=False
         elif what in ("ignore","snooze") and self.prompt:

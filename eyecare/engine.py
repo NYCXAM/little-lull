@@ -100,10 +100,10 @@ class Policy:
     counts: dict = field(default_factory=lambda: dict(shown=0, ignore=0, start=0,
                                                       complete=0, interrupt=0, longest=0))
 
-    def decide(self, t, u, ctx, intensity, action, reset, c):
+    def decide(self, t, u, ctx, intensity, action, reset, c, *, visual_seconds=0):
         score = u.streak
         if self.adaptive:
-            score += u.high * c["input_bonus"] + u.late * c["daily_bonus"]
+            score += u.high * c["input_bonus"] + u.late * c["daily_bonus"] + visual_seconds
         target = c["adaptive_s" if self.adaptive else "fixed_s"]
         need = score >= target
         reason = ("估算负荷" if self.adaptive else "计时") + f" {score:.1f}/{target}s"

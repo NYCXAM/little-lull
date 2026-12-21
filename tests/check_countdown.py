@@ -1,0 +1,45 @@
+"""Opt-in one-minute Qt integration test. No visible surfaces, sounds or real inputs."""
+from datetime import timedelta
+import time
+from unittest.mock import patch
+from PySide6.QtTest import QTest
+from eyecare.desktop import QApplication,Qt,QTimer,Window,Summary
+
+
+def check():
+    app=QApplication([])
+    app.setQuitOnLastWindowClosed(False)
+    with (patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
+          patch("eyecare.desktop.allowed_now",return_value=True),
+          patch("eyecare.desktop.winsound.PlaySound") as chime,
+          patch.object(QApplication,"activeWindow",return_value=None)):
+        w=Window(True)
+        for x in [w,w.cue]:
+            x.setAttribute(Qt.WA_DontShowOnScreen)
+        w.live.c["adaptive_s"]=1
+        def tick():
+            w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",Summary(0,0,0,1,1),-1,-1))
+        tick()
+        assert w.cue.begin.isVisible()
+        before=time.monotonic()
+        QTest.mouseClick(w.cue.begin,Qt.LeftButton)
+        assert w.live.rest and w.rest_page.clock.text()=="01:00"
+        w.hide()
+        sampler=QTimer()
+        sampler.setTimerType(Qt.PreciseTimer)
+        sampler.timeout.connect(tick)
+        sampler.start(1000)
+        times=[]
+        w.alarm.timeout.connect(lambda: times.append(time.monotonic()-before))
+        stop=QTimer()
+        stop.setTimerType(Qt.PreciseTimer)
+        stop.timeout.connect(app.quit)
+        stop.start(62000)
+        app.exec()
+        print("timer",times,"chimes",chime.call_count,"elapsed_count",w.live.stats["1/code"].get("elapsed"))
+        assert len(times)==1 and 59.95<times[0]<60.5 and chime.call_count==2 and w.live.finished
+        assert w.live.stats["1/code"]["elapsed"]==1
+        assert w.live.u.streak<=3 and w.live.active==0
+
+
+if __name__=="__main__":check()
