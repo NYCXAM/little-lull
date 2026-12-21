@@ -13,7 +13,7 @@ def classify(exe, apps):
                  if name in map(str.casefold, names)), "unknown")
 
 
-def foreground_exe():
+def _window_exe(hwnd=None):
     if sys.platform != "win32":
         return ""
     import ctypes as c
@@ -32,7 +32,8 @@ def foreground_exe():
     query = api(kernel, "QueryFullProcessImageNameW", w.BOOL, w.HANDLE,
                 w.DWORD, w.LPWSTR, c.POINTER(w.DWORD))
     close = api(kernel, "CloseHandle", w.BOOL, w.HANDLE)
-    hwnd, pid = window(), w.DWORD()
+    foreground = hwnd is None
+    hwnd, pid = hwnd or window(), w.DWORD()
     if not hwnd or not owner(hwnd, c.byref(pid)):
         return ""
     handle = acquire(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
@@ -40,7 +41,7 @@ def foreground_exe():
         return ""
     try:
         buf, size = c.create_unicode_buffer(32768), w.DWORD(32768)
-        if query(handle, 0, buf, c.byref(size)) and hwnd == window():
+        if query(handle, 0, buf, c.byref(size)) and (not foreground or hwnd == window()):
             return PureWindowsPath(buf.value).name.casefold()
         return ""
     finally:
@@ -48,3 +49,30 @@ def foreground_exe():
 
 def foreground(apps):
     return classify(foreground_exe(), apps)
+
+def foreground_exe():
+    return _window_exe()
+
+
+def open_apps():
+    """Enumerate visible top-level app owners without reading window titles."""
+    if sys.platform!="win32":return []
+    import ctypes as c
+    from ctypes import wintypes as w
+    import os
+    user=c.WinDLL("user32")
+    names=set()
+    callback=c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+    @callback
+    def collect(hwnd,_):
+        handle=w.HWND(hwnd)
+        if not user.IsWindowVisible(handle) or user.GetWindowLongW(handle,-20)&0x80:return True
+        pid=w.DWORD()
+        user.GetWindowThreadProcessId(handle,c.byref(pid))
+        if pid.value==os.getpid():return True
+        name=_window_exe(hwnd)
+        if name.endswith(".exe") and name not in {"shellexperiencehost.exe","startmenuexperiencehost.exe"}:
+            names.add(name)
+        return True
+    user.EnumWindows(collect,0)
+    return sorted(names)

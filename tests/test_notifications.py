@@ -60,24 +60,24 @@ class NotificationTests(unittest.TestCase):
         self.start()
         w.hide()
         QTest.qWait(1150)
-        self.assertFalse(w.live.rest)
-        self.assertTrue(w.live.finished)
+        self.assertTrue(w.live.rest)
+        self.assertTrue(w.live.milestone)
         self.assertTrue(w.cue.isVisible())
-        self.assertTrue(w.cue.begin.isHidden())
-        self.assertEqual(w.rest_page.clock.text(),"00:00")
+        self.assertEqual(w.cue.begin.text(),"结束休息")
+        self.assertEqual(w.rest_page.clock.text(),"00:01")
         self.assertFalse(w.isVisible())
         self.assertEqual(self.sound.call_count,2)
         self.step()
         w.notify_end()
         self.assertTrue(w.cue.isVisible())
         self.assertEqual(self.sound.call_count,2)
-        self.assertEqual(w.live.u.daily,2)
+        self.assertEqual(w.live.u.daily,1)
         QTest.mouseClick(w.cue,Qt.LeftButton,pos=QPoint(8,8))
         self.assertFalse(w.cue.isVisible())
-        self.assertTrue(w.live.finished)
+        self.assertTrue(w.live.milestone)
         self.assertNotIn("complete",w.live.stats["1/code"])
         w.act("complete")
-        self.assertFalse(w.live.finished)
+        self.assertFalse(w.live.milestone)
         self.assertEqual(w.live.stats["1/code"]["complete"],1)
 
     def test_body_dismiss(self):
@@ -162,6 +162,7 @@ class NotificationTests(unittest.TestCase):
         self.assertIn("疑似阅读",w.scene_label.text())
         self.assertIn("亮区 81%",w.details.text())
         self.assertIn("重叠 0:01",w.exposure.text())
+
         self.assertIn("加输入 9:10",w.compare.text())
         self.assertIn("差 0 秒",w.compare.text())
         w.signals.round.clear()
@@ -170,16 +171,127 @@ class NotificationTests(unittest.TestCase):
         w.scope.setCurrentIndex(1)
         self.assertIn("重叠 0:01",w.exposure.text())
 
+    def test_joint_credit_reaches_real_toast_and_respects_exclusion(self):
+        from unittest.mock import Mock
+        from eyecare.vision import Frame
+        w=self.w
+        w.withdraw()
+        w.live.c.update(adaptive_s=1200,strategy="adaptive")
+        w.live.u.streak=1179
+        w.monitor=Mock()
+        w.monitor.proc.poll.return_value=None
+        f=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
+        for i in range(20):
+            s=Summary(0,0,0,1,1)
+            s.scroll=int(i%3==0)
+            w.monitor.sample.return_value=(i+1,f,"")
+            w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",s,-1,-1))
+            if i==18:
+                self.assertFalse(w.live.prompt)
+                self.assertIn("差 1 秒",w.compare.text())
+        self.assertTrue(w.live.prompt)
+        self.assertEqual(w.live.u.streak,1199)
+        self.assertIn("读写抵扣 1 秒",w.cue.details.text())
+        w.live.c["exclude"]=["code.exe"]
+        self.step()
+        self.assertFalse(w.cue.isVisible())
+        self.assertIsNone(w.signals.frame)
+        w.monitor=None
+
     def test_separate_capture_exclusion_and_silent_guidance(self):
         from eyecare.desktop import Preferences,defaults
-        dlg=Preferences(self.w,defaults())
-        dlg.names["capture_exclude"].setText("Reader.exe")
+        with patch("eyecare.desktop.open_apps",return_value=["reader.exe","chat.exe"]):
+            dlg=Preferences(self.w,defaults())
+        dlg.app_table.item(1,2).setCheckState(Qt.Checked)
+        dlg.app_table.item(0,1).setCheckState(Qt.Checked)
+        with patch("eyecare.desktop.open_apps",return_value=["code.exe"]):
+            dlg.reload_apps()
+        self.assertGreaterEqual(dlg.app_table.rowCount(),3)
+        self.assertEqual(dlg.app_table.item(0,0).text(),"code.exe")
+        self.assertEqual(dlg.app_table.cellWidget(0,3).currentData(),"code")
         dlg.fields["motion"].setChecked(False)
         dlg.fields["sound"].setChecked(False)
         with patch("eyecare.desktop.QMessageBox.warning") as warning:
             dlg.apply()
             warning.assert_not_called()
         self.assertEqual(dlg.cfg["capture_exclude"],["reader.exe"])
-        self.assertEqual(dlg.cfg["exclude"],[])
+        self.assertEqual(dlg.cfg["exclude"],["chat.exe"])
         self.assertFalse(dlg.cfg["motion"])
         self.assertFalse(dlg.cfg["sound"])
+
+    def test_90s_advice_chimes_once_at_60_and_keeps_timing(self):
+        from eyecare.live import defaults
+        w=self.w
+        w.withdraw()
+        w.live.c=defaults() | dict(long_breaks=True)
+        w.live.u.streak=4500
+        w.refresh()
+        w.act("start")
+        self.assertEqual(w.live.rest[2]["seconds"],90)
+        self.assertEqual(w.alarm.interval(),60005)
+        start=w.started
+        with patch("eyecare.desktop.time.monotonic",return_value=start+60.1):
+            w.finish_timer()
+            w.finish_timer()
+            self.assertTrue(w.live.rest)
+            self.assertTrue(w.live.milestone)
+            self.assertEqual(w.rest_page.clock.text(),"01:00")
+            self.assertEqual(self.sound.call_count,2)
+        with patch("eyecare.desktop.time.monotonic",return_value=start+114.2):
+            w.check_cue()
+            self.assertEqual(w.rest_page.clock.text(),"01:54")
+            QTest.mouseClick(w.cue.begin,Qt.LeftButton)
+        self.assertIsNone(w.live.rest)
+        self.assertEqual(w.live.last_break["seconds"],114)
+        self.assertFalse(w.live.recovery)
+        self.assertEqual(self.sound.call_count,2)
+
+    def test_sf6_keeps_desktop_surface_and_chime_off(self):
+        from eyecare.fight import SF6
+        w=self.w
+        w.withdraw()
+        w.live.c.update(sf6_cue=True)
+        w.live.block=w.live.p[w.live.active].until=0
+        self.exe.return_value=SF6
+        def sample(active):
+            s=Summary(0,0,0,1,1)
+            s.other_active=0
+            s.pad_active=active
+            w.sample((w.live.u.now+timedelta(seconds=1),SF6,SF6,s,active,0))
+        with patch.object(w,"try_corner",return_value=True) as show:
+            sample(1)
+            for _ in range(9):sample(0)
+            self.assertFalse(show.called)
+            sample(0)
+            sample(0)
+            self.assertEqual(show.call_count,1)
+            self.assertEqual(w.fight.counts["shown"],1)
+            self.assertFalse(w.cue.isVisible())
+            self.assertEqual(self.sound.call_count,1)
+            self.exe.return_value="code.exe"
+            self.step()
+            self.assertFalse(w.cue.isVisible())
+
+    def test_game_surface_stops_at_resume_or_focus_loss(self):
+        from eyecare.passive import GameCorner,snapshot
+        from dataclasses import replace
+        import time
+        corner=GameCorner()
+        corner.setAttribute(Qt.WA_DontShowOnScreen)
+        self.addCleanup(corner.deleteLater)
+        self.assertTrue(corner.safe())
+        self.assertTrue(corner.windowFlags() & Qt.WindowTransparentForInput)
+        self.assertTrue(corner.windowFlags() & Qt.WindowDoesNotAcceptFocus)
+        base=snapshot()
+        if not base:self.skipTest("No interactive display")
+        corner.base=base
+        corner.started=time.monotonic()
+        corner.slot=0
+        with patch("eyecare.passive.snapshot",return_value=base),patch.object(corner.lib,"padIdle",return_value=0):
+            corner.show()
+            corner.poll()
+            self.assertFalse(corner.isVisible())
+        with patch("eyecare.passive.snapshot",return_value=replace(base,hwnd=0)):
+            corner.show()
+            corner.poll()
+            self.assertFalse(corner.isVisible())

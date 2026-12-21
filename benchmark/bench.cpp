@@ -462,17 +462,31 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
     if(!GetMonitorInfoW(o.desc.Monitor,&mi) || !(mi.dwFlags&MONITORINFOF_PRIMARY))
         throw runtime_error("not_primary");
     Guard guard{o.desc.DesktopCoordinates,nullptr};
+    wchar_t allowed[32]{};
+    DWORD length=GetEnvironmentVariableW(L"EYE_TRIAL_PID",allowed,32);
+    if(length>=32)throw runtime_error("trial_focus");
+    DWORD trialPid=length?stoul(allowed):0;
     auto gate=[&]{
         checkEnabled();checkOutput(o);
         if(!guard.isolated())throw runtime_error("shared_display");
+        if(length){
+            DWORD owner=0;
+            auto hwnd=GetForegroundWindow();
+            if(!trialPid||!hwnd||!GetWindowThreadProcessId(hwnd,&owner)||owner!=trialPid||
+               MonitorFromWindow(hwnd,MONITOR_DEFAULTTONULL)!=o.desc.Monitor||!IsZoomed(hwnd))
+                throw runtime_error("trial_focus");
+        }
     };
     gate();
     Device device(o);Pipeline pipe(device);Source source;
     unique_ptr<Features> features;
     if(detailed)features=make_unique<Features>(device);
+    if(detailed)features->extended=GetEnvironmentVariableW(L"EYE_LOCAL_MOTION",nullptr,0)>0;
     source.open(wgc,device,o,nullptr);
     int slow=0;
     int retries=0;
+    HWND lastFront=nullptr;
+    int discardedAtSample=0;
     double start=ms(),next=start+150;
     while(ms()-start<seconds*1000.){
         if(detailed && ms()<next){Sleep(40);continue;}
@@ -484,6 +498,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
         catch(hresult_error const& err){
             if(!detailed || wgc || err.code()!=DXGI_ERROR_ACCESS_LOST || ++retries>2)throw;
             features->have=false;
+            lastFront=nullptr;
             source.dup=nullptr;
             puts("restarting");fflush(stdout);
             Sleep(500);gate();
@@ -497,13 +512,22 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
             HWND front=GetForegroundWindow();
             if(!front||MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=o.desc.Monitor){
                 frame=nullptr;source.release();
+                lastFront=nullptr;
                 features->have=false;puts("other_monitor");
             }else if(frame){
                 gate();
+                if(front!=lastFront)features->have=false;
                 features->analyze(frame.get());
+                lastFront=features->have?front:nullptr;
                 frame=nullptr;source.release();
                 trackCost(ms()-ts,slow);
-            }else {features->have=false;puts("timeout");}
+            }else if(features->extended && lastFront==front && source.dup &&
+                     discardedAtSample==source.discarded){
+                // Duplication is healthy but saw no desktop presentation. Never
+                // turn this into a fresh frame or credit any visual exposure.
+                puts("no_update");
+            }else {lastFront=nullptr;features->have=false;puts("timeout");}
+            discardedAtSample=source.discarded;
             if(fflush(stdout)||ferror(stdout))return;
         }else if(frame){
             gate();

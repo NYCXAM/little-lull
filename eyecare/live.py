@@ -24,7 +24,7 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(sound=True,all_apps=True,exclude=[],strategy="rotate",enabled=True,capture_exclude=[])
+    c.update(sound=True,all_apps=True,exclude=[],strategy="rotate",enabled=True,capture_exclude=[],sf6_cue=False,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -35,6 +35,7 @@ def category(exe,c):
         return "unknown"
     if exe in c["exclude"]:
         return "muted"
+    if exe=="streetfighter6.exe":return "fight"
     ctx=classify(exe,c["apps"])
     if ctx=="unknown":
         return "other" if c["all_apps"] else "unknown"
@@ -66,12 +67,24 @@ class Live:
         self.turn=h.get("turn",1)
         self.block=max(0,int(h.get("block",0)-now.timestamp()))
         self.snooze=max(0,int(h.get("snooze",0)-now.timestamp()))
-        self.prompt=self.rest=self.feedback=self.finished=None
+        self.prompt=self.rest=self.feedback=None
+        self.milestone=False
+        self.recovery=bool(h.get("recovery",False))
+        self.after_long=False
+        self.last_break=h.get("last_break")
         self.ctx="unknown"
         self.level="unknown"
         self.result=None
         self.idx=0
         self.rotate_pending=False
+        self.visual_ticks=0
+        self.rest_bonus=h.get("rest_bonus",0)
+        self.still_wait=False
+
+    @property
+    def visual_bonus(self):
+        if not self.c.get("visual_trial"):return 0
+        return min(120,self.policy_config()["adaptive_s"]//10,self.visual_ticks//10)
 
     @property
     def active(self):
@@ -80,6 +93,7 @@ class Live:
     def snapshot(self):
         return dict(day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     stats=self.stats,errors=self.errors,turn=self.turn,
+                    recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
                     snooze=self.u.now.timestamp()+max(0,self.snooze-self.t))
 
@@ -105,12 +119,13 @@ class Live:
         validate(c)
         self.cancel()
         self.c=c
+        if not c.get("visual_trial"):self.visual_ticks=0
         self.p=[Policy(False),Policy(True)]
         for p in self.p:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify):
+    def step(self,now,ctx,level,verify,*,qualified=False,still=False):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -128,7 +143,22 @@ class Live:
                 ctx,level="missing","unknown"
         self.t+=elapsed
         self.ctx,self.level=ctx,level
-        reset=self.u.tick("rest" if self.rest else ctx,level,self.c)
+        self.still_wait=bool(still and elapsed==1 and ctx in ELIGIBLE and not self.rest)
+        if self.rest:
+            # Use the actual monotonic duration at user exit, never rounded 1 Hz ticks.
+            if now.date()!=self.u.now.date():self.u.daily=0
+            self.u.now=now
+            self.u.away=0
+            return False
+        previous=self.u.streak
+        reset=self.u.tick(ctx,level,self.c)
+        if reset:self.visual_ticks=self.rest_bonus=0
+        elif (qualified and elapsed==1 and ctx in ELIGIBLE and level in ("low","normal")
+              and self.c.get("visual_trial")):
+            self.visual_ticks+=1
+        if reset:
+            self.recovery=self.c["long_breaks"] and previous>=3600
+        if self.u.away>=90:self.recovery=False
         if reset:
             self.prompt=None
             self.rotate_pending=True
@@ -150,9 +180,11 @@ class Live:
                 p.snoozed_until=self.snooze
                 p.user_pending=bool(self.snooze and p.due is not None)
             can_show=self.c["enabled"] and ctx in ELIGIBLE and not self.rest
-            config=self.c if can_show else self.c | {"ceiling":"off"}
+            config=self.policy_config()
+            if self.still_wait:config=config | {"still_wait":True}
+            if not can_show:config=config | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
-            r=p.decide(self.t,self.u,ctx,level,None,reset,config)
+            r=p.decide(self.t,self.u,ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
             if active:
                 self.result=r
                 if ctx in ELIGIBLE or ctx in ("fight","fps","busy"):
@@ -169,7 +201,6 @@ class Live:
                 p.counts["shown"]=prior[2]
                 self.result=r | {"state":"前台变化，已推迟"}
                 continue
-            self.finished=None
             self.prompt=self.feedback=key
             self.idx=0
             self.add(key,"shown")
@@ -177,32 +208,46 @@ class Live:
             delivered=True
         return delivered
 
+    def policy_config(self):
+        if self.recovery and self.c["long_breaks"]:
+            return self.c | {key:min(900,self.c[key]) for key in ("fixed_s","adaptive_s")}
+        if self.rest_bonus:
+            return self.c | {key:self.c[key]+self.rest_bonus for key in ("fixed_s","adaptive_s")}
+        return self.c
+
     def choice(self,now=None):
         choices=options(self.c,now or self.u.now)
-        return choices[self.idx%len(choices)] if choices else None
+        if not choices:return None
+        a=choices[self.idx%len(choices)]
+        if self.c["long_breaks"] and self.u.streak>=3600 and a["seconds"]==60:
+            return a | {"seconds":min(90,self.c["max_break_s"])}
+        return a
 
     def timer_elapsed(self):
-        """Stop crediting time away. Only explicit confirmation counts as completion."""
-        if not self.rest:
-            return False
-        key,_,activity=self.rest
-        self.finished,self.rest=self.rest,None
-        for p in self.p:
-            p.running=False
-        # The monotonic alarm can precede the next 1 Hz usage sample.
-        if activity["seconds"]>=self.c["effective_break_s"] and not self.rotate_pending:
-            self.u.streak=self.u.high=self.u.late=0
-            self.u.gap=False
-            self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
-            self.snooze=0
-            self.rotate_pending=True
-        self.add(key,"elapsed")
-        self.block=max(self.block,self.t+self.c["minimum_s"])
+        """The chime is a milestone, not an implicit return to the screen."""
+        if not self.rest or self.milestone:return False
+        self.milestone=True
+        self.add(self.rest[0],"elapsed")
         return True
 
-    def action(self,what):
+    def game_cue(self,show):
+        p=self.p[self.active]
+        if (self.ctx!="fight" or not self.c["sf6_cue"] or not self.c["enabled"]
+                or self.c["ceiling"]!="passive" or self.rest or self.prompt or p.due is None
+                or self.t<max(p.until,self.block,self.snooze) or not self.choice()):
+            return None
+        if not show(self.choice()):return False
+        self.add(f"{self.active}/fight","shown")
+        p.due=None
+        p.user_pending=False
+        self.snooze=0
+        self.block=p.until=self.t+max(self.c["minimum_s"],self.c["cooldown_s"])
+        return True
+
+    def action(self,what,elapsed=None):
         if what=="start" and not self.rest and self.choice():
-            self.finished=None
+            self.milestone=False
+            self.after_long=self.c["long_breaks"] and self.u.streak>=3600
             key=self.prompt or "manual"
             self.snooze=0
             self.rest=(key,self.t,self.choice())
@@ -214,11 +259,27 @@ class Live:
                 p.due=None
                 p.shown=False
                 p.snoozed_until=0
-        elif what in ("complete","interrupt") and (self.rest or self.finished):
-            key,_,a=self.rest or self.finished
+        elif what in ("complete","interrupt") and self.rest:
+            key,start,a=self.rest
+            seconds=max(0,self.t-start if elapsed is None else int(elapsed))
+            effective=seconds>=self.c["effective_break_s"]
+            self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
+            if effective:
+                self.visual_ticks=0
+                self.recovery=self.after_long and seconds<90
+                baseline=90 if self.after_long else 60
+                self.rest_bonus=min(5,max(0,seconds-baseline)//30)*60
+                self.u.streak=self.u.high=self.u.late=0
+                self.u.gap=False
+                self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
+                self.turn=1-self.turn
+                self.rotate_pending=False
+                self.snooze=0
+                self.block=max(self.block,self.t+self.c["minimum_s"])
             self.add("activity/"+a["name"],what)
             self.add(key,what)
-            self.rest=self.finished=None
+            self.rest=None
+            self.milestone=False
             for p in self.p:
                 p.running=False
         elif what in ("ignore","snooze") and self.prompt:
@@ -246,12 +307,11 @@ class Live:
             self.feedback=None
 
     def comparison(self):
-        # No screen signal has a validated time coefficient.
         def remaining(inputs,visual_seconds=0):
             score=load_seconds(self.u,self.c,inputs=inputs,visual_seconds=visual_seconds)
-            return max(0,math.ceil(self.c["adaptive_s"]-score))
-        return remaining(False),remaining(True),remaining(True,visual_seconds=0)
+            return max(0,math.ceil(self.policy_config()["adaptive_s"]-score))
+        return remaining(False),remaining(True),remaining(True,visual_seconds=self.visual_bonus)
 
     def estimate(self):
-        left=self.comparison()[-1] if self.active else self.c["fixed_s"]-self.u.streak
+        left=self.comparison()[-1] if self.active else self.policy_config()["fixed_s"]-self.u.streak
         return max(0,left,self.block-self.t,self.snooze-self.t)

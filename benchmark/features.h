@@ -9,7 +9,11 @@ struct Features {
     com_ptr<ID3D11ComputeShader> shader;
     com_ptr<ID3D11Texture2D> result,stage,copy;
     com_ptr<ID3D11UnorderedAccessView> view;
-    array<float,N> prior{};
+    array<float,N> prior{},priorX{},priorY{},priorWide{},priorTall{};
+    array<unsigned char,N> runs{};
+    bool extended=false;
+    uint64_t signature=0;
+    UINT lastWidth=0,lastHeight=0;
     bool have=false;
     explicit Features(Device& device):d(device){
         const char* code=R"(
@@ -21,12 +25,14 @@ void main(uint3 id:SV_DispatchThreadID){
  uint2 xy=uint2(id.x%12,id.x/12);
  uint2 origin=((2*xy+1)*uint2(w-128,h-96))/uint2(24,16);
  float sum=0,bright=0,sat=0,tint=0,low=1,high=0,prev=0;
+ float balance=0,wide=0;
  int edges=0,thin=0,last=-10,sign=0;
  [loop] for(int i=0;i<128;i++){
    float3 rgb=src.Load(int3(origin+uint2(i,id.y),0)).rgb;
    float v=dot(rgb,float3(.2126,.7152,.0722));
    float peak=max(rgb.r,max(rgb.g,rgb.b));
    sum+=v;bright+=v>=.8?1:0;
+   balance+=((i/32)%2==0?v:-v);wide+=i<64?v:-v;
    sat+=(peak-min(rgb.r,min(rgb.g,rgb.b)))/max(.001,peak);
    tint+=rgb.r-rgb.b;
    low=min(low,v);high=max(high,v);
@@ -39,14 +45,15 @@ void main(uint3 id:SV_DispatchThreadID){
    prev=v;
  }
  outData[id.xy]=float4(sum,bright,sat,tint)/128;
- outData[id.xy+uint2(96,0)]=float4(edges,thin,high-low,0);
+ outData[id.xy+uint2(96,0)]=float4(edges,thin,high-low,balance/128);
+ outData[id.xy+uint2(192,0)]=float4(wide/128,0,0,0);
 })";
         com_ptr<ID3DBlob> blob,err;
         auto hr=D3DCompile(code,strlen(code),nullptr,nullptr,nullptr,"main","cs_5_0",0,0,blob.put(),err.put());
         if(FAILED(hr)&&err)fprintf(stderr,"%s",(char*)err->GetBufferPointer());
         check_hresult(hr);
         check_hresult(d.dev->CreateComputeShader(blob->GetBufferPointer(),blob->GetBufferSize(),nullptr,shader.put()));
-        D3D11_TEXTURE2D_DESC td{2*N,rows,1,1,DXGI_FORMAT_R32G32B32A32_FLOAT,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_UNORDERED_ACCESS};
+        D3D11_TEXTURE2D_DESC td{3*N,rows,1,1,DXGI_FORMAT_R32G32B32A32_FLOAT,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_UNORDERED_ACCESS};
         check_hresult(d.dev->CreateTexture2D(&td,nullptr,result.put()));
         check_hresult(d.dev->CreateUnorderedAccessView(result.get(),nullptr,view.put()));
         td.Usage=D3D11_USAGE_STAGING;td.BindFlags=0;td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
@@ -75,18 +82,37 @@ void main(uint3 id:SV_DispatchThreadID){
         d.ctx->CopyResource(stage.get(),result.get());
         D3D11_MAPPED_SUBRESOURCE map{};
         check_hresult(d.ctx->Map(stage.get(),0,D3D11_MAP_READ,0,&map));
-        array<float,N> means{};
+        if(td.Width!=lastWidth||td.Height!=lastHeight)have=false;
+        lastWidth=td.Width;lastHeight=td.Height;
+        array<float,N> means{},balanceX{},balanceY{},wide{},tall{};
         vector<int> sizes;
+        array<int,N> single{};
+        array<int,12> columnHits{};
+        uint64_t current=1469598103934665603ULL;
         int patches=0,changed=0,inkRows=0;
         double bright=0,sat=0,tint=0,contrast=0;
         for(int x=0;x<N;x++){
             vector<int> bands;
-            int from=-1,last=-1,quiet=0;
+            int from=-1,last=-1,quiet=0,blank=0,gaps=0;
             for(int y=0;y<rows;y++){
                 auto p=(float*)((BYTE*)map.pData+y*map.RowPitch)+4*x;
+                // Equality of row summaries only. No retained scanlines or identifiers.
+                for(int k=0;k<12;k++){
+                    uint32_t bits;
+                    memcpy(&bits,p+(k/4)*4*N+k%4,sizeof(bits));
+                    current=(current^bits)*1099511628211ULL;
+                }
                 means[x]+=p[0]/rows;bright+=p[1];sat+=p[2];tint+=p[3];
+                balanceY[x]+=p[0]*((y/24)%2==0?1.f:-1.f)/rows;
+                tall[x]+=p[0]*(y<48?1.f:-1.f)/rows;
+                wide[x]+=p[8*N]/rows;
                 p+=4*N;contrast+=p[2];
+                balanceX[x]+=p[3]/rows;
                 if(p[0]<3)quiet++;
+                // Separate rows of glyphs with actual flat space. Sparse edges
+                // alone also occur within unstructured high-contrast textures.
+                blank=p[0]<3 && p[2]<.16f ? blank+1 : 0;
+                if(blank==3)gaps++;
                 if(p[0]>=7&&p[0]<=85&&p[1]>=3&&p[2]>.28f){
                     if(from<0)from=y;
                     last=y;
@@ -96,27 +122,53 @@ void main(uint3 id:SV_DispatchThreadID){
                     from=-1;
                 }
             }
-            if(quiet>=12&&bands.size()>=2){
+            if(quiet>=12&&gaps>=1&&bands.size()>=2){
                 patches++;
+                columnHits[x%12]++;
                 for(int height:bands)inkRows+=height;
                 sizes.insert(sizes.end(),bands.begin(),bands.end());
+            }else if(quiet>=18&&gaps>=2&&bands.size()==1&&bands.front()>=8){
+                single[x]=bands.front();
+                columnHits[x%12]++;
             }
-            if(fabs(means[x]-prior[x])>.055)changed++;
+            // Translation can conserve average luminance. Two scales of signed contrast
+            // per patch capture redistribution without retaining pixel samples.
+            float luminance=fabs(means[x]-prior[x]);
+            float redistribution=max(fabs(balanceX[x]-priorX[x])+fabs(balanceY[x]-priorY[x]),
+                                     fabs(wide[x]-priorWide[x])+fabs(tall[x]-priorTall[x]));
+            if(luminance>.055f || redistribution>.045f)changed++;
+            runs[x]=have && (luminance>.02f||redistribution>.02f)
+                ? static_cast<unsigned char>(min(3,runs[x]+1)) : 0;
         }
         d.ctx->Unmap(stage.get(),0);
+        // Widely spaced lines may only fit once in a 96-row patch. Require
+        // corroboration vertically, so subtitles and single toolbars don't qualify.
+        for(int x=0;x<N;x++)if(single[x]&&columnHits[x%12]>=3){
+            patches++;inkRows+=single[x];sizes.push_back(single[x]);
+        }
         if(copy){
             // No full-frame copy retained between samples.
             copy=nullptr;
         }
-        prior=means;
+        prior=means;priorX=balanceX;priorY=balanceY;priorWide=wide;priorTall=tall;
         sort(means.begin(),means.end());sort(sizes.begin(),sizes.end());
         const double n=N*rows;
         if(means.back()<.001f){have=false;puts("black");}
         else {
-            printf("%.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d %.4f %.4f %.3f\n",
+            int cluster=0;
+            for(int y=0;y<6;y++)for(int x=0;x<10;x++){
+                int count=0;
+                for(int j=0;j<3;j++)for(int i=0;i<3;i++)
+                    count+=runs[(y+j)*12+x+i]>=3;
+                cluster=max(cluster,count);
+            }
+            printf("%.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %d %.4f %.4f %.3f",
                 means[9],means[48],means[86],bright/n,sat/n,tint/n,contrast/n,
                 double(patches)/N,sizes.size()>=6?sizes[sizes.size()/2]:-1,
                 have?double(changed)/N:-1.,inkRows/n,ms()-start);
+            if(extended)printf(" %d %d",cluster,int(have && current==signature));
+            signature=current;
+            putchar('\n');
             have=true;
         }
         fflush(stdout);
@@ -125,7 +177,7 @@ void main(uint3 id:SV_DispatchThreadID){
 // Test textures arrive on stdin. No desktop duplication or window access.
 void fixtures(){
     _setmode(_fileno(stdin),_O_BINARY);
-    auto o=outputs().at(0);Device d(o);Features f(d);
+    auto o=outputs().at(0);Device d(o);Features f(d);f.extended=true;
     UINT dim[2];
     while(fread(dim,sizeof(UINT),2,stdin)==2){
         if(dim[0]>4096||dim[1]>2160||!dim[0]||!dim[1])throw runtime_error("fixture_size");

@@ -2,7 +2,6 @@
 import argparse
 import ctypes as c
 from ctypes import wintypes as w
-from dataclasses import dataclass
 from datetime import datetime
 import json
 from pathlib import Path
@@ -10,8 +9,8 @@ import time
 import sys
 
 from PySide6.QtCore import Qt,QTimer
-from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout
-from eyecare.desktop import STYLE,label,Probe
+from PySide6.QtWidgets import QApplication
+from eyecare.desktop import STYLE,Probe
 from eyecare.focus import foreground_exe
 from eyecare.silent_trial import library
 
@@ -20,88 +19,7 @@ TARGETS={"sf6":"streetfighter6.exe","cs2":"cs2.exe","valorant":"valorant-win64-s
          "zoom":"zoom.exe","edge":"msedge.exe","chrome":"chrome.exe"}
 FPS={"cs2","valorant","overwatch"}
 
-user=c.WinDLL("user32",use_last_error=True)
-def api(name,result,*args):
-    fn=getattr(user,name)
-    fn.argtypes,fn.restype=args,result
-    return fn
-
-class Monitor(c.Structure):
-    _fields_=[("size",w.DWORD),("monitor",w.RECT),("work",w.RECT),
-              ("flags",w.DWORD),("device",w.WCHAR*32)]
-
-
-class Mode(c.Structure):
-    _fields_=[("device",w.WCHAR*32),("spec",w.WORD),("driver",w.WORD),
-              ("size",w.WORD),("extra",w.WORD),("fields",w.DWORD),
-              ("display",w.DWORD*4),("print",w.WORD*5),("form",w.WCHAR*32),
-              ("log",w.WORD),("bits",w.DWORD),("width",w.DWORD),("height",w.DWORD),
-              ("flags",w.DWORD),("hz",w.DWORD),("tail",w.DWORD*8)]
-
-fg=api("GetForegroundWindow",w.HWND)
-clip=api("GetClipCursor",w.BOOL,c.POINTER(w.RECT))
-rect=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
-mini=api("IsIconic",w.BOOL,w.HWND)
-monitor=api("MonitorFromWindow",w.HANDLE,w.HWND,w.DWORD)
-info=api("GetMonitorInfoW",w.BOOL,w.HANDLE,c.POINTER(Monitor))
-mode=api("EnumDisplaySettingsW",w.BOOL,w.LPCWSTR,w.DWORD,c.POINTER(Mode))
-style=api("GetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int)
-setstyle=api("SetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int,c.c_ssize_t)
-REQUIRED=0x08000000|0x20|0x80000  # NOACTIVATE, TRANSPARENT, LAYERED
-
-
-@dataclass(frozen=True)
-class State:
-    hwnd:int
-    bounds:tuple
-    cursor:tuple
-    display:str
-    resolution:tuple
-
-
-def box(r):
-    return (r.left,r.top,r.right,r.bottom)
-
-
-def snapshot():
-    h=fg()
-    a,b=w.RECT(),w.RECT()
-    m=Monitor()
-    m.size=c.sizeof(m)
-    d=Mode()
-    d.size=c.sizeof(d)
-    if (not h or mini(h) or not clip(c.byref(a)) or not rect(h,c.byref(b))
-        or not info(monitor(h,0),c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
-        or h!=fg()):
-        return None
-    return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]))
-
-
-def regression(base,current):
-    if current is None:return "state_unavailable"
-    for key in ("hwnd","bounds","cursor","display","resolution"):
-        if getattr(base,key)!=getattr(current,key):return key+"_changed"
-    return ""
-
-
-class Corner(QWidget):
-    def __init__(self):
-        super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|
-                         Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setFixedWidth(312)
-        layout=QVBoxLayout(self)
-        layout.setContentsMargins(18,14,18,14)
-        layout.addWidget(label("歇一会  ·  提示测试","big"))
-        layout.addWidget(label("继续练习即可，提示将自动消失。"))
-        self.adjustSize()
-        self.setWindowOpacity(.02)
-        h=int(self.winId())
-        setstyle(h,-20,style(h,-20)|REQUIRED)
-
-    def safe(self):
-        return style(int(self.winId()),-20)&REQUIRED==REQUIRED
+from eyecare.passive import (Corner,Mode,Monitor,State,fg,info,monitor,regression,snapshot)
 
 
 class Pad:

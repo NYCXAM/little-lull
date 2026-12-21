@@ -37,8 +37,11 @@ def check():
         stop.start(62000)
         app.exec()
         print("timer",times,"chimes",chime.call_count,"elapsed_count",w.live.stats["1/code"].get("elapsed"))
-        assert len(times)==1 and 59.95<times[0]<60.5 and chime.call_count==2 and w.live.finished
+        assert len(times)==1 and 59.95<times[0]<60.5 and chime.call_count==2 and w.live.milestone and w.live.rest
         assert w.live.stats["1/code"]["elapsed"]==1
+        assert w.elapsed_rest()>=60
+        w.act("complete")
+        tick()
         assert w.live.u.streak<=3 and w.live.active==0
 
 

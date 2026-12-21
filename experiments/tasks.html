@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>歇一会 · 本地对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1d3040;background:#fcfcfa;font:18px/1.8 'Microsoft YaHei UI',sans-serif}
+header{position:fixed;inset:0 0 auto;background:#154c41;color:white;text-align:center;padding:10px;z-index:1}
+output{color:#ffe693;margin-left:18px}article{max-width:780px;margin:95px auto;padding:0 24px}
+pre{min-height:100vh;margin:0;padding:84px 8vw;background:#182537;color:#d5e9fc;font:16px/1.55 Consolas,monospace}
+video{position:fixed;width:100vw;height:100vh;object-fit:cover;background:#112533}
+</style>
+<header><span>准备中</span><output></output></header><main></main>
+<script>
+const task=location.hash.slice(1), box=document.querySelector('main'), dots=document.querySelector('output')
+function promptTask(message){document.querySelector('span').textContent=message}
+if(task==='article'){
+ const article=document.createElement('article')
+ const paragraphs=[
+ '清晨出发时，车站外的钟刚刚指向六点。第一班渡船还在对岸，沿河的石阶一直伸到水里。从这里沿右岸步行，穿过两座石桥，就能看见旧码头旁的白色小楼。',
+ '地图上有三种不同颜色的线。蓝色沿着河岸延伸，绿色绕过山顶的果园，橙色则穿过集市，通向城里的车站。我们决定先走蓝线，等太阳升起来再到树荫里休息。',
+ '河面很平静，远处有一艘小船正慢慢靠近。有人在岸边修补渔网，把长长的绳子一圈一圈地盘好。几只水鸟从桥下飞过，停在一段伸出水面的旧木桩上。',
+ '过了桥，路面从石板变成碎石。往回看时，码头已经藏在树后，钟楼却依然清晰。路边的指示牌写着，前面还有两公里就到下一座桥。']
+ article.innerHTML='<h1>沿河的步道</h1>'+Array.from({length:36},(_,i)=>'<p>'+paragraphs[i%4]+'</p>').join('')
+ box.append(article)
+}else if(task==='editor'){
+ const pre=document.createElement('pre')
+ pre.textContent=Array.from({length:16},(_,i)=>'def summarize_'+i+'(values, limit):\n    subset = [item for item in values if item > limit]\n    return sorted(subset, reverse=True)\n\n').join('')
+ box.append(pre)
+ let n=0
+ dots.textContent='等待输入'
+ addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return
+  e.preventDefault()
+  dots.textContent='●'.repeat(1+n++%16)
+ })
+}else if(task==='motion'||task==='paused'){
+ const c=document.createElement('canvas'), g=c.getContext('2d')
+ c.width=1280;c.height=720
+ const video=document.createElement('video')
+ video.autoplay=video.muted=true
+ box.append(video)
+ video.srcObject=c.captureStream(24)
+ function paint(t){
+  g.fillStyle='#19354d';g.fillRect(0,0,1280,720)
+  for(let i=0;i<12;i++){
+   const y=i*60, x=(t*(.043+i*.003))%64
+   g.fillStyle=['#81c6bd','#e6b973','#e78974'][i%3]
+   for(let j=-1;j<21;j++){
+    g.beginPath();g.arc(j*64+x,y+30,22,0,Math.PI*2);g.fill()
+   }
+  }
+ }
+ function draw(t){paint(task==='paused'?0:t);requestAnimationFrame(draw)}
+ if(location.search==='?replay')window.paint=paint
+ else requestAnimationFrame(draw)
+}
+</script></html>

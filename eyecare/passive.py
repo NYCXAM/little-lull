@@ -1,0 +1,151 @@
+"""Shared, non-activating Win32 corner surface for the validated display profile."""
+import ctypes as c
+from ctypes import wintypes as w
+from dataclasses import dataclass
+import time
+from PySide6.QtCore import Qt,QTimer
+from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QLabel
+from eyecare.focus import foreground_exe
+from eyecare.fight import SF6
+from eyecare.silent_trial import library
+
+user=c.WinDLL("user32",use_last_error=True)
+def api(name,result,*args):
+    fn=getattr(user,name)
+    fn.argtypes,fn.restype=args,result
+    return fn
+
+class Monitor(c.Structure):
+    _fields_=[("size",w.DWORD),("monitor",w.RECT),("work",w.RECT),
+              ("flags",w.DWORD),("device",w.WCHAR*32)]
+
+
+class Mode(c.Structure):
+    _fields_=[("device",w.WCHAR*32),("spec",w.WORD),("driver",w.WORD),
+              ("size",w.WORD),("extra",w.WORD),("fields",w.DWORD),
+              ("display",w.DWORD*4),("print",w.WORD*5),("form",w.WCHAR*32),
+              ("log",w.WORD),("bits",w.DWORD),("width",w.DWORD),("height",w.DWORD),
+              ("flags",w.DWORD),("hz",w.DWORD),("tail",w.DWORD*8)]
+
+fg=api("GetForegroundWindow",w.HWND)
+clip=api("GetClipCursor",w.BOOL,c.POINTER(w.RECT))
+rect=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
+mini=api("IsIconic",w.BOOL,w.HWND)
+monitor=api("MonitorFromWindow",w.HANDLE,w.HWND,w.DWORD)
+info=api("GetMonitorInfoW",w.BOOL,w.HANDLE,c.POINTER(Monitor))
+mode=api("EnumDisplaySettingsW",w.BOOL,w.LPCWSTR,w.DWORD,c.POINTER(Mode))
+style=api("GetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int)
+setstyle=api("SetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int,c.c_ssize_t)
+REQUIRED=0x08000000|0x20|0x80000  # NOACTIVATE, TRANSPARENT, LAYERED
+
+
+@dataclass(frozen=True)
+class State:
+    hwnd:int
+    bounds:tuple
+    cursor:tuple
+    display:str
+    resolution:tuple
+
+
+def box(r):
+    return (r.left,r.top,r.right,r.bottom)
+
+
+def snapshot():
+    h=fg()
+    a,b=w.RECT(),w.RECT()
+    m=Monitor()
+    m.size=c.sizeof(m)
+    d=Mode()
+    d.size=c.sizeof(d)
+    if (not h or mini(h) or not clip(c.byref(a)) or not rect(h,c.byref(b))
+        or not info(monitor(h,0),c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
+        or h!=fg()):
+        return None
+    return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]))
+
+
+def regression(base,current):
+    if current is None:return "state_unavailable"
+    for key in ("hwnd","bounds","cursor","display","resolution"):
+        if getattr(base,key)!=getattr(current,key):return key+"_changed"
+    return ""
+
+
+class Corner(QWidget):
+    def __init__(self):
+        super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|
+                         Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFixedWidth(312)
+        layout=QVBoxLayout(self)
+        layout.setContentsMargins(18,14,18,14)
+        self.title=QLabel("歇一会  ·  提示测试")
+        self.title.setObjectName("big")
+        self.note=QLabel("继续练习即可，提示将自动消失。")
+        self.note.setWordWrap(True)
+        layout.addWidget(self.title)
+        layout.addWidget(self.note)
+        self.adjustSize()
+        self.setWindowOpacity(.02)
+        h=int(self.winId())
+        setstyle(h,-20,style(h,-20)|REQUIRED)
+
+    def safe(self):
+        return style(int(self.winId()),-20)&REQUIRED==REQUIRED
+
+
+class GameCorner(Corner):
+    def __init__(self):
+        super().__init__()
+        self.watch=QTimer(self)
+        self.watch.setInterval(20)
+        self.watch.timeout.connect(self.poll)
+        self.disabled=False
+        self.base=None
+        self.lib=library()
+
+    def stop(self):
+        self.watch.stop()
+        self.hide()
+
+    def show_for(self,activity,slot):
+        if self.disabled or self.isVisible() or slot<0:return False
+        base=snapshot()
+        if not base or base.resolution!=(3440,1440,180,32,0):return False
+        m=Monitor()
+        m.size=c.sizeof(m)
+        if not info(monitor(base.hwnd,0),c.byref(m)):return False
+        screen=next((s for s in QApplication.screens() if (s.geometry().x(),s.geometry().y())==(m.monitor.left,m.monitor.top)),None)
+        if not screen or not self.safe():return False
+        self.title.setText("歇一会")
+        self.note.setText(f'有空时可以{activity["name"]}，建议 {activity["seconds"]} 秒。')
+        self.adjustSize()
+        g=screen.availableGeometry()
+        self.move(g.right()-self.width()-24,g.top()+24)
+        self.setWindowOpacity(.02)
+        if (foreground_exe()!=SF6 or snapshot()!=base or self.lib.singleController()!=slot
+                or not self.lib.padIdle(slot)):return False
+        self.base=base
+        self.slot=slot
+        self.started=time.monotonic()
+        self.show()
+        if snapshot()!=base or not self.safe():
+            self.disabled=True
+            self.stop()
+            return False
+        self.watch.start()
+        return True
+
+    def poll(self):
+        age=time.monotonic()-self.started
+        current=snapshot()
+        if current!=self.base or not self.safe():
+            if current and current.hwnd==self.base.hwnd:self.disabled=True
+            self.stop()
+        elif age>=3 or not self.lib.padIdle(self.slot):
+            self.stop()
+        else:
+            self.setWindowOpacity(max(.02,min(.94,age/.3,(3-age)/.55)))

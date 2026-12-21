@@ -11,8 +11,9 @@ struct Summary { int releases, clicks, moving, valid, session; };
 struct Bucket {
     int releases=0, clicks=0;
     unsigned active=0,scroll=0;
-    bool valid=true;
+    bool valid=true, keysOrMouse=false;
     void keyboard(USHORT flags){
+        keysOrMouse=true;
         // Only releases: repeated make messages while holding a key have no effect.
         if(flags & RI_KEY_BREAK)releases=std::min(30,releases+1);
     }
@@ -20,6 +21,7 @@ struct Bucket {
         if(m.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|
            RI_MOUSE_MIDDLE_BUTTON_DOWN|RI_MOUSE_BUTTON_4_DOWN|RI_MOUSE_BUTTON_5_DOWN))
             clicks=std::min(30,clicks+1);
+        keysOrMouse|=m.usButtonFlags!=0 || m.lLastX!=0 || m.lLastY!=0;
         if(m.usButtonFlags & (RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))scroll|=1u<<std::min(19u,slot);
         if(!(m.usFlags&MOUSE_MOVE_ABSOLUTE) && (m.lLastX||m.lLastY))
             active|=1u<<std::min(19u,slot);
@@ -98,12 +100,16 @@ API void endProbe(){
 // XInput is the only controller path. Never register the matching HID gamepad.
 struct PadCounter {
     int previous=-1, changes=0;
+    bool active=false;
     void observe(int held){
+        active|=held!=0;
         if(previous>=0 && held!=previous)changes=std::min(30,changes+1);
         previous=held;
     }
 };
-static int padChanges=-1;
+static int padChanges=-1, padActive=-1, otherActive=-1;
+API int controllerActive(){return padActive;}
+API int desktopActive(){return otherActive;}
 API int controllerChanges(){return padChanges;}
 API int singleController(){
     int index=-1;
@@ -119,7 +125,24 @@ API int singleController(){
 API int checkController(){
     PadCounter p;
     for(int count:{0,0,1,1,1,2,0,0})p.observe(count);
-    return p.changes==3;
+    PadCounter held;
+    held.observe(1);held.observe(2);held.observe(2);
+    return p.changes==3 && held.changes==1 && held.active;
+}
+static bool analogActive(const XINPUT_GAMEPAD& g){
+    return g.bLeftTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD ||
+        g.bRightTrigger>XINPUT_GAMEPAD_TRIGGER_THRESHOLD ||
+        abs(int(g.sThumbLX))>XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
+        abs(int(g.sThumbLY))>XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE ||
+        abs(int(g.sThumbRX))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE ||
+        abs(int(g.sThumbRY))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE;
+}
+API int padIdle(int index){
+    XINPUT_STATE state{};
+    if(index<0 || index>=XUSER_MAX_COUNT || XInputGetState(DWORD(index),&state)!=ERROR_SUCCESS)return 0;
+    bool idle=!state.Gamepad.wButtons && !analogActive(state.Gamepad);
+    SecureZeroMemory(&state,sizeof(state));
+    return int(idle);
 }
 static int wheel=-1;
 API int scrollSlots(){return wheel;}
@@ -127,7 +150,7 @@ API void sample(Summary* out){
     bucket={};startTick=GetTickCount64();
     int before=sessionState();
     int index=before==1?singleController():-1;
-    padChanges=-1;
+    padChanges=padActive=otherActive=-1;
     PadCounter pad;
     ULONGLONG nextPoll=startTick;
     while(GetTickCount64()-startTick<1000){
@@ -136,7 +159,13 @@ API void sample(Summary* out){
         if(index>=0 && GetTickCount64()>=nextPoll){
             XINPUT_STATE state{};
             if(XInputGetState(DWORD(index),&state)==ERROR_SUCCESS)
-                pad.observe(std::popcount(state.Gamepad.wButtons));
+            {
+                // Only the digital mask is compared, transiently, within this second.
+                // Reject a pause during held buttons, triggers or substantial stick movement.
+                auto& g=state.Gamepad;
+                pad.observe(g.wButtons);
+                pad.active|=analogActive(g);
+            }
             else index=-1;
             SecureZeroMemory(&state,sizeof(state));
             nextPoll=GetTickCount64()+16;
@@ -150,9 +179,14 @@ API void sample(Summary* out){
     }
     int after=sessionState();
     if(index>=0 && before==1 && after==1 && bucket.valid && singleController()==index)
+    {
         padChanges=pad.changes;
+        padActive=int(pad.active);
+    }
+    SecureZeroMemory(&pad,sizeof(pad));
     bool usable=ready && bucket.valid && before==1 && after==1 && devicesPresent();
     *out={0,0,0,0,before==after?after:-1};
+    otherActive=usable?int(bucket.keysOrMouse):-1;
     wheel=usable?std::popcount(bucket.scroll):-1;
     if(usable)*out={bucket.releases,bucket.clicks,std::popcount(bucket.active),1,1};
     bucket={};

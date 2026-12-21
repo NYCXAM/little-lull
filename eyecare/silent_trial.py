@@ -17,7 +17,7 @@ class Summary(ct.Structure):
 
 
 def library():
-    lib=ct.CDLL(str(ROOT.parent/"silent"/"aggregate_v2.dll"))
+    lib=ct.CDLL(str(ROOT.parent/"silent"/"aggregate_v3.dll"))
     lib.sample.argtypes=[ct.POINTER(Summary)]
     lib.sample.restype=lib.endProbe.restype=None
     return lib

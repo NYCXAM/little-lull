@@ -7,17 +7,22 @@ from PySide6.QtGui import QImage,QPainter,QColor,QFont,QGuiApplication
 from eyecare.vision import BENCH,Frame,recognize
 
 
-def render(kind,size=16,phase=0,margin=.12,spacing=1.5):
+def render(kind,size=16,phase=0,margin=.12,spacing=1.5,*,variant=False):
     wide=kind.startswith("wide_")
     if wide:kind=kind[5:]
     w,h=(3440,1440) if wide else (1600,900)
+    if variant:w,h=2560,1080
     image=QImage(w,h,QImage.Format_RGB32)
     image.fill(QColor("#192032" if kind=="code" else "white"))
+    if variant:
+        image.fill(QColor("#242733" if kind=="paper" else "#faf6e9"))
     p=QPainter(image)
     font=QFont("Consolas" if kind=="code" else "Microsoft YaHei UI")
+    if variant:font.setFamily("SimSun" if kind=="chinese" else "Georgia")
     font.setPixelSize(size)
     p.setFont(font)
     p.setPen(QColor("#e7ecff" if kind=="code" else "#252527"))
+    if variant:p.setPen(QColor("#efefed" if kind=="paper" else "#323745"))
     if kind in ("paper","chinese","code","table"):
         line={"paper":"Text and layout vary between reading tasks. ",
               "chinese":"很多文字可以排列成一行，用不同字号和行间距比较检测结果。",
@@ -33,16 +38,17 @@ def render(kind,size=16,phase=0,margin=.12,spacing=1.5):
         for i in range(12):
             v=(i*19+phase*81)%180
             color=QColor(v,120+v//2,220-v) if kind!="bright_movie" else QColor(255,180+v//3,210)
-            p.fillRect(i*134,0,134,h,color)
+            stride=(w+11)//12 if variant else 134
+            p.fillRect(i*stride,0,stride,h,color)
         if kind=="subtitles":
             p.setPen(QColor("white"))
             p.drawText(430,835,"An isolated subtitle should not be dense text."*2)
-    if kind=="grass":
-        rng=random.Random(42)
-        image.fill(QColor("#487126"))
+    if kind in ("grass","texture"):
+        rng=random.Random(size+87 if variant else 42)
+        p.fillRect(0,0,w,h,QColor("#487126" if kind=="grass" else "#403424"))
         for _ in range(30000):
             x,y=rng.randrange(w),rng.randrange(h)
-            p.setPen(QColor(60,rng.randrange(50,245),25))
+            p.setPen(QColor(60,rng.randrange(50,245),25) if kind=="grass" else QColor(rng.randrange(80,220),125,66))
             p.drawLine(x,y,x+rng.randrange(-5,6),y-12)
     p.end()
     return struct.pack("<II",w,h)+bytes(image.constBits())

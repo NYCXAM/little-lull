@@ -35,6 +35,8 @@ def timing_reason(ctx, intensity, adaptive, c):
                   else "游戏静默 · 无法确认回合结束")
     elif ctx not in SAFE:
         return "场景未确认"
+    elif c.get("still_wait"):
+        return "画面静止且无操作，等待变化"
     elif adaptive and c["defer_high"] and intensity == "high":
         return "持续高输入"
     else:
@@ -90,7 +92,7 @@ class Usage:
 
 
 def load_seconds(u,c,*,inputs=True,visual_seconds=0):
-    # Same time base for every ablation. Only experiments supply a nonzero visual term.
+    # Same time base for every ablation. The caller bounds the optional visual trial.
     return u.streak + u.late*c["daily_bonus"] + (u.high*c["input_bonus"] if inputs else 0) + visual_seconds
 
 

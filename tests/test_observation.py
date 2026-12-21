@@ -83,6 +83,20 @@ class SignalTests(unittest.TestCase):
         self.assertNotEqual(recognize([f],False,False,False)[0],"疑似视频")
         self.assertEqual(recognize([f,f],False,False,False)[0],"疑似视频")
         self.assertNotEqual(recognize([f,f],False,True,False)[0],"疑似视频")
+        self.assertEqual(recognize([f,f],False,True,False)[0],"疑似阅读")
+        self.assertNotEqual(recognize([f,f,self.f],False,False,False)[0],"疑似视频")
+        self.assertNotEqual(recognize([f,replace(f,height=26)],False,True,False)[0],"疑似阅读")
+
+    def test_duplicate_frame_does_not_credit_next_second(self):
+        self.tick(1)
+        self.obs.tick(self.now+timedelta(seconds=2),"other","low",Summary(1,0,0,1,1),
+                      -1,0,(1,self.f,""),"浏览器")
+        self.assertEqual(self.obs.round["coverage"],1)
+        self.assertEqual(self.obs.round["input"],2)
+        self.assertEqual(self.obs.baseline[False][0],1)
+        self.assertIn("没有新样本",self.obs.lines()[2])
+        self.tick(3)
+        self.assertEqual(self.obs.round["coverage"],2)
 
     def test_stale_visual_pending(self):
         for ctx,indicator in [("code",-1),("unknown",3),("code",3)]:
@@ -97,3 +111,17 @@ class SignalTests(unittest.TestCase):
                 self.assertIsNone(pair.outcomes[1]["first_cue"])
                 pair.tick("code","low",3)
                 self.assertIsNone(pair.outcomes[1]["first_cue"])
+
+    def test_motion_and_scene_totals(self):
+        from dataclasses import replace
+        from eyecare.vision import motion_label
+        moved=replace(self.f,change=.62)
+        self.assertEqual(motion_label([moved],False),"单次切换")
+        self.assertEqual(motion_label([moved,moved],True),"近期滚动")
+        self.tick(1,moved)
+        self.tick(2,moved)
+        self.tick(3,None)
+        self.assertEqual(self.obs.round["covered_疑似视频"],1)
+        self.assertEqual(self.obs.round["motion_持续大范围变化"],1)
+        self.assertIn("视频 0:01",self.obs.lines()[1])
+        self.assertEqual(self.obs.round["coverage"],2)
