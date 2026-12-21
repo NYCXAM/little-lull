@@ -18,7 +18,7 @@ def build(c, cases):
     results = []
     for case in cases:
         overrides = case.get("overrides", {})
-        if overrides.keys() - {"input_bonus", "defer_high", "snooze_s"}:
+        if overrides.keys() - {"input_bonus", "defer_high", "snooze_s", "sunset"}:
             raise ValueError("unsupported experiment override")
         result = replay(case, c | overrides)
         result["overrides"] = overrides

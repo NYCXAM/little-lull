@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:">
+<title>歇一会 · 本地三段测试</title>
+<style>
+body{margin:0;font:18px/1.55 'Microsoft YaHei UI',sans-serif;overflow:hidden}
+header{position:fixed;top:0;left:0;right:0;background:#154c41;color:white;text-align:center;padding:12px;font-size:20px;z-index:2}
+output{display:inline-block;color:#ffe693;letter-spacing:3px;font:bold 22px system-ui}
+main{max-width:70vw;margin:74px auto}pre{margin:0;background:#161c2b;color:#ccdff6;font:17px/1.48 Consolas,monospace;padding:76px 10vw;white-space:pre-wrap;height:100vh}
+video{width:100vw;height:100vh;object-fit:cover}
+</style>
+<header><span></span><output aria-label="输入反馈"></output></header><section></section>
+<script>
+const duration=30, start=Date.now()+8000
+const header=document.querySelector('header span'), box=document.querySelector('section')
+const feedback=document.querySelector('output')
+let current=-2,stream,keys=0
+function draw(canvas,ms){
+ const ctx=canvas.getContext('2d')
+ for(let i=0;i<24;i++){
+  const v=105+78*Math.sin(ms/680+i*.4)
+  ctx.fillStyle='rgb('+v+','+(v+30)+',199)'
+  ctx.fillRect(i*40,0,40,540)
+ }
+ ctx.fillStyle='#fbefd6'
+ ctx.beginPath();ctx.arc(470+250*Math.sin(ms/1500),260,80,0,Math.PI*2);ctx.fill()
+ if(current===2)requestAnimationFrame(t=>draw(canvas,t))
+}
+function tick(){
+ const sec=Math.floor((Date.now()-start)/1000), phase=Math.min(3,Math.floor(sec/duration))
+ if(phase!==current){
+  current=phase
+  feedback.textContent=phase===1?"　等待键入":""
+  document.body.style.overflowY=phase===0?"auto":"hidden"
+  window.scrollTo(0,0)
+  if(phase===0)box.innerHTML='<main>'+('<p>在同一个浏览器内，页面的排版、留白与字号会有所不同。请按平时的节奏阅读，无需记住内容。<br>Reading on a bright page with small text. Compare the spacing between lines and the width of each column. The page will switch automatically.</p>').repeat(32)+'</main>'
+  if(phase===1)box.innerHTML='<pre>'+('def process(values, limit):\n    records = [value for value in values if value > limit]\n    return sorted(records, reverse=True)  # Keep the most recent observations\n\n').repeat(24)+'</pre>'
+  if(phase===2){
+   box.innerHTML='<video muted autoplay playsinline></video>'
+   const canvas=document.createElement('canvas')
+   canvas.width=960;canvas.height=540
+   stream=canvas.captureStream(24)
+   box.firstChild.srcObject=stream
+   draw(canvas,performance.now())
+  }
+  if(phase===3){if(stream)stream.getTracks().forEach(t=>t.stop());box.replaceChildren()}
+ }
+ header.textContent=(phase<0?'请把本页最大化放在主屏，稍后自动开始':phase===0?'白底阅读 · 可偶尔滚动':phase===1?'编辑模拟 · 请连续敲字母键，页面只显示圆点':'动态视频 · 停止输入，观看即可')+'　'+((phase+1)*duration-sec)+' 秒'
+ if(phase===3){header.textContent='测试结束，可以关闭本页';return}
+ setTimeout(tick,100)
+}
+addEventListener('keydown',event=>{
+ if(current===1&&!event.ctrlKey&&!event.altKey&&!event.metaKey){
+  event.preventDefault()
+  feedback.textContent='　'+ '●'.repeat(1+keys++%12)
+ }
+})
+tick()
+</script></html>

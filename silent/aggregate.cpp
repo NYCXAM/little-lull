@@ -10,7 +10,7 @@
 struct Summary { int releases, clicks, moving, valid, session; };
 struct Bucket {
     int releases=0, clicks=0;
-    unsigned active=0;
+    unsigned active=0,scroll=0;
     bool valid=true;
     void keyboard(USHORT flags){
         // Only releases: repeated make messages while holding a key have no effect.
@@ -20,6 +20,7 @@ struct Bucket {
         if(m.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|
            RI_MOUSE_MIDDLE_BUTTON_DOWN|RI_MOUSE_BUTTON_4_DOWN|RI_MOUSE_BUTTON_5_DOWN))
             clicks=std::min(30,clicks+1);
+        if(m.usButtonFlags & (RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))scroll|=1u<<std::min(19u,slot);
         if(!(m.usFlags&MOUSE_MOVE_ABSOLUTE) && (m.lLastX||m.lLastY))
             active|=1u<<std::min(19u,slot);
     }
@@ -120,6 +121,8 @@ API int checkController(){
     for(int count:{0,0,1,1,1,2,0,0})p.observe(count);
     return p.changes==3;
 }
+static int wheel=-1;
+API int scrollSlots(){return wheel;}
 API void sample(Summary* out){
     bucket={};startTick=GetTickCount64();
     int before=sessionState();
@@ -150,6 +153,7 @@ API void sample(Summary* out){
         padChanges=pad.changes;
     bool usable=ready && bucket.valid && before==1 && after==1 && devicesPresent();
     *out={0,0,0,0,before==after?after:-1};
+    wheel=usable?std::popcount(bucket.scroll):-1;
     if(usable)*out={bucket.releases,bucket.clicks,std::popcount(bucket.active),1,1};
     bucket={};
 }
@@ -159,5 +163,7 @@ API int checkBuckets(){
     b.keyboard(RI_KEY_BREAK);
     RAWMOUSE m{};m.lLastX=1;
     for(int i=0;i<8000;i++)b.mouse(m,i/400);
-    return b.releases==1 && std::popcount(b.active)==20 && !b.clicks;
+    m.usButtonFlags=RI_MOUSE_WHEEL;
+    for(int i=0;i<8000;i++)b.mouse(m,i/400);
+    return std::popcount(b.scroll)==20 && b.releases==1 && std::popcount(b.active)==20 && !b.clicks;
 }

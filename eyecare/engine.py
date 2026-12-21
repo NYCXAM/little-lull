@@ -1,6 +1,7 @@
 """Deterministic local wall clock. One step per elapsed second, shared by both policies."""
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from eyecare.daylight import options
 from eyecare.focus import LABEL, classify
 
 AWAY = {"locked", "sleep", "rest"}
@@ -44,9 +45,8 @@ def activity(now, c):
     start, end = c["night_start"], c["night_end"]
     night = (now.hour - start) % 24 < (end - start) % 24
     period = "夜间室内静音" if night else "白天"
-    for a in c["activities"]:
-        if a["seconds"] <= c["max_break_s"] and (a["night"] if night else a.get("day", True)):
-            return f'{period} · {a["name"]} {a["seconds"]}s'
+    for a in options(c,now):
+        return f'{period} · {a["name"]} {a["seconds"]}s'
     return None
 
 
@@ -89,6 +89,11 @@ class Usage:
         return effective
 
 
+def load_seconds(u,c,*,inputs=True,visual_seconds=0):
+    # Same time base for every ablation. Only experiments supply a nonzero visual term.
+    return u.streak + u.late*c["daily_bonus"] + (u.high*c["input_bonus"] if inputs else 0) + visual_seconds
+
+
 @dataclass
 class Policy:
     adaptive: bool
@@ -100,10 +105,10 @@ class Policy:
     counts: dict = field(default_factory=lambda: dict(shown=0, ignore=0, start=0,
                                                       complete=0, interrupt=0, longest=0))
 
+    user_pending: bool = False
+
     def decide(self, t, u, ctx, intensity, action, reset, c, *, visual_seconds=0):
-        score = u.streak
-        if self.adaptive:
-            score += u.high * c["input_bonus"] + u.late * c["daily_bonus"] + visual_seconds
+        score = load_seconds(u,c,visual_seconds=visual_seconds) if self.adaptive else u.streak
         target = c["adaptive_s" if self.adaptive else "fixed_s"]
         need = score >= target
         reason = ("估算负荷" if self.adaptive else "计时") + f" {score:.1f}/{target}s"
@@ -112,6 +117,8 @@ class Policy:
         timing = timing_reason(ctx, intensity, self.adaptive, c)
         choice = activity(u.now, c)
         events = []
+        if not need and not self.user_pending and not reset:
+            self.due = None
         wait = 0 if self.due is None else t - self.due
         self.counts["longest"] = max(wait, self.counts["longest"])
         # A previously displayed suggestion cannot stay active in an unsafe scene.
@@ -121,6 +128,7 @@ class Policy:
         if reset:
             events.append("有效休息 · 撤销建议" if self.due is not None or self.shown else "有效休息")
             self.due, self.shown = None, False
+            self.user_pending = False
             self.snoozed_until = 0
         if action in ("complete", "interrupt") and self.running:
             self.running = False
@@ -129,6 +137,7 @@ class Policy:
         elif action == "start":
             self.running = True
             self.due, self.shown = None, False
+            self.user_pending = False
             self.snoozed_until = 0
             self.counts["start"] += 1
             events.append("开始休息")
@@ -141,6 +150,7 @@ class Policy:
                     self.until = max(self.until, t + c["cooldown_s"])
                     events.append("忽略")
                 else:
+                    self.user_pending = True
                     self.snoozed_until = t + c["snooze_s"]
                     self.due = t
                     events.append("稍后提醒")
@@ -175,6 +185,7 @@ class Policy:
                       remaining=max(0, self.until-t, self.snoozed_until-t))
         # Stop the delivery stopwatch on display. Snooze starts a new wait.
         if self.shown:
+            self.user_pending = False
             self.due = None
         return result
 

@@ -17,6 +17,7 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <memory>
 #include <string>
 #include <chrono>
 #include <stdexcept>
@@ -141,6 +142,7 @@ struct Device{
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,dev.put(),nullptr,ctx.put()));
     }
 };
+#include "features.h"
 struct Source{
     Direct3D11CaptureFramePool pool{nullptr};
     GraphicsCaptureSession session{nullptr};
@@ -453,7 +455,7 @@ void run(Output& o,Scene& scene,Device& device,Pipeline& pipe,Gpu& gpu,bool wgc,
     fflush(stdout);
 }
 // Optional IPC stream for the isolated shadow trial. No window, overlay or image output.
-void shadow(Output& o,bool wgc,int seconds,int interval){
+void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
     if(GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))!=FILE_TYPE_PIPE)
         throw runtime_error("pipe_required");
     MONITORINFO mi{sizeof(MONITORINFO)};
@@ -466,17 +468,44 @@ void shadow(Output& o,bool wgc,int seconds,int interval){
     };
     gate();
     Device device(o);Pipeline pipe(device);Source source;
+    unique_ptr<Features> features;
+    if(detailed)features=make_unique<Features>(device);
     source.open(wgc,device,o,nullptr);
     int slow=0;
+    int retries=0;
     double start=ms(),next=start+150;
     while(ms()-start<seconds*1000.){
+        if(detailed && ms()<next){Sleep(40);continue;}
         gate();
         if(ms()<next){Sleep(40);continue;}
         double ts=ms();
-        auto frame=source.next();
-        if(!frame && ms()-next<300){Sleep(10);continue;}
+        com_ptr<ID3D11Texture2D> frame;
+        try{frame=source.next();}
+        catch(hresult_error const& err){
+            if(!detailed || wgc || err.code()!=DXGI_ERROR_ACCESS_LOST || ++retries>2)throw;
+            features->have=false;
+            source.dup=nullptr;
+            puts("restarting");fflush(stdout);
+            Sleep(500);gate();
+            source.open(false,device,o,nullptr);
+            next=ms()+150;
+            continue;
+        }
+        if(!frame && ms()-next<(detailed?850:300)){Sleep(detailed?35:10);continue;}
         int indicators=-1;
-        if(frame){
+        if(detailed){
+            HWND front=GetForegroundWindow();
+            if(!front||MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=o.desc.Monitor){
+                frame=nullptr;source.release();
+                features->have=false;puts("other_monitor");
+            }else if(frame){
+                gate();
+                features->analyze(frame.get());
+                frame=nullptr;source.release();
+                trackCost(ms()-ts,slow);
+            }else {features->have=false;puts("timeout");}
+            if(fflush(stdout)||ferror(stdout))return;
+        }else if(frame){
             gate();
             pipe.dispatch(frame.get());frame=nullptr;source.release();
             double read=0,analysis=0;
@@ -484,7 +513,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval){
             trackCost(ms()-ts,slow);
             indicators=pipe.cues;
         }else pipe.have=false;
-        if(printf("%d\n",indicators)<0 || fflush(stdout))return;
+        if(!detailed && (printf("%d\n",indicators)<0 || fflush(stdout)))return;
         next+=interval;
         if(next<ms())next=ms()+interval;
     }
@@ -494,6 +523,7 @@ int main(int argc,char** argv){
     init_apartment(apartment_type::multi_threaded);
     try{
         if(argc==1){inventory();return 0;}
+        if(argc==2 && string(argv[1])=="--fixtures"){fixtures();return 0;}
         if(argc==2 && string(argv[1])=="--self-test"){
             int slow=0;
             trackCost(51,slow);trackCost(51,slow);trackCost(2,slow);
@@ -519,12 +549,18 @@ int main(int argc,char** argv){
             return 0;
         }
         bool preflight=argc==8 && string(argv[7])=="--check-monitor-only";
-        bool stream=argc==8 && string(argv[7])=="--shadow-monitor";
+        bool detailed=argc==8 && string(argv[7])=="--features";
+        bool stream=detailed || (argc==8 && string(argv[7])=="--shadow-monitor");
         monitorMode=stream || preflight || (argc==8 && string(argv[7])=="--monitor");
         if((argc!=7 && !monitorMode) || string(argv[1])!="--enable")throw runtime_error("capture_disabled");
         string api=argv[2];bool wgc=api=="wgc";
         if(!wgc && api!="dxgi")throw runtime_error("bad_api");
-        auto o=outputs().at(stoul(argv[3]));
+        auto list=outputs();
+        auto o=list.at(stoul(argv[3]));
+        if(detailed)for(auto& candidate:list){
+            MONITORINFO mi{sizeof(MONITORINFO)};
+            if(GetMonitorInfoW(candidate.desc.Monitor,&mi)&&(mi.dwFlags&MONITORINFOF_PRIMARY))o=candidate;
+        }
         int reps=stoi(argv[4]),duration=stoi(argv[5]),interval=stoi(argv[6]);
         if(stream ? (reps!=1||duration<5||duration>3600||interval<1000||interval>10000)
                   : (reps<1||reps>10||duration<1000||duration>60000||interval<250||interval>duration-500))
@@ -560,7 +596,7 @@ int main(int argc,char** argv){
                 if(end==wstring::npos)break;
                 i=end+1;
             }
-            shadow(o,wgc,duration,interval);return 0;
+            shadow(o,wgc,duration,interval,detailed);return 0;
         }
         Scene scene(o.desc.DesktopCoordinates);scene.draw(0);
         Device device(o);Pipeline pipe(device);Gpu gpu;

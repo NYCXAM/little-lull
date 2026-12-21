@@ -131,3 +131,55 @@ class NotificationTests(unittest.TestCase):
         self.assertFalse(w.end_pending)
         self.assertTrue(w.cue.isVisible())
         self.assertEqual(self.sound.call_count,2)
+
+    def test_daylight_crossing_withdraws_without_start(self):
+        from datetime import datetime
+        from eyecare.live import defaults
+        w=self.w
+        w.live.c["activities"]=defaults()["activities"]
+        w.live.u.now=datetime(2026,12,2,16,59,59)
+        w.offered=w.live.choice()
+        self.assertTrue(w.offered["daylight"])
+        with patch("eyecare.desktop.datetime") as clock:
+            clock.now.return_value=datetime(2026,12,2,17)
+            w.start_from_cue()
+        self.assertFalse(w.live.rest)
+        self.assertFalse(w.live.prompt)
+        self.assertFalse(w.cue.isVisible())
+        self.assertEqual(w.live.stats["1/code"]["withdrawn"],1)
+
+    def test_signal_surface_matches_model(self):
+        from eyecare.vision import Frame
+        w=self.w
+        w.live.c["adaptive_s"]=1200
+        w.live.u.streak=600
+        w.live.u.high=100
+        self.assertEqual(w.live.comparison(),(600,550,550))
+        frame=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
+        w.signals.tick(w.live.u.now+timedelta(seconds=1),"other","low",Summary(0,0,0,1,1),
+                       -1,2,(1,frame,""),"浏览器")
+        w.refresh()
+        self.assertIn("疑似阅读",w.scene_label.text())
+        self.assertIn("亮区 81%",w.details.text())
+        self.assertIn("重叠 0:01",w.exposure.text())
+        self.assertIn("加输入 9:10",w.compare.text())
+        self.assertIn("差 0 秒",w.compare.text())
+        w.signals.round.clear()
+        w.refresh()
+        self.assertIn("重叠 未知",w.exposure.text())
+        w.scope.setCurrentIndex(1)
+        self.assertIn("重叠 0:01",w.exposure.text())
+
+    def test_separate_capture_exclusion_and_silent_guidance(self):
+        from eyecare.desktop import Preferences,defaults
+        dlg=Preferences(self.w,defaults())
+        dlg.names["capture_exclude"].setText("Reader.exe")
+        dlg.fields["motion"].setChecked(False)
+        dlg.fields["sound"].setChecked(False)
+        with patch("eyecare.desktop.QMessageBox.warning") as warning:
+            dlg.apply()
+            warning.assert_not_called()
+        self.assertEqual(dlg.cfg["capture_exclude"],["reader.exe"])
+        self.assertEqual(dlg.cfg["exclude"],[])
+        self.assertFalse(dlg.cfg["motion"])
+        self.assertFalse(dlg.cfg["sound"])

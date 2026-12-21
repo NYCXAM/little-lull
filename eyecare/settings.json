@@ -7,6 +7,8 @@
   "effective_break_s": 60,
   "max_break_s": 90,
   "ceiling": "passive",
+  "sunrise": 420, "sunset": 1020, "early": 0, "solar": false,
+  "lat": "", "lon": "", "motion": true,
   "night_start": 22,
   "night_end": 7,
   "daily_after_s": 7200,
@@ -14,9 +16,13 @@
   "input_bonus": 0.5,
   "defer_high": true,
   "activities": [
-    {"name":"看窗外远处","seconds":60,"night":false},
+    {"name":"看窗外远处","daylight":true,"guide":"选择窗外远处的真实物体，移开视线。","seconds":60,"night":false},
     {"name":"室内闭眼静坐","seconds":60,"night":true},
-    {"name":"放松肩颈","seconds":30,"night":true}
+    {"name":"放松肩颈","seconds":30,"night":true,"guide":"放松双肩，离开键盘，保持舒适。"},
+    {"name":"轻柔完整眨眼","seconds":15,"night":true,"blink":true,"guide":"轻轻闭合双眼再睁开，重复两次，随后自然眨眼。"},
+    {"name":"室内远眺","seconds":60,"night":true,"guide":"看向房间远端的真实物体，无需看着屏幕。"},
+    {"name":"短暂闭眼","seconds":15,"night":true,"guide":"轻轻闭眼，放松片刻。"},
+    {"name":"离屏走动","seconds":60,"night":true,"guide":"方便时离开屏幕，起身走几步。"}
   ],
   "apps": {
     "fps":["cs2.exe","valorant-win64-shipping.exe","overwatch.exe"],

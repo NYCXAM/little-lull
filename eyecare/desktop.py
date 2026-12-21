@@ -1,4 +1,4 @@
-"""Windows tray client for the capture-free live trial."""
+"""Windows tray client for the live trial with optional local observations."""
 import ctypes as ct
 from datetime import datetime
 import os
@@ -7,14 +7,17 @@ import sys
 import time
 import winsound
 from copy import deepcopy
-from PySide6.QtCore import Qt, QThread, Signal, QTimer, QLockFile
+from PySide6.QtCore import Qt,QTime,QRectF, QThread, Signal, QTimer, QLockFile
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QPen, QFont
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-    QDialog,QStackedWidget,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
+    QTimeEdit,QDialog,QStackedWidget,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
     QSystemTrayIcon,QMenu,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 from eyecare.live import Live,DATA,NAMES,LABEL,ELIGIBLE,category,defaults,read,save,validate
 from eyecare.focus import foreground_exe
+from eyecare.vision import Monitor,Signals,BROWSERS,fmt,REASONS
+from eyecare.daylight import daylight,options
+from eyecare.live import upgrade
 from eyecare.silent_trial import Summary, Baselines, library
 
 PREF=DATA/"preferences.json"
@@ -24,6 +27,7 @@ QWidget{color:#193d37;font:10pt "Microsoft YaHei UI";background:#f5f7f4}
 QLabel{background:transparent}
 QLabel#clock{font:600 58pt "Segoe UI";color:#135946}
 QLabel#title{font-size:21pt;font-weight:600}
+QLabel#scene{font-size:11pt;font-weight:600;color:#145c4c}
 QLabel#big{font-size:17pt;font-weight:600}
 QLabel#muted{color:#506a65;font-size:9pt}
 QFrame#card{background:white;border:1px solid #d9e6df;border-radius:14px}
@@ -97,6 +101,7 @@ class Probe(QThread):
                     before=foreground_exe()
                     s=Summary()
                     lib.sample(ct.byref(s))
+                    s.scroll=lib.scrollSlots()
                     after=foreground_exe()
                     self.sampleReady.emit((datetime.now().replace(microsecond=0),before,after,s,
                                            lib.controllerChanges(),lib.singleController()))
@@ -152,17 +157,40 @@ class Preferences(QDialog):
         apps.addRow(self.all)
         apps.addRow(label("关闭此项后只允许编辑器和 PDF 阅读器。游戏、应用例外、未能识别进程或系统不允许通知时均静默。每行可填多个 .exe 文件名，用英文逗号分隔。","muted"))
         self.names={}
-        for k,title in [("code","编辑器"),("pdf","PDF 阅读器"),("fight","格斗游戏"),("fps","FPS 游戏"),("exclude","静默例外")]:
-            self.names[k]=QLineEdit(", ".join(c["exclude"] if k=="exclude" else c["apps"][k]))
+        for k,title in [("code","编辑器"),("pdf","PDF 阅读器"),("fight","格斗游戏"),("fps","FPS 游戏"),("exclude","静默并禁止采样"),("capture_exclude","仅禁止采样")]:
+            self.names[k]=QLineEdit(", ".join(c[k] if k in ("exclude","capture_exclude") else c["apps"][k]))
             apps.addRow(title,self.names[k])
+        sun=tab("日照")
+        sun.addRow(label("仅影响需要日光的活动。按系统当地时间计算，无需联网或定位。","muted"))
+        self.sun={}
+        for k,title in (("sunrise","手动开始"),("sunset","手动截止")):
+            box=QTimeEdit(QTime(c[k]//60,c[k]%60))
+            box.setDisplayFormat("HH:mm")
+            self.sun[k]=box
+            sun.addRow(title,box)
+        self.fields["solar"]=QCheckBox("按粗略坐标自动计算，失败时用手动时段")
+        self.fields["solar"].setChecked(c["solar"])
+        sun.addRow(self.fields["solar"])
+        self.lat=QLineEdit(str(c["lat"]))
+        self.lon=QLineEdit(str(c["lon"]))
+        sun.addRow("纬度（北正南负）",self.lat)
+        sun.addRow("经度（东正西负）",self.lon)
+        early=QSpinBox()
+        early.setRange(0,180)
+        early.setValue(c["early"])
+        self.numbers["early"]=(early,1)
+        sun.addRow("提前截止（分钟）",early)
         acts=tab("活动")
+        self.fields["motion"]=QCheckBox("开始时显示简短动效")
+        self.fields["motion"].setChecked(c["motion"])
+        acts.addRow(self.fields["motion"])
         acts.addRow(label("按列表顺序推荐。夜间仅提供室内安静活动。","muted"))
         self.checks=[]
         for a in c["activities"]:
             day,night=QCheckBox("白天"),QCheckBox("夜间")
             day.setChecked(a.get("day",True))
             night.setChecked(a["night"])
-            if "窗外" in a["name"]:night.setEnabled(False)
+            if a.get("daylight"):night.setEnabled(False)
             line=QHBoxLayout()
             line.addWidget(day);line.addWidget(night)
             acts.addRow(f'{a["name"]} · {a["seconds"]} 秒',line)
@@ -175,20 +203,28 @@ class Preferences(QDialog):
         c["strategy"]=["rotate","fixed","adaptive"][self.mode.currentIndex()]
         c["ceiling"]=["off","passive"][self.cap.currentIndex()]
         for k,(b,unit) in self.numbers.items():c[k]=b.value()*unit
+        for k,b in self.sun.items():c[k]=b.time().hour()*60+b.time().minute()
+        c.update(lat=self.lat.text().strip(),lon=self.lon.text().strip())
+        try:
+            if c["sunrise"]>=c["sunset"]-c["early"]:raise ValueError
+            if c["solar"] and not (abs(float(c["lat"]))<90 and abs(float(c["lon"]))<=180):raise ValueError
+        except ValueError:
+            QMessageBox.warning(self,"无法保存","请检查日照时段和自动模式的经纬度。")
+            return
         c["all_apps"]=self.all.isChecked()
         for k,b in self.names.items():
             names=[n.strip().casefold() for n in b.text().replace("，",",").split(",") if n.strip()]
-            if any(not n.endswith(".exe") or "/" in n or "\\" in n for n in names):
+            if any(not n.endswith(".exe") or "|" in n or "/" in n or "\\" in n for n in names):
                 QMessageBox.warning(self,"无法保存","请填写 .exe 文件名，不含路径。")
                 return
-            if k=="exclude":c[k]=names
+            if k in ("exclude","capture_exclude"):c[k]=names
             else:c["apps"][k]=names
         for a,(day,night) in zip(c["activities"],self.checks):
             a.update(day=day.isChecked(),night=night.isChecked())
         try:
             validate(c)
             for period in ("day","night"):
-                if not any(a[period] and a["seconds"]<=c["max_break_s"] for a in c["activities"]):
+                if not any(not a.get("daylight") and a[period] and a["seconds"]<=c["max_break_s"] for a in c["activities"]):
                     raise ValueError("请为白天和夜间各保留一项符合最长时长的活动。")
         except ValueError as e:
             QMessageBox.warning(self,"请检查设置",str(e))
@@ -213,7 +249,11 @@ class Cue(QWidget):
         box.setContentsMargins(20,17,20,18)
         box.setSpacing(10)
         self.heading=label("","big")
+        self.scene_label=label("","scene")
         self.details=label()
+        self.inputs=label()
+        self.exposure=label()
+        self.coverage=label("","muted")
         self.hint=label("点击其他区域关闭","muted")
         for child in (self.heading,self.details,self.hint):
             child.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -262,6 +302,24 @@ class Cue(QWidget):
         self.timeout.start(10000)
 
 
+class BlinkGuide(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(72)
+        self.phase=0.
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(min(1.,max(0.,4-self.phase)))
+        p.setPen(QPen(QColor("#196956"),3))
+        aperture=16*(1+math.cos(self.phase*math.pi))*.5
+        for center in (self.width()/2-44,self.width()/2+44):
+            p.drawEllipse(QRectF(center-30,36-aperture,60,2*aperture+.8))
+            if aperture>5:p.drawEllipse(QRectF(center-5,31,10,10))
+        p.end()
+
+
 class RestPage(QWidget):
     def __init__(self,finish,interrupt):
         super().__init__()
@@ -277,6 +335,9 @@ class RestPage(QWidget):
         for item in (self.activity,self.clock,self.note):
             item.setAlignment(Qt.AlignCenter)
             layout.addWidget(item)
+        self.guide=BlinkGuide()
+        self.motion=True
+        layout.addWidget(self.guide)
         layout.addWidget(self.bar)
         layout.addStretch()
         self.done=button("确认完成",finish,True)
@@ -286,7 +347,13 @@ class RestPage(QWidget):
     def update_clock(self,activity,remaining):
         self.activity.setText(activity["name"] if remaining else "休息时间到")
         self.clock.setText(f"{remaining//60:02d}:{remaining%60:02d}")
-        self.note.setText("可以移开视线了，到点会通知你。" if remaining else "准备好后，确认完成这次休息。")
+        elapsed=activity["seconds"]-remaining
+        self.guide.setVisible(bool(self.motion and activity.get("blink") and remaining and elapsed<4))
+        if not self.guide.isHidden():
+            self.guide.phase=elapsed
+            self.guide.update()
+        hint=activity.get("guide","轻轻闭眼，放松片刻。") if elapsed<5 else "可以移开视线了，到点会通知你。"
+        self.note.setText(hint if remaining else "准备好后，确认完成这次休息。")
         self.bar.setRange(0,activity["seconds"])
         self.bar.setValue(activity["seconds"]-remaining)
 
@@ -295,12 +362,18 @@ class Window(QWidget):
     def __init__(self,testing=False):
         super().__init__()
         self.setWindowTitle("歇一会 · Adaptive Eye Care")
-        self.resize(600,460)
-        self.setMinimumWidth(540)
+        self.resize(740,866)
+        self.setMinimumWidth(640)
         self.testing=testing
         now=datetime.now().replace(microsecond=0)
-        c=read(PREF) if not testing and PREF.exists() else defaults()
-        self.live=Live(c,now,read(STATE) if not testing and STATE.exists() else {})
+        c=upgrade(read(PREF)) if not testing and PREF.exists() else defaults()
+        history=read(STATE) if not testing and STATE.exists() else {}
+        self.live=Live(c,now,history)
+        self.monitor=None
+        self.off_reason="off"
+        self.signals=Signals(now.date(),history.get("signals") if history.get("day")==str(now.date()) else None)
+        self.offered=None
+        self.displayed=None
         self.levels=Baselines()
         self.exe=""
         self.last_app=""
@@ -331,7 +404,7 @@ class Window(QWidget):
         self.pages.addWidget(self.rest_page)
         outer=QVBoxLayout(self.dashboard)
         outer.setContentsMargins(24,22,24,20)
-        outer.setSpacing(12)
+        outer.setSpacing(9)
         head=QHBoxLayout()
         head.addWidget(label("歇一会","title"))
         head.addStretch()
@@ -353,8 +426,32 @@ class Window(QWidget):
         panel.setSpacing(12)
         for w in (self.next,self.progress,self.why,self.times):panel.addWidget(w)
         outer.addWidget(card)
+        self.scope=QComboBox()
+        self.scope.addItems(["本轮","今日"])
+        self.scope.currentIndexChanged.connect(self.show_signals)
+        self.capture=button("开启主屏检测",self.toggle_monitor)
+        self.dark=button("已经天黑",self.mark_dark)
+        row(outer,self.scope,self.capture,self.dark)
+        self.scene_label=label("","scene")
+        self.details=label()
+        self.inputs=label()
+        self.exposure=label()
+        self.coverage=label("","muted")
+        self.thresholds=label("亮区 ≥60%（像素亮度 ≥80%） · 密集行带 ≥20% · 小行高 ≤12 px · 仅观察，未参与计时","muted")
+        self.compare=label("","muted")
+        signals_card=QFrame()
+        signals_card.setObjectName("card")
+        signals_box=QVBoxLayout(signals_card)
+        signals_box.setContentsMargins(16,12,16,12)
+        signals_box.setSpacing(7)
+        for w in (self.scene_label,self.coverage,self.details,self.exposure,self.thresholds,self.inputs):
+            signals_box.addWidget(w)
+        outer.addWidget(signals_card)
+        outer.addWidget(self.compare)
         self.activity=label()
-        outer.addWidget(self.activity)
+        self.pick=QComboBox()
+        self.pick.activated.connect(self.select_activity)
+        row(outer,self.activity,self.pick)
         self.start=button("开始休息",lambda:self.act("start"),True)
         self.swap=button("换一个",lambda:self.act("replace"))
         self.later=button("稍后",lambda:self.act("snooze"))
@@ -385,6 +482,7 @@ class Window(QWidget):
             ("replace","更换活动",lambda:self.act("replace")),("pause","暂停提醒",self.toggle),
             ("settings","设置",self.settings),("exit","退出",self.shutdown)]:
             self.actions[k]=self.menu.addAction(text,fn)
+        self.menu.aboutToShow.connect(self.refresh)
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self.activate)
         self.guard=QTimer(self)
@@ -402,6 +500,7 @@ class Window(QWidget):
         if reason in (QSystemTrayIcon.Trigger,QSystemTrayIcon.DoubleClick):self.open_status()
 
     def open_status(self):
+        self.refresh()
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -416,6 +515,7 @@ class Window(QWidget):
     def shutdown(self):
         if self.exiting:return
         self.exiting=True
+        self.stop_monitor()
         self.guard.stop()
         self.alarm.stop()
         self.cue.hide()
@@ -429,18 +529,98 @@ class Window(QWidget):
     def persist(self):
         if not self.testing:
             try:
-                save(STATE,self.live.snapshot())
+                save(STATE,self.live.snapshot() | {"signals":dict(self.signals.today)})
             except OSError:
                 self.problem="本地统计无法保存，已暂停提醒。请检查存储权限。"
                 self.cue.hide()
         self.last_save=self.live.t
 
     def fail(self):
-        self.problem="采集模块不可用，已停止提醒。请检查 silent/aggregate.dll。"
+        self.problem="采集模块不可用，已停止提醒。请检查 silent/aggregate_v2.dll。"
         self.paused=True
         self.live.cancel()
         self.cue.hide()
         self.refresh()
+
+    def stop_monitor(self):
+        if self.monitor:
+            self.monitor.close()
+            self.monitor=None
+        self.capture.setText("开启主屏检测")
+        self.signals.clear()
+        self.off_reason="off"
+        self.signals.status="采样关闭"
+        self.signals.scene=("未知","不足","等待外部应用")
+
+    def toggle_monitor(self):
+        if self.monitor:
+            self.stop_monitor()
+        else:
+            answer=QMessageBox.question(self,"主屏检测 · 本次最多 60 分钟",
+                "每秒在本机分析一次主屏，包括同屏可见窗口。立即丢弃画面，仅保存累计秒数。"
+                "已配置游戏和静默例外会阻止采样。可随时关闭，重启后默认关闭。是否开启？",
+                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
+            if answer!=QMessageBox.Yes:return
+            try:
+                self.monitor=Monitor(self.live.c)
+                self.capture.setText("停止主屏检测")
+                self.signals.status="等待外部应用"
+            except OSError:
+                self.off_reason=self.signals.status="采样程序不可用，请运行 benchmark/build.cmd"
+        self.refresh()
+
+    def mark_dark(self):
+        c=self.live.c
+        c["dark_date"]="" if c.get("dark_date")==str(self.live.u.now.date()) else str(self.live.u.now.date())
+        if not self.testing:save(PREF,c)
+        self.recheck_offer()
+        self.refresh()
+
+    def recheck_offer(self):
+        if not self.live.prompt or not self.offered:return True
+        if self.offered==self.live.choice(datetime.now()):return True
+        self.withdraw()
+        return False
+
+    def withdraw(self):
+        if self.live.prompt:
+            self.live.add(self.live.prompt,"withdrawn")
+            self.live.cancel()
+            self.live.feedback=None
+        self.cue.hide()
+        self.offered=None
+
+    def show_signals(self):
+        m=self.live
+        scene,coverage,detail,exposure,inputs=self.signals.lines(bool(self.scope.currentIndex()))
+        self.scene_label.setText(("最近 · " if m.ctx=="assistant" else "")+scene)
+        self.coverage.setText(coverage)
+        self.details.setText(detail)
+        self.exposure.setText(exposure)
+        self.inputs.setText(inputs)
+        base,weighted,combined=m.comparison()
+        limit=max(0,m.block-m.t,m.snooze-m.t)
+        note=f"   间隔或稍后限制 {fmt(limit)}" if limit>weighted else ""
+        self.compare.setText(f"自适应对照   基础 {fmt(base)}   加输入 {fmt(weighted)}   再加画面 {fmt(combined)}（差 {weighted-combined} 秒）{note}\n"
+                             f"窗外时段   {daylight(m.c,m.u.now)[1]}   ·   前台类别不加权")
+        self.dark.setText("恢复日照时段" if m.c.get("dark_date")==str(m.u.now.date()) else "已经天黑")
+
+    def observe(self,now,ctx,exe,s,pad,level,reset):
+        if self.monitor and (ctx in ("locked","missing") or self.monitor.proc.poll() is not None):
+            monitor=self.monitor
+            self.stop_monitor()
+            reason=monitor.sample()[2]
+            self.off_reason=self.signals.status="锁屏或数据缺失，检测停止" if ctx in ("locked","missing") else REASONS.get(reason,reason)
+        if ctx=="assistant" and not reset and not self.live.rest:
+            return  # Keep the last external observation visible, without crediting the assistant.
+        sample=self.monitor.sample() if self.monitor else (0,None,self.off_reason)
+        c=self.live.c
+        night=(now.hour-c["night_start"])%24 < (c["night_end"]-c["night_start"])%24
+        front="浏览器" if exe in BROWSERS else LABEL[ctx]
+        if exe in c.get("capture_exclude",[]):sample=(0,None,"应用已排除")
+        self.signals.tick(now,"rest" if self.live.rest else ctx,level,s,pad,getattr(s,"scroll",-1),
+                          sample,front,night,reset)
+
 
     def enabled(self):
         c=self.live.c
@@ -456,8 +636,8 @@ class Window(QWidget):
 
     def start_from_cue(self):
         if not (self.cue.isVisible() and self.cue.reminder and self.live.prompt):return
-        if not self.can_deliver(self.tip_target):
-            self.cue.dismiss()
+        if not self.recheck_offer() or not self.can_deliver(self.tip_target):
+            self.withdraw()
             return
         self.act("start")
 
@@ -469,6 +649,7 @@ class Window(QWidget):
             return
         self.deadline=None
         self.end_pending=self.live.timer_elapsed()
+        if self.live.u.streak==0:self.signals.round.clear()
         self.refresh()
         self.persist()
         self.notify_end()
@@ -495,12 +676,17 @@ class Window(QWidget):
     def check_cue(self):
         if self.deadline is not None and self.live.rest:
             left=max(0,math.ceil(self.deadline-time.monotonic()))
-            self.rest_page.update_clock(self.live.rest[2],left)
+            if self.isVisible():
+                self.rest_page.update_clock(self.live.rest[2],left)
+                if self.rest_page.guide.isVisible():
+                    self.rest_page.guide.phase=self.live.rest[2]["seconds"]-self.deadline+time.monotonic()
+                    self.rest_page.guide.update()
         if not self.cue.isVisible():return
         if self.cue.reminder:
+            if not self.recheck_offer():return
             if QApplication.activeWindow() is self or self.menu.isVisible():return
             if not self.can_deliver(self.tip_target) or time.monotonic()-self.last_sample>2.5:
-                self.cue.dismiss()
+                self.withdraw()
         elif category(foreground_exe(),self.live.c) not in ELIGIBLE or not allowed_now():
             self.cue.hide()
 
@@ -524,20 +710,27 @@ class Window(QWidget):
             self.last_app=exe
         if before!=exe or s.session!=1:s.valid=0
         level=self.levels.level(ctx,s,pad)
+        if self.exe!=exe and not own:self.signals.clear()
         self.exe=exe
+        if m.prompt and ctx not in ELIGIBLE and ctx!="assistant":self.withdraw()
+        previous=m.u.streak
         delivery=m.step(now,ctx,level,lambda:self.can_deliver(exe))
+        self.observe(now,m.ctx,exe,s,pad,m.level,previous>0 and m.u.streak==0)
         if delivery:
             self.timing.setCurrentIndex(0)
             self.score.setCurrentIndex(0)
             self.tip_target=exe
             a=m.choice()
+            self.offered=a
             self.cue.present(f'{a["name"]} · {a["seconds"]} 秒',self.reason())
             if m.c["sound"] and self.can_deliver(exe):self.chime()
         elif not m.prompt and self.cue.reminder:
             self.cue.hide()
         if self.end_pending:self.notify_end()
         if delivery or m.t-self.last_save>=30:self.persist()
-        self.refresh()
+        if (self.isVisible() and ctx not in ("fps","fight")) or delivery or self.testing:self.refresh()
+        elif not m.prompt:
+            self.tray.setToolTip("歇一会 · "+("正在休息" if m.rest else "点击查看检测与提醒"))
 
     def reason(self):
         m=self.live
@@ -553,17 +746,22 @@ class Window(QWidget):
         on=self.enabled()
         shown_ctx=LABEL[m.ctx] if m.ctx!="assistant" else "最近 · "+LABEL[category(self.last_app,m.c)]
         self.info.setText(f"{NAMES[m.active]}策略　·　{shown_ctx}　·　{self.pad}　·　{'有声' if m.c['sound'] else '静音'}")
+        self.show_signals()
         self.times.setText(f"今日已记录 {secs(m.u.daily)}　　上次有效休息 {m.u.last}")
         text=self.reason()
         if rest:
             a=(m.rest or m.finished)[2]
             left=max(0,math.ceil(self.deadline-time.monotonic())) if self.deadline else 0
+            self.rest_page.motion=m.c["motion"]
             self.rest_page.update_clock(a,left)
             title="休息中 · 还剩 "+secs(left) if left else "休息时间到"
         elif not on:title="提醒已暂停"
         elif prompt:title="可以休息一会了"
         elif m.estimate():title="预计 "+secs(m.estimate())+" 后提醒"
-        else:title="等待合适时机"
+        else:
+            due=m.p[m.active].due
+            title="已到建议时间 · 等待"+("输入停顿" if m.level=="high" else "合适时机")
+            if due is not None:title+=f" {fmt(m.t-due)}"
         if not rest and not prompt and m.ctx not in ELIGIBLE and m.ctx!="assistant":
             text+=f" 当前为{LABEL[m.ctx]}，保持静默。"
         elif not rest and not prompt and m.result and m.result["state"].startswith("推迟"):
@@ -575,6 +773,12 @@ class Window(QWidget):
         self.next.setText(title)
         self.why.setText(text)
         a=(m.rest or m.finished)[2] if rest else m.choice()
+        names=[item["name"] for item in options(m.c,m.u.now)]
+        if names!=[self.pick.itemText(i) for i in range(self.pick.count())]:
+            self.pick.clear()
+            self.pick.addItems(names)
+        if names:self.pick.setCurrentIndex(m.idx%len(names))
+        self.displayed=a
         self.activity.setText(f'{"进行中" if rest else "建议活动"}　{a["name"]}　·　{a["seconds"]} 秒' if a else "暂无符合偏好的活动")
         for w in (self.start,self.swap,self.later,self.ignore):w.setVisible(not rest)
         self.start.setEnabled(bool(a))
@@ -588,22 +792,34 @@ class Window(QWidget):
         for k in ("start","replace"):self.actions[k].setVisible(not rest)
         self.actions["start"].setEnabled(bool(a))
         self.tray.setToolTip(f"歇一会 · {title}\n{self.activity.text()}")
-        self.footer.setText(self.problem or "本地估计 · 不截图 · 关闭窗口后留在托盘，右键可退出")
+        self.footer.setText(self.problem or ("本地主屏检测中 · 不保存画面" if self.monitor else "屏幕检测已关闭")
+                            +" · 仅估算使用迹象，不测量视线或疲劳")
+
+    def select_activity(self,index):
+        self.live.idx=index-1
+        self.act("replace")
 
     def act(self,what):
         if what=="start" and (self.live.rest or not self.live.choice()):return
+        if what=="start":
+            expected=self.offered if self.live.prompt else self.displayed
+            if not self.recheck_offer() or expected!=self.live.choice(datetime.now()):
+                self.refresh()
+                return
         self.live.action(what)
         if what=="start":
             duration=self.live.rest[2]["seconds"]
             self.end_pending=False
             self.deadline=time.monotonic()+duration
-            self.alarm.start(duration*1000)
+            # Allow for millisecond timer rounding. The monotonic deadline remains authoritative.
+            self.alarm.start(duration*1000+5)
         elif what in ("complete","interrupt"):
             self.end_pending=False
             self.deadline=None
             self.alarm.stop()
         if what=="replace" and self.live.prompt and self.cue.isVisible():
             a=self.live.choice()
+            self.offered=a
             self.cue.heading.setText(f'{a["name"]} · {a["seconds"]} 秒')
         else:self.cue.hide()
         self.persist()
@@ -623,6 +839,7 @@ class Window(QWidget):
         dlg=Preferences(self,self.live.c)
         if dlg.exec():
             save(PREF,dlg.cfg)
+            self.stop_monitor()
             self.live.change_settings(dlg.cfg)
             self.cue.hide()
             self.refresh()
@@ -661,6 +878,7 @@ class Window(QWidget):
             if new=="muted":c["exclude"].append(exe)
             elif new!="other":c["apps"][new].append(exe)
             self.live.correct(new,category(exe,c=self.live.c))
+            self.stop_monitor()
             self.live.change_settings(c)
             self.cue.hide()
             save(PREF,c)
@@ -679,7 +897,8 @@ class Window(QWidget):
         table.setHorizontalHeaderLabels(heads)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         for i,(k,r) in enumerate(rows):
-            name="手动" if k=="manual" else NAMES[int(k[0])]+" / "+LABEL[k[2:]]
+            name=("手动" if k=="manual" else k.removeprefix("activity/") if k.startswith("activity/")
+                  else NAMES[int(k[0])]+" / "+LABEL[k[2:]])
             vals=[name,*[r.get(x,0) for x in ("shown","shadow","start","complete")],
                   f'{r.get("complete",0)/r["start"]:.0%}' if r.get("start") else "—",
                   *[r.get(x,0) for x in ("interrupt","snooze","ignore","early","late","missed")],

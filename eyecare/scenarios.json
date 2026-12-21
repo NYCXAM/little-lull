@@ -79,7 +79,7 @@
       }
     ],
     "overrides": {
-      "snooze_s": 28800
+      "snooze_s": 28800, "sunset": 1200
     }
   },
   {

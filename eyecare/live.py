@@ -2,9 +2,11 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 import json
+import math
 import os
 from eyecare.demo import ROOT, read
-from eyecare.engine import Usage, Policy, validate
+from eyecare.engine import Usage, Policy, validate, load_seconds
+from eyecare.daylight import options
 from eyecare.focus import classify, LABEL
 
 LABEL.update(other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
@@ -22,7 +24,7 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(sound=True,all_apps=True,exclude=[],strategy="rotate",enabled=True)
+    c.update(sound=True,all_apps=True,exclude=[],strategy="rotate",enabled=True,capture_exclude=[])
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -41,11 +43,13 @@ def category(exe,c):
     return ctx
 
 
-def options(c,now):
-    start,end=c["night_start"],c["night_end"]
-    night=(now.hour-start)%24 < (end-start)%24
-    return [a for a in c["activities"] if a["seconds"]<=c["max_break_s"]
-            and (a["night"] if night else a.get("day",True))]
+def upgrade(saved):
+    c=defaults()
+    catalog=c["activities"]
+    # Legacy files stored the first three activities in catalog order.
+    for item,old in zip(catalog,saved.get("activities",[])):
+        item.update(old)
+    return c | saved | {"activities":catalog}
 
 
 class Live:
@@ -144,6 +148,7 @@ class Live:
             if active:
                 p.until=max(p.until,self.block)
                 p.snoozed_until=self.snooze
+                p.user_pending=bool(self.snooze and p.due is not None)
             can_show=self.c["enabled"] and ctx in ELIGIBLE and not self.rest
             config=self.c if can_show else self.c | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
@@ -172,8 +177,8 @@ class Live:
             delivered=True
         return delivered
 
-    def choice(self):
-        choices=options(self.c,self.u.now)
+    def choice(self,now=None):
+        choices=options(self.c,now or self.u.now)
         return choices[self.idx%len(choices)] if choices else None
 
     def timer_elapsed(self):
@@ -202,6 +207,7 @@ class Live:
             self.snooze=0
             self.rest=(key,self.t,self.choice())
             self.add(key,"start")
+            self.add("activity/"+self.rest[2]["name"],"start")
             self.prompt=None
             for p in self.p:
                 p.running=True
@@ -209,7 +215,8 @@ class Live:
                 p.shown=False
                 p.snoozed_until=0
         elif what in ("complete","interrupt") and (self.rest or self.finished):
-            key,_,_=self.rest or self.finished
+            key,_,a=self.rest or self.finished
+            self.add("activity/"+a["name"],what)
             self.add(key,what)
             self.rest=self.finished=None
             for p in self.p:
@@ -220,6 +227,7 @@ class Live:
             p.shown=False
             if what=="snooze":
                 p.due=self.t
+                p.user_pending=True
                 p.snoozed_until=self.t+self.c["snooze_s"]
                 self.snooze=p.snoozed_until
             else:
@@ -237,10 +245,13 @@ class Live:
             self.add(self.feedback,"rated")
             self.feedback=None
 
+    def comparison(self):
+        # No screen signal has a validated time coefficient.
+        def remaining(inputs,visual_seconds=0):
+            score=load_seconds(self.u,self.c,inputs=inputs,visual_seconds=visual_seconds)
+            return max(0,math.ceil(self.c["adaptive_s"]-score))
+        return remaining(False),remaining(True),remaining(True,visual_seconds=0)
+
     def estimate(self):
-        c=self.c
-        score=self.u.streak
-        if self.active:
-            score+=self.u.high*c["input_bonus"]+self.u.late*c["daily_bonus"]
-        target=c["adaptive_s" if self.active else "fixed_s"]
-        return max(0,int(target-score+.999),self.block-self.t,self.snooze-self.t)
+        left=self.comparison()[-1] if self.active else self.c["fixed_s"]-self.u.streak
+        return max(0,left,self.block-self.t,self.snooze-self.t)

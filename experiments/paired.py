@@ -61,7 +61,7 @@ class Stream:
         self.total=self.valid=0
         self.error=""
         env=os.environ.copy()
-        env["EYE_EXCLUSIONS"]="|".join(config["exclude"])
+        env["EYE_EXCLUSIONS"]="|".join(config["exclude"]+config.get("capture_exclude",[]))
         self.proc=subprocess.Popen([str(BENCH/"bench.exe"),"--enable","dxgi","0","1",
                                     str(seconds),"2000","--shadow-monitor"],
                                    cwd=BENCH,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
