@@ -25,6 +25,13 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(self.run_for(900))
         self.assertEqual(self.m.u.streak,1800)
         self.assertEqual(self.run_for(5),1)
+    def test_exit_and_short_activity(self):
+        self.run_for(1300,"fps")
+        m=self.m
+        self.assertTrue(m.step(m.u.now+timedelta(seconds=1),"desktop","low",lambda:True,game_exited=True))
+        m.replace("轻柔完整眨眼")
+        self.assertEqual(m.choice()["seconds"],15)
+
     def test_manual(self):
         self.run_for(1800,"fight")
         self.run_for(3)

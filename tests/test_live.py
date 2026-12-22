@@ -25,9 +25,9 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(any(self.tick(3,verify=lambda:False)))
         self.assertFalse(any(self.tick(20,"fps")))
         self.assertFalse(self.m.prompt)
-        self.assertEqual(self.tick(1,"other"),[True])
+        self.assertEqual(self.tick(8,"other"),[False]*7+[True])
         self.assertEqual(self.m.stats["1/other"]["shown"],1)
-        self.assertEqual(self.m.stats["1/other"]["wait"],21)
+        self.assertEqual(self.m.stats["1/other"]["wait"],28)
         self.tick(1,"fight")
         self.assertFalse(self.m.prompt)
 

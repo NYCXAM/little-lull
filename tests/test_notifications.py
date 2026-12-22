@@ -22,7 +22,7 @@ class NotificationTests(unittest.TestCase):
         patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)).start()
         self.exe=patch("eyecare.desktop.foreground_exe",return_value="code.exe").start()
         patch("eyecare.desktop.allowed_now",return_value=True).start()
-        self.sound=patch("eyecare.desktop.winsound.PlaySound").start()
+        self.sound=patch("eyecare.audio.Player.play").start()
         self.w=Window(testing=True)
         self.w.setAttribute(Qt.WA_DontShowOnScreen)
         self.w.cue.setAttribute(Qt.WA_DontShowOnScreen)
@@ -156,7 +156,9 @@ class NotificationTests(unittest.TestCase):
         w=self.w
         self.assertEqual(w.cue.timeout.interval(),10000)
         w.cue.timeout.start(20)
-        QTest.qWait(70)
+        for _ in range(25):
+            if not w.cue.isVisible():break
+            QTest.qWait(10)
         self.assertFalse(w.cue.isVisible())
         self.assertFalse(w.live.prompt)
         self.assertEqual(w.live.stats["1/code"]["ignore"],1)

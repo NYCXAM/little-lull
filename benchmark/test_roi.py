@@ -1,4 +1,6 @@
 """Synthetic textures only. Never opens a duplication session."""
+import ctypes as ct
+from ctypes import wintypes as wt
 import struct
 import statistics
 import subprocess
@@ -13,6 +15,19 @@ def texture(w,h,pixels,x=0,y=0,width=0,height=0,rotation=1,hdr=0):
 def analyze(*frames):
     p=subprocess.run([EXE,"--roi-fixtures"],input=b"".join(frames),capture_output=True,check=True)
     return [list(map(float,line.split())) for line in p.stdout.splitlines()]
+
+def resources(child):
+    class Counters(ct.Structure):
+        _fields_=[("size",wt.DWORD),("faults",wt.DWORD)]+[(name,ct.c_size_t) for name in
+            ("peak","working","peak_paged","paged","peak_nonpaged","nonpaged","page","peak_page","private")]
+    process=wt.HANDLE(int(child._handle))
+    handles=wt.DWORD()
+    counts=Counters()
+    counts.size=ct.sizeof(counts)
+    if not ct.windll.kernel32.GetProcessHandleCount(process,ct.byref(handles)):raise ct.WinError()
+    if not ct.windll.psapi.GetProcessMemoryInfo(process,ct.byref(counts),counts.size):raise ct.WinError()
+    return handles.value,round(counts.private/1048576,2)
+
 
 class Regions(unittest.TestCase):
     def test_document(self):
@@ -39,9 +54,13 @@ class Regions(unittest.TestCase):
         frame=texture(3440,1440,b"\xee"*3440*1440*4,900,100,1400,1200)
         with subprocess.Popen([EXE,"--roi-fixtures"],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
             costs=[]
-            for _ in range(45):
+            snapshots=[]
+            for i in range(150):
                 p.stdin.write(frame)
                 costs.append(float(p.stdout.readline().split()[11]))
+                if i in (19,74,149):snapshots.append(resources(p))
             p.stdin.close()
             self.assertEqual(p.wait(),0)
-        print("ROI synthetic p95 ms",statistics.quantiles(costs[5:],n=20)[18])
+        print("ROI synthetic p95 ms",statistics.quantiles(costs[20:],n=20)[18],"handles/private MiB",snapshots)
+        self.assertLess(snapshots[-1][1]-snapshots[0][1],128)
+        self.assertLess(snapshots[-1][0]-snapshots[0][0],32)

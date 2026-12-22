@@ -143,9 +143,10 @@ class Monitor:
             elif error or self.proc.wait():reason="采样异常 · "+str(self.proc.returncode)
             else:reason="本次采样结束"
             self.latest=(0,None,reason,None)
-        except (ValueError,OSError):
+        except (ValueError,OSError,TypeError):
             self.latest=(0,None,"采样协议异常，请重建 benchmark",None)
-            self.proc.terminate()
+            if self.proc.poll() is None:self.proc.terminate()
+            self.proc.wait()
 
     def sample(self,hwnd=None):
         stamp,f,reason,owner=self.latest

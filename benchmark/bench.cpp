@@ -61,14 +61,18 @@ struct Guard {
     RECT area;
     HWND own;
     int foreign=0;
+    bool overlaps(const RECT& window) const{
+        RECT overlap{};
+        return IntersectRect(&overlap,&window,&area)!=FALSE;
+    }
     static BOOL CALLBACK inspect(HWND w,LPARAM data){
         auto &g=*reinterpret_cast<Guard*>(data);
         if(w==g.own || !IsWindowVisible(w) || IsIconic(w) || (!monitorMode && w==GetShellWindow()))return TRUE;
         DWORD hidden=0;
         if(SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&hidden,sizeof(hidden))) && hidden)return TRUE;
-        RECT r{},overlap{};
+        RECT r{};
         if(!GetWindowRect(w,&r)){++g.foreign;return TRUE;}
-        if(!IntersectRect(&overlap,&r,&g.area))return TRUE;
+        if(!g.overlaps(r))return TRUE;
         if(!monitorMode){++g.foreign;return TRUE;}
         if(excluded.empty())return TRUE;
         DWORD pid=0;
@@ -572,6 +576,14 @@ int main(int argc,char** argv){
         if(argc==2 && string(argv[1])=="--roi-fixtures"){fixtures(true);return 0;}
         if(argc==2 && string(argv[1])=="--fixtures"){fixtures();return 0;}
         if(argc==2 && string(argv[1])=="--self-test"){
+            Guard screen{{-3440,0,0,1440},nullptr};
+            RECT excludedPane{-3440,0,-3300,250},document{-2200,50,-1000,1400};
+            if(!screen.overlaps(excludedPane)||Guard{document,nullptr}.overlaps(excludedPane))
+                throw runtime_error("wrong_isolation_area");
+            if(colorMode(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)!=ColorMode::hdr ||
+               colorMode(DXGI_COLOR_SPACE_CUSTOM)!=ColorMode::fallback ||
+               colorMode(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)!=ColorMode::sdr)
+                throw runtime_error("color_recovery");
             StableOutput stable;
             auto a1=reinterpret_cast<HMONITOR>(1),a2=reinterpret_cast<HMONITOR>(2);
             if(!stable.ready(a1,0)||stable.ready(a2,1000)||!stable.ready(a1,2000)||

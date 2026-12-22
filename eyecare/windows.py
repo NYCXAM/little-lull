@@ -1,0 +1,134 @@
+"""Per-user integration. No keyboard hooks or ordinary key events."""
+import ctypes as ct
+from ctypes import wintypes as wt
+from pathlib import Path
+import re
+import subprocess
+import sys
+import winreg
+from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import Signal
+
+RUN=r"Software\Microsoft\Windows\CurrentVersion\Run"
+NAME="AdaptiveEyeCare"
+KEYS={"rest":"立即休息","focus":"切换专注","pause":"暂停或恢复"}
+
+
+class GameProcess:
+    """A single wait-only handle. No process identifiers are saved."""
+    def __init__(self):
+        self.handle=None
+        self.window=None
+        self.kernel=ct.windll.kernel32
+        self.kernel.OpenProcess.restype=wt.HANDLE
+
+    def close(self):
+        if self.handle:self.kernel.CloseHandle(ct.c_void_p(self.handle))
+        self.window=self.handle=None
+
+    def watch(self,hwnd):
+        if not hwnd or self.window==hwnd:return
+        self.close()
+        pid=wt.DWORD()
+        if ct.windll.user32.GetWindowThreadProcessId(ct.c_void_p(hwnd),ct.byref(pid)):
+            self.handle=self.kernel.OpenProcess(0x100000,False,pid.value)
+            self.window=hwnd
+
+    def exited(self):
+        if self.handle and self.kernel.WaitForSingleObject(ct.c_void_p(self.handle),0)==0:
+            self.close()
+            return True
+        return False
+
+
+class Backoff:
+    def __init__(self):
+        self.failures=0
+        self.since=None
+        self.next=0
+
+    def fail(self,now):
+        self.since=None
+        self.next=now+(2,5,15,30)[min(3,self.failures)]
+        self.failures+=1
+        return self.next
+
+    def success(self,now):
+        if self.since is None:self.since=now
+        if now-self.since>=60:self.failures=0
+
+
+def command(root=None):
+    root=root or Path(__file__).resolve().parents[1]
+    return subprocess.list2cmdline([str(root/".venv"/"Scripts"/"pythonw.exe"),str(root/"tray_start.pyw"),"--tray"])
+
+
+def set_startup(enabled,registry=winreg):
+    with registry.CreateKeyEx(registry.HKEY_CURRENT_USER,RUN,0,registry.KEY_SET_VALUE|registry.KEY_QUERY_VALUE) as key:
+        if enabled:
+            registry.SetValueEx(key,NAME,0,registry.REG_SZ,command())
+        else:
+            try:
+                if registry.QueryValueEx(key,NAME)[0]==command():registry.DeleteValue(key,NAME)
+            except FileNotFoundError:pass
+
+
+def parse_key(text):
+    if not text.strip():return None
+    parts=[x.strip().upper() for x in text.split("+")]
+    mods={"CTRL":2,"ALT":1,"SHIFT":4,"WIN":8}
+    key=parts.pop()
+    if (not parts or len(set(parts))!=len(parts) or not all(x in mods for x in parts)
+            or not re.fullmatch(r"[A-Z0-9]|F(?:[1-9]|1[01]|1[3-9]|2[0-4])",key)):
+        raise ValueError("请输入修饰键 + 英文字母、数字或功能键（不含 F12），留空可禁用。")
+    return 0x4000|sum(mods[x] for x in parts),ord(key) if len(key)==1 else 111+int(key[1:])
+
+
+class Hotkeys:
+    def __init__(self,hwnd,user=ct.windll.user32):
+        self.handle=ct.c_void_p(hwnd)
+        self.user=user
+        self.bound={}
+
+    def clear(self):
+        for i in self.bound:self.user.UnregisterHotKey(self.handle,i)
+        self.bound.clear()
+
+    def apply(self,bindings):
+        self.clear()
+        errors=[]
+        for i,name in enumerate(KEYS,200):
+            try:combo=parse_key(bindings.get(name,""))
+            except ValueError:
+                errors.append(KEYS[name]+"格式错误")
+                continue
+            if not combo:continue
+            if self.user.RegisterHotKey(self.handle,i,*combo):self.bound[i]=name
+            else:errors.append(KEYS[name]+"快捷键冲突："+bindings[name])
+        return "，".join(errors)
+
+
+class Events(QWidget):
+    pressed=Signal(str)
+    rebuild=Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.keys=Hotkeys(int(self.winId()))
+        self.wts=ct.windll.wtsapi32
+        self.registered=self.wts.WTSRegisterSessionNotification(self.keys.handle,0)
+
+    def release(self):
+        self.keys.clear()
+        if self.registered:self.wts.WTSUnRegisterSessionNotification(self.keys.handle)
+
+    def nativeEvent(self,event_type,message):
+        msg=wt.MSG.from_address(int(message))
+        if msg.message==0x312 and hasattr(self,"keys"):
+            action=self.keys.bound.get(msg.wParam)
+            if action:self.pressed.emit(action)
+            return True,0
+        if (msg.message==0x7e or msg.message==0x218 and msg.wParam in (7,18)
+                or msg.message==0x2b1 and msg.wParam in (7,8)):
+            self.rebuild.emit()
+        return super().nativeEvent(event_type,message)

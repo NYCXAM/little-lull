@@ -8,6 +8,43 @@ from eyecare.daylight import daylight
 from eyecare.vision import fmt
 
 
+class LoadChart(QWidget):
+    """Proportional strip and aligned legend, also exposed as accessible text."""
+    colors=("#43786e","#bc8750","#5778a9","#d49e42","#8673a9","#54939f","#ad6a72")
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(59)
+        self.data=[]
+
+    def sync(self,usage):
+        from eyecare.insights import shares
+        self.data=shares(usage)
+        self.setAccessibleName("负荷占比 "+"，".join(f"{k} {v:.1%}" for k,v in self.data))
+        self.setToolTip(self.accessibleName())
+        self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        width=self.width()
+        p.fillRect(0,0,width,7,QColor("#e2ebe8"))
+        x=0.
+        font=p.font()
+        font.setPixelSize(12)
+        p.setFont(font)
+        for i,(name,ratio) in enumerate(self.data):
+            color=QColor(self.colors[i])
+            p.fillRect(QRectF(x,0,width*ratio,7),color)
+            x+=width*ratio
+            cell=width/len(self.data)
+            pos=cell*i
+            p.fillRect(QRectF(pos,18,7,7),color)
+            p.setPen(QColor("#395850"))
+            p.drawText(QRectF(pos+10,10,cell-9,23),Qt.AlignVCenter,name)
+            p.drawText(QRectF(pos+10,31,cell-9,23),Qt.AlignVCenter,f"{ratio:.0%}")
+        p.end()
+
+
 class Landscape(QWidget):
     palettes={
         "清晨":("#b6d9dc","#fff0d0","#90b9a6","#547e77","#ffe4a6"),

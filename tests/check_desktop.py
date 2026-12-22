@@ -1,6 +1,7 @@
 """Run manually in an interactive Windows session. Displays a brief silent test cue."""
 import ctypes as ct
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 from eyecare.desktop import (QApplication,Window,STYLE,icon,QTimer,Preferences,Qt,
                      Summary,QSystemTrayIcon,foreground_exe,allowed_now)
@@ -28,7 +29,11 @@ def check():
     assert dlg.cfg["sound"] and dlg.cfg["all_apps"]
     assert w.cue.windowFlags() & Qt.WindowDoesNotAcceptFocus
     assert not w.cue.windowFlags() & Qt.WindowTransparentForInput
-    with patch("eyecare.desktop.foreground_exe",return_value="code.exe"),patch("eyecare.desktop.allowed_now",return_value=True),patch("eyecare.desktop.winsound.PlaySound") as sound:
+    with (patch("eyecare.desktop.fg",return_value=1),
+          patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)),
+          patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
+          patch("eyecare.desktop.allowed_now",return_value=True),
+          patch("eyecare.desktop.winsound.PlaySound") as sound):
         w.live.c["adaptive_s"]=1
         w.live.block=0
         s=Summary(0,0,0,1,1)

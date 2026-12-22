@@ -1,4 +1,11 @@
 // One authorized foreground output. Screen-wide exclusions precede duplication and every read.
+enum class ColorMode {sdr,hdr,fallback};
+ColorMode colorMode(DXGI_COLOR_SPACE_TYPE value){
+    if(value==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)return ColorMode::sdr;
+    if(value==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)return ColorMode::hdr;
+    return ColorMode::fallback;
+}
+
 struct StableOutput {
     HMONITOR current=nullptr,candidate=nullptr;
     double since=0;
@@ -103,8 +110,7 @@ void followDesktop(int seconds,int interval){
             if(!stream){
                 for(auto& o:outputs())if(o.desc.Monitor==target){
                     if(!Guard{o.desc.DesktopCoordinates,nullptr}.isolated())throw runtime_error("shared_display");
-                    if(o.desc.ColorSpace!=DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709 &&
-                       o.desc.ColorSpace!=DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)throw runtime_error("hdr_fallback");
+                    if(colorMode(o.desc.ColorSpace)==ColorMode::fallback)throw runtime_error("hdr_fallback");
                     stream=make_unique<DesktopStream>(o);
                     break;
                 }
@@ -113,7 +119,10 @@ void followDesktop(int seconds,int interval){
             stream->sample(front);
         }catch(runtime_error const& e){
             string code=e.what();
-            stream.reset();
+            if(code=="switching" && stream){
+                stream->features.have=false;
+                stream->last=nullptr;
+            }else stream.reset();
             if(code=="hdr_fallback"||code=="protected_content")next=ms()+6000;
             else if(code!="shared_display"&&code!="system_busy"&&code!="switching"&&code!="display_changed")throw;
             puts(code.c_str());

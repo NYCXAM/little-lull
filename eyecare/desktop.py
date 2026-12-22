@@ -6,6 +6,9 @@ import math
 import sys
 import time
 import winsound
+from eyecare.windows import GameProcess,Events,Backoff,KEYS,parse_key,set_startup
+from eyecare.vision import BENCH
+from eyecare.audio import Player,audible,beat_due
 from copy import deepcopy
 from PySide6.QtCore import Qt,QTime,QRectF, QThread, Signal, QTimer, QLockFile
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -19,7 +22,8 @@ from eyecare.fight import Fight,Interruption
 from eyecare.passive import GameCorner,fg,snapshot
 from eyecare.vision import Monitor,Signals,BROWSERS,fmt,REASONS
 from eyecare.daylight import daylight,options
-from eyecare.views import Mini,Landscape,Trends
+from eyecare.insights import Highlights,dominant
+from eyecare.views import LoadChart,Mini,Landscape,Trends
 from eyecare.live import upgrade,GAMES
 from eyecare.silent_trial import Summary, Baselines, library
 
@@ -98,8 +102,9 @@ class Probe(QThread):
     def run(self):
         try:
             lib=library()
-            lib.beginProbe()
+            registered=lib.beginProbe()
             try:
+                if not registered:raise RuntimeError("input registration failed")
                 while not self.isInterruptionRequested():
                     before=foreground_exe()
                     s=Summary()
@@ -238,7 +243,24 @@ class Preferences(QDialog):
         early.setValue(c["early"])
         self.numbers["early"]=(early,1)
         sun.addRow("提前截止（分钟）",early)
-        acts=tab("活动")
+        acts=tab("活动与声音")
+        for key,title in (("audio_guide","开始轻音与眨眼双拍"),("quiet_night","夜间静音"),("dim_rest","闭眼 3 秒后弱化画面")):
+            box=self.fields[key]=QCheckBox(title)
+            box.setChecked(c[key])
+            acts.addRow(box)
+        volume=QSpinBox()
+        volume.setRange(0,100)
+        volume.setValue(c["volume"])
+        volume.setSuffix(" %")
+        self.numbers["volume"]=(volume,1)
+        sounds=QHBoxLayout()
+        sounds.addWidget(volume)
+        for kind,name in (("start","开始"),("beat","双拍"),("finish","结束")):
+            def preview(checked=False,k=kind):
+                if self.fields["sound"].isChecked() and audible(c | {"quiet_night":self.fields["quiet_night"].isChecked()},datetime.now()):
+                    parent.chime(k,volume.value())
+            sounds.addWidget(button("试听"+name,preview))
+        acts.addRow("音量",sounds)
         self.fields["motion"]=QCheckBox("开始时显示简短动效")
         self.fields["motion"].setChecked(c["motion"])
         acts.addRow(self.fields["motion"])
@@ -258,6 +280,22 @@ class Preferences(QDialog):
             acts.addRow(f'{a["name"]} · {a["seconds"]} 秒',line)
             self.checks.append((day,night,pref))
         acts.addRow(button("恢复默认排序（保存后生效）",self.reset_order))
+        system=tab("系统与热键")
+        for k,title in (("startup","随 Windows 开机静默启动到系统托盘"),("game_keys_off","游戏或全屏时禁用全部热键")):
+            box=self.fields[k]=QCheckBox(title)
+            box.setChecked(c[k])
+            system.addRow(box)
+        minutes=QSpinBox()
+        minutes.setRange(1,1440)
+        minutes.setValue(c["focus_minutes"])
+        self.numbers["focus_minutes"]=(minutes,1)
+        system.addRow("专注热键时长（分钟）",minutes)
+        self.keys={}
+        for k,name in KEYS.items():
+            self.keys[k]=QLineEdit(c["hotkeys"].get(k,""))
+            system.addRow(name,self.keys[k])
+        system.addRow(label("例如 Ctrl+Alt+Shift+R。留空禁用。游戏或全屏中始终禁止热键打开休息页。","muted"))
+        system.addRow(label(getattr(parent,"key_error","")))
         row(layout,button("取消",self.reject),button("保存设置",self.apply,True))
 
     def reset_order(self):
@@ -316,6 +354,9 @@ class Preferences(QDialog):
         for a,(day,night,pref) in zip(c["activities"],self.checks):
             a.update(day=day.isChecked(),night=night.isChecked(),preference=pref.currentIndex()-1)
         try:
+            c["hotkeys"]={k:w.text().strip() for k,w in self.keys.items()}
+            combos=[parse_key(v) for v in c["hotkeys"].values() if v]
+            if len(set(combos))!=len(combos):raise ValueError("快捷键重复，请更换组合。")
             validate(c)
             for period in ("day","night"):
                 if not any(not a.get("daylight") and a[period] and a["seconds"]<=c["max_break_s"] for a in c["activities"]):
@@ -323,6 +364,11 @@ class Preferences(QDialog):
         except ValueError as e:
             QMessageBox.warning(self,"请检查设置",str(e))
             return
+        if not self.parent().testing and c["startup"]!=self.cfg["startup"]:
+            try:set_startup(c["startup"])
+            except OSError as exc:
+                QMessageBox.warning(self,"无法更改自启",str(exc))
+                return
         self.cfg=c
         self.accept()
 
@@ -355,10 +401,12 @@ class Cue(QWidget):
         self.begin=button("开始休息",self.startRequested.emit,True)
         self.begin.setFocusPolicy(Qt.NoFocus)
         self.later=button("稍后",self.laterRequested.emit)
+        self.skip=button("忽略",self.dismiss)
+        self.skip.setFocusPolicy(Qt.NoFocus)
         self.swap=button("换一个",self.swapRequested.emit)
         for b in (self.later,self.swap):b.setFocusPolicy(Qt.NoFocus)
         box.addWidget(self.hint)
-        row(box,self.begin,self.later,self.swap)
+        row(box,self.begin,self.later,self.swap,self.skip)
         self.timeout=QTimer(self)
         self.timeout.setSingleShot(True)
         self.timeout.timeout.connect(self.dismiss)
@@ -385,9 +433,10 @@ class Cue(QWidget):
         self.hide()
         if self.reminder:self.dismissed.emit()
 
-    def present(self,title,details,*,reminder=True,stage=0):
+    def present(self,title,details,*,reminder=True,stage=0,debrief=False):
         self.later.setVisible(reminder)
-        self.swap.setVisible(reminder)
+        self.skip.setVisible(reminder and debrief)
+        self.swap.setVisible(reminder and not debrief)
         self.setStyleSheet("QWidget#notice{background:#f8fbf8;border:%dpx solid %s}" %
                            (1+stage,("#b4d7c7","#469b80","#18644e")[stage]))
         self.reminder=reminder
@@ -439,6 +488,8 @@ class RestPage(QWidget):
             layout.addWidget(item)
         self.guide=BlinkGuide()
         self.motion=True
+        self.dim=True
+        self.dimmed=False
         layout.addWidget(self.guide)
         layout.addWidget(self.bar)
         layout.addStretch()
@@ -447,12 +498,17 @@ class RestPage(QWidget):
         row(layout,self.abort,self.done)
 
     def update_clock(self,activity,elapsed,rang):
+        dimmed=self.dim and elapsed>=3 and ("闭眼" in activity["name"] or activity.get("blink",False))
+        if dimmed!=self.dimmed:
+            self.dimmed=dimmed
+            self.setStyleSheet("RestPage, QLabel {background:#172827;color:#abc0b9;} QPushButton {background:#253c36;color:#c3d4cd;}" if dimmed else "")
+            self.bar.setVisible(not dimmed)
         target=activity["seconds"]
         left=max(0,target-elapsed)
         self.activity.setText(activity["name"]+(" · 已休息" if rang else " · 建议时长倒计时"))
         value=elapsed if rang else left
         self.clock.setText(f"{value//60:02d}:{value%60:02d}")
-        self.guide.setVisible(bool(self.motion and activity.get("blink") and left and elapsed<4))
+        self.guide.setVisible(bool(not dimmed and self.motion and activity.get("blink") and left and elapsed<4))
         if not self.guide.isHidden():
             self.guide.phase=elapsed
             self.guide.update()
@@ -475,6 +531,11 @@ class Window(QWidget):
         self.resize(710,min(545,QApplication.primaryScreen().availableGeometry().height()-70))
         self.setMinimumWidth(640)
         self.testing=testing
+        self.player=Player()
+        self.beats=QTimer(self)
+        self.beats.setInterval(100)
+        self.beats.timeout.connect(self.beat)
+        self.last_beat=0
         now=datetime.now().replace(microsecond=0)
         c=upgrade(read(PREF)) if not testing and PREF.exists() else defaults()
         history=read(STATE) if not testing and STATE.exists() else {}
@@ -484,7 +545,9 @@ class Window(QWidget):
         self.retry_after=0.
         self.off_reason="off"
         self.signals=Signals(now.date(),history.get("signals") if history.get("day")==str(now.date()) else None)
+        self.highlights=Highlights()
         self.interruption=Interruption()
+        self.last_readout=""
         self.fight=Fight(now.date(),history.get("game",history.get("sf6")) if history.get("day")==str(now.date()) else None)
         self.corner=None
         self.offered=None
@@ -515,6 +578,16 @@ class Window(QWidget):
         self.tip_target=""
         self.problem=""
         self.worker=None
+        self.game_process=GameProcess()
+        self.events=None
+        self.key_error=""
+        self.inputs_health=Backoff()
+        self.capture_health=Backoff()
+        self.probe_down=False
+        self.health_timer=QTimer(self)
+        self.health_timer.setTimerType(Qt.PreciseTimer)
+        self.health_timer.setInterval(1000)
+        self.health_timer.timeout.connect(self.health)
         shell=QVBoxLayout(self)
         shell.setContentsMargins(0,0,0,0)
         self.pages=QStackedWidget()
@@ -558,7 +631,11 @@ class Window(QWidget):
         self.progress=QProgressBar()
         self.progress.setTextVisible(False)
         panel.setSpacing(12)
-        for w in (self.next,self.progress,self.why,self.times):panel.addWidget(w)
+        self.share_chart=LoadChart()
+        self.readout=label("","muted")
+        self.glare=label()
+        self.glare.setStyleSheet("background:#fff2dc;color:#79521f;padding:6px;border-radius:6px")
+        for w in (self.next,self.progress,self.why,self.share_chart,self.readout,self.glare,self.times):panel.addWidget(w)
         outer.addWidget(card)
         self.scope=QComboBox()
         self.scope.addItems(["本轮","今日"])
@@ -622,6 +699,9 @@ class Window(QWidget):
         outer.addWidget(signals_card)
         outer.addStretch()
         self.footer=label("","muted")
+        self.retry_button=button("立即重试",self.rebuild)
+        self.health_note=label("","muted")
+        row(outer,self.health_note,self.retry_button)
         outer.addWidget(self.footer)
         self.tray=QSystemTrayIcon(QApplication.windowIcon(),self)
         self.menu=QMenu()
@@ -645,10 +725,12 @@ class Window(QWidget):
         self.refresh()
         if not testing:
             self.tray.show()
-            self.worker=Probe(self)
-            self.worker.sampleReady.connect(self.sample)
-            self.worker.failed.connect(self.fail)
-            self.worker.start()
+            self.events=Events()
+            self.events.pressed.connect(self.hotkey,Qt.QueuedConnection)
+            self.events.rebuild.connect(self.rebuild,Qt.QueuedConnection)
+            self.key_error=self.events.keys.apply(c["hotkeys"])
+            self.start_probe()
+            self.health_timer.start()
             if c["capture_authorized"] and c["capture_start"]:self.start_monitor()
 
     def start_mini(self):
@@ -674,13 +756,14 @@ class Window(QWidget):
         self.tray.setToolTip(self.focus_text() if self.live.focus_left else "歇一会 · "+self.reason())
         m=self.live
         quiet=m.ctx in GAMES|{"locked","sleep","busy","missing","video","muted","unknown"}
+        if quiet:self.player.stop()
         if quiet!=self.suspended:
             self.suspended=quiet
             self.setUpdatesEnabled(not quiet)
             if quiet:
                 self.guard.stop()
                 self.cue.hide()
-        show=m.c["presence"]=="mini" and not quiet and not m.rest and not self.exiting
+        show=m.c["presence"]=="mini" and not m.focus_left and not quiet and not m.rest and not self.exiting
         if show:self.mini.sync(m,self.enabled())
         if self.mini.isVisible()!=show:self.mini.setVisible(show)
 
@@ -705,6 +788,11 @@ class Window(QWidget):
     def shutdown(self):
         if self.exiting:return
         self.exiting=True
+        self.health_timer.stop()
+        self.game_process.close()
+        if self.events:self.events.release()
+        self.beats.stop()
+        self.player.stop()
         self.stop_monitor()
         self.guard.stop()
         if self.corner:self.corner.stop()
@@ -727,16 +815,77 @@ class Window(QWidget):
                 self.cue.hide()
         self.last_save=self.live.t
 
+    def hotkey(self,action):
+        if self.exiting or QApplication.activeModalWidget():return
+        state=snapshot()
+        exe=foreground_exe()
+        unsafe=(not state or state.full or state.confined or not allowed_now() or state.hwnd!=fg()
+                or category(exe,self.live.c) not in ELIGIBLE or self.live.ctx not in ELIGIBLE|{"assistant"})
+        if unsafe and (action=="rest" or self.live.c["game_keys_off"]):return
+        if action=="rest":
+            self.displayed=self.live.choice()
+            if fg()==state.hwnd:self.act("start")
+        elif action=="focus":self.set_focus(0 if self.live.focus_left else self.live.c["focus_minutes"])
+        elif action=="pause" and self.live.c["enabled"] and self.live.c["ceiling"]!="off":self.toggle()
+
+    def start_probe(self):
+        if self.exiting or self.worker and self.worker.isRunning():return
+        if self.worker:self.worker.deleteLater()
+        self.worker=Probe(self)
+        self.worker.sampleReady.connect(self.probe_sample)
+        self.worker.failed.connect(self.fail)
+        self.worker.start()
+
+    def probe_sample(self,data):
+        if self.sender()!=self.worker or self.exiting or self.worker.isInterruptionRequested():return
+        self.inputs_health.success(time.monotonic())
+        self.probe_down=False
+        self.sample(data)
+
     def fail(self):
-        self.problem="采集模块不可用，已停止提醒。请检查 silent/aggregate_v4.dll。"
-        self.paused=True
+        if self.exiting or self.sender() and self.sender()!=self.worker:return
+        self.probe_down=True
+        self.player.stop()
+        if self.corner:self.corner.stop()
+        self.inputs_health.fail(time.monotonic())
+        if self.monitor:self.stop_monitor(retry=True)
         self.live.cancel()
         self.cue.hide()
         self.refresh()
 
+    def health(self):
+        if self.exiting:return
+        now=time.monotonic()
+        if self.worker and self.worker.isFinished() and not self.probe_down:
+            self.probe_down=True
+            self.inputs_health.fail(now)
+        if self.probe_down:
+            if now>=self.inputs_health.next:self.start_probe()
+            if self.inputs_health.failures>=5:
+                exe=foreground_exe()
+                current=datetime.now().replace(microsecond=0)
+                if current>self.live.u.now:
+                    self.sample((current,exe,exe,Summary(0,0,0,0,1 if allowed_now() else -1),-1,-1))
+            elif self.isVisible():self.refresh()
+        if self.capture_requested and (BENCH/"STOP").exists():
+            self.stop_monitor()
+            self.off_reason=self.signals.status="已急停 · 移除 STOP 后需手动开启"
+
+    def rebuild(self):
+        if self.exiting:return
+        if self.capture_requested:
+            self.stop_monitor(retry=not (BENCH/"STOP").exists())
+            self.retry_after=time.monotonic()+1
+        self.inputs_health.next=0
+        if self.worker:
+            self.worker.requestInterruption()
+            self.probe_down=True
+        self.refresh()
+
     def stop_monitor(self,*,retry=False):
+        self.highlights.reset()
         self.capture_requested=retry
-        self.retry_after=time.monotonic()+10
+        self.retry_after=self.capture_health.fail(time.monotonic()) if retry else 0
         if self.monitor:
             self.monitor.close()
             self.monitor=None
@@ -748,6 +897,9 @@ class Window(QWidget):
         self.signals.scene=("未知","不足","等待外部应用")
 
     def start_monitor(self):
+        if self.monitor or not self.live.c["capture_authorized"] or (BENCH/"STOP").exists():
+            if (BENCH/"STOP").exists():self.capture_requested=False
+            return
         try:
             self.monitor=Monitor(self.live.c)
             self.capture_requested=True
@@ -755,7 +907,7 @@ class Window(QWidget):
             self.actions["capture"].setText(self.capture.text())
             self.signals.status="等待外部应用"
         except OSError:
-            self.stop_monitor()
+            self.stop_monitor(retry=True)
             self.off_reason=self.signals.status="采样程序不可用，请运行 benchmark/build.cmd"
 
     def toggle_monitor(self):
@@ -819,17 +971,17 @@ class Window(QWidget):
         blocked=ctx in {"locked","missing","busy","muted","fight","fps"} or exe in c["capture_exclude"]
         if self.monitor and (blocked or self.monitor.proc.poll() is not None):
             reason=self.monitor.sample()[2]
-            retry=blocked or reason in ("shared_display","system_busy","locked","display_changed")
-            if reason in ("capture_disabled","protected_content","sustained_overhead"):retry=False
+            retry=reason not in ("capture_disabled","sustained_overhead","excluded_app","invalid_exclusions","missing_exclusions") and not (BENCH/"STOP").exists()
             self.stop_monitor(retry=retry)
             self.off_reason=self.signals.status="前台受限，检测暂停" if blocked else REASONS.get(reason,reason)
-        if (self.capture_requested and not self.monitor and ctx in ELIGIBLE and not blocked
+        if (self.capture_requested and not self.probe_down and not self.monitor and ctx in ELIGIBLE and not blocked
                 and time.monotonic()>=self.retry_after and allowed_now()):
             self.start_monitor()
         if ctx=="assistant" and not reset and not self.live.rest:
             self.signals.clear()
             return
         sample=self.monitor.sample(self.hwnd) if self.monitor else (0,None,self.off_reason)
+        if sample[1] or sample[2]=="no_update":self.capture_health.success(time.monotonic())
         night=(now.hour-c["night_start"])%24 < (c["night_end"]-c["night_start"])%24
         front="浏览器" if exe in BROWSERS else LABEL[ctx]
         if exe in c.get("capture_exclude",[]):sample=(0,None,"应用已排除")
@@ -898,14 +1050,24 @@ class Window(QWidget):
         gate=self.live.c["effective_break_s"]
         note=f"满 {gate} 秒并确认后重置本轮。" if elapsed<gate else "可继续休息。"
         self.cue.present(f"已休息 {elapsed} 秒",f'{a["name"]} · 建议 {a["seconds"]} 秒。'+note,reminder=False)
-        if self.live.c["sound"]:self.chime()
+        if self.live.c["sound"]:self.chime("finish")
 
-    @staticmethod
-    def chime():
-        try:
-            winsound.PlaySound("SystemAsterisk",winsound.SND_ALIAS|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
-        except RuntimeError:
-            winsound.MessageBeep()
+    def audio_safe(self):
+        return (self.enabled() and not self.exiting and audible(self.live.c,datetime.now())
+                and self.live.ctx in ELIGIBLE|{"assistant"} and allowed_now()
+                and category(foreground_exe(),self.live.c) in ELIGIBLE)
+
+    def chime(self,kind="start",volume=None):
+        if self.audio_safe():self.player.play(kind,self.live.c["volume"] if volume is None else volume)
+
+    def beat(self):
+        if self.started is None or not self.live.rest or self.live.milestone or not self.live.c["audio_guide"]:
+            self.beats.stop()
+            return
+        slot=beat_due(time.monotonic()-self.started,self.last_beat)
+        if slot:
+            self.last_beat=slot
+            self.chime("beat")
 
     def elapsed_rest(self):
         return int(max(0,time.monotonic()-self.started)) if self.started is not None else 0
@@ -996,11 +1158,25 @@ class Window(QWidget):
             moving=moving,high=level=="high",sticky=m.c["sticky_s"],
             extra_quiet=m.habits.delay.get(ctx,0))
         if m.prompt and ctx not in ELIGIBLE and ctx!="assistant":self.withdraw()
+        # A full-screen D3D game may suppress shell notifications. Keep it silent
+        # but count confirmed immersive input toward the post-game session.
+        if ctx=="busy" and state and state.hwnd==hwnd and (controller or
+                (state.full or state.confined) and self.interruption.busy):
+            shell=ct.c_int()
+            if ct.windll.shell32.SHQueryUserNotificationState(ct.byref(shell))==0 and shell.value==2:
+                ctx="immersive"
         frame=self.signals.frame
+        if ctx!="assistant":
+            night=(now.hour-m.c["night_start"])%24 < (m.c["night_end"]-m.c["night_start"])%24
+            self.highlights.tick(now,night or not daylight(m.c,now)[0],
+                                 self.signals.exposure if ctx in ELIGIBLE|{"video"} and not m.rest else None)
         resumed=bool(active or switched and hwnd or frame and (frame.unchanged==0 or frame.change>0))
-        delivery=m.step(now,ctx,level,lambda:self.can_deliver(exe),rates=self.signals.rates,resumed=resumed,
+        if ctx in GAMES and not self.testing:self.game_process.watch(hwnd)
+        exited=ctx in ELIGIBLE and self.game_process.exited()
+        delivery=m.step(now,ctx,level,lambda:self.can_deliver(exe),rates=self.signals.rates,resumed=resumed,game_exited=exited,
                         still=self.signals.still,effort=self.levels.effort,typing=self.interruption.busy,
                         passive=lambda a:self.try_corner(a,-1,False),frame=self.signals.exposure)
+        if not m.game_session_s:self.game_process.close()
         if not m.rest and self.started is not None:
             self.started=self.deadline=None
             self.alarm.stop()
@@ -1014,10 +1190,11 @@ class Window(QWidget):
             self.tip_target=exe
             a=m.choice()
             self.offered=a
-            summary=""
-            if m.active and m.visual_bonus:summary=f"画面贡献 {m.visual_bonus:.0f} 秒"
+            summary=self.highlights.advice(now)
+            if m.active and m.visual_bonus:
+                summary=(f"画面贡献 {m.visual_bonus:.0f} 秒。"+summary)
             self.cue.present(f'{a["name"]} · {a["seconds"]} 秒',
-                             self.reason()+("\n"+summary if summary else ""),stage=m.escalation)
+                             self.reason()+("\n"+summary if summary else ""),stage=m.escalation,debrief=bool(m.debrief))
             if m.c["sound"] and self.can_deliver(exe):self.chime()
         elif not m.prompt and self.cue.reminder:
             self.cue.hide()
@@ -1035,10 +1212,8 @@ class Window(QWidget):
             target=m.policy_config()["adaptive_s" if m.active else "fixed_s"]
             return f"上次休息 {secs(m.last_break['seconds'])}，本轮基准增加 {m.rest_bonus//60} 分钟至 {secs(target)}。已使用 {secs(m.u.streak)}。"
         if m.active:
-            names=("当日使用较长","输入频繁","亮区较多","细节密集","画面变化快","色彩刺激")
             parts=list(m.u.contributions().values())[1:]
-            top=sorted(zip(parts,names),reverse=True)
-            why="、".join(name for v,name in top[:2] if v>=1)
+            why=dominant(m.u)
             if sum(parts)>=1:
                 target=m.policy_config()["adaptive_s"]
                 gain=max(0,target-m.u.streak-m.estimate())
@@ -1068,6 +1243,7 @@ class Window(QWidget):
             a=m.rest[2]
             elapsed=self.elapsed_rest()
             self.rest_page.motion=m.c["motion"]
+            self.rest_page.dim=m.c["dim_rest"]
             self.rest_page.update_clock(a,elapsed,m.milestone)
             title="已休息 "+secs(elapsed)
         elif m.focus_left:title=self.focus_text()
@@ -1089,6 +1265,18 @@ class Window(QWidget):
         self.progress.setValue(min(target,max(0,value)))
         self.next.setText(title)
         self.why.setText(text)
+        self.share_chart.sync(m.u)
+        self.share_chart.setVisible(bool(m.active and m.u.streak))
+        scene=self.signals.scene[0]
+        level={"high":"高","elevated":"偏高","normal":"常规","low":"低"}.get(self.signals.level,"未知")
+        f=self.signals.exposure
+        visual=f"亮区 {f.bright:.0%} · 类文字块 {f.text:.0%} · {f.mode}" if f else self.signals.status
+        if m.ctx!="assistant":
+            self.last_readout=f"{scene}  ·  输入{level}  ·  {visual}"
+        self.readout.setText(("最近 · " if m.ctx=="assistant" else "")+self.last_readout)
+        warning=self.highlights.label
+        self.glare.setVisible(bool(warning))
+        self.glare.setText(warning+"。像素亮度不代表显示器尼特值或环境照度。")
         a=m.rest[2] if rest else m.choice()
         names=[item["name"] for item in options(m.c,m.u.now)]
         if names!=[self.pick.itemText(i) for i in range(self.pick.count())]:
@@ -1113,6 +1301,13 @@ class Window(QWidget):
         for k in ("start","replace"):self.actions[k].setVisible(not rest)
         self.actions["start"].setEnabled(bool(a))
         self.tray.setToolTip(f"歇一会 · {title}\n{self.activity.text()}")
+        status=self.key_error
+        if self.probe_down:
+            status="输入探针异常 · "+("纯时间估算" if self.inputs_health.failures>=5 else "正在重连")
+        elif self.capture_requested and not self.monitor:status="输入与时间估算 · "+self.signals.status
+        self.health_note.setText(status)
+        self.health_note.setVisible(bool(status))
+        self.retry_button.setVisible(bool(self.probe_down or self.capture_requested and not self.monitor))
         self.footer.setText(self.problem or ("本地前台屏幕检测中 · 不保存画面" if self.monitor else self.signals.status if self.capture_requested else "屏幕检测已关闭")
                             +" · 仅估算使用迹象，不测量视线或疲劳")
 
@@ -1156,9 +1351,15 @@ class Window(QWidget):
             self.end_pending=False
             self.started=time.monotonic()
             self.deadline=self.started+duration
+            if self.live.c["audio_guide"]:
+                self.chime()
+                if self.live.rest[2].get("blink"):
+                    self.last_beat=0
+                    self.beats.start()
             # Allow for millisecond timer rounding. The monotonic deadline remains authoritative.
             self.alarm.start(duration*1000+5)
         elif what in ("complete","interrupt"):
+            self.beats.stop()
             self.end_pending=False
             self.deadline=None
             self.alarm.stop()
@@ -1176,6 +1377,8 @@ class Window(QWidget):
             minutes,ok=QInputDialog.getInt(self,"临时专注","分钟",45,1,1440)
             if not ok:return
         self.live.focus(minutes)
+        self.sync_presence()
+        self.player.stop()
         if self.corner:self.corner.stop()
         self.cue.hide()
         self.end_pending=False
@@ -1187,6 +1390,7 @@ class Window(QWidget):
             self.settings()
             return
         if self.corner:self.corner.stop()
+        self.player.stop()
         self.paused=not self.paused
         self.live.cancel()
         self.cue.hide()
@@ -1199,6 +1403,10 @@ class Window(QWidget):
             resume=self.capture_requested or dlg.cfg["capture_start"]
             self.stop_monitor()
             self.live.change_settings(dlg.cfg)
+            if not audible(dlg.cfg,datetime.now()):self.player.stop()
+            if self.events:
+                self.key_error=self.events.keys.apply(dlg.cfg["hotkeys"])
+                if self.key_error:QMessageBox.warning(self,"部分快捷键未生效",self.key_error)
             if dlg.clear_order:self.live.habits.reset_order()
             self.sync_presence()
             self.persist()
@@ -1284,6 +1492,7 @@ def main():
     endpoint="AdaptiveEyeCare-"+os.environ.get("USERNAME","local")
     lock=QLockFile(str(DATA/"app.lock"))
     if not lock.tryLock(0):
+        if "--tray" in sys.argv:return
         client=QLocalSocket()
         client.connectToServer(endpoint)
         if client.waitForConnected(800):

@@ -27,7 +27,10 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+    c.update(startup=False,hotkeys=dict(rest="Ctrl+Alt+Shift+R",focus="Ctrl+Alt+Shift+F",pause="Ctrl+Alt+Shift+P"),
+             game_keys_off=True,focus_minutes=30,volume=45,quiet_night=False,audio_guide=False,dim_rest=True,
+             post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,
+             presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
@@ -56,7 +59,7 @@ def upgrade(saved):
     c.update(saved,activities=catalog)
     if saved.get("preferences_version",1)<2:
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
-        c.update(post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
+        c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
     if saved.get("capture_scope")!="foreground":
         c.update(capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
@@ -191,7 +194,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -245,6 +248,7 @@ class Live:
         self.track_game(ctx,level,elapsed)
         if reset:self.game_session_s=self.game_high=self.settled=0
         pending=self.game_session_s and self.c["post_game"] and ctx in ELIGIBLE
+        if pending and game_exited:self.settled=self.c["post_game_settle_s"]
         ready=pending and self.settled>=self.c["post_game_settle_s"]
         if self.focus_left:self.was_focused=True
         elif self.was_focused and ctx in ELIGIBLE and not typing and level!="high":
@@ -305,7 +309,7 @@ class Live:
             ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
             if debrief:
-                self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，建议{offer['name']} {offer['seconds']} 秒。"
+                self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，适合闭眼或远眺片刻。"
                 self.escalation=0
                 self.game_session_s=self.game_high=self.settled=0
             self.prompt=self.feedback=key
@@ -345,6 +349,7 @@ class Live:
         choices=self.habits.rank(self.c,now or self.u.now,seconds)
         if not choices:return None
         a=next((x for x in choices if not fresh and x["name"]==self.selected),choices[0])
+        if a.get("blink") or a["name"]=="短暂闭眼":seconds=min(seconds,a["seconds"])
         return a | {"seconds":seconds}
 
     def replace(self,name=None):

@@ -1,5 +1,6 @@
 """Opt-in one-minute Qt integration test. No visible surfaces, sounds or real inputs."""
 from datetime import timedelta
+from types import SimpleNamespace
 import time
 from unittest.mock import patch
 from PySide6.QtTest import QTest
@@ -9,7 +10,9 @@ from eyecare.desktop import QApplication,Qt,QTimer,Window,Summary
 def check():
     app=QApplication([])
     app.setQuitOnLastWindowClosed(False)
-    with (patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
+    with (patch("eyecare.desktop.fg",return_value=1),
+          patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)),
+          patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
           patch("eyecare.desktop.allowed_now",return_value=True),
           patch("eyecare.desktop.winsound.PlaySound") as chime,
           patch.object(QApplication,"activeWindow",return_value=None)):

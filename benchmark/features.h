@@ -172,6 +172,7 @@ void main(uint3 id:SV_DispatchThreadID){
         if(copy){
             // No full-frame copy retained between samples.
             copy=nullptr;
+            d.ctx->Flush();
         }
         prior=means;priorX=balanceX;priorY=balanceY;priorWide=wide;priorTall=tall;
         sort(means.begin(),means.end());sort(sizes.begin(),sizes.end());
@@ -202,16 +203,23 @@ void fixtures(bool roi=false){
     _setmode(_fileno(stdin),_O_BINARY);
     auto o=outputs().at(0);Device d(o);Features f(d);f.extended=true;
     UINT dim[2];
+    com_ptr<ID3D11Texture2D> frame;
+    D3D11_TEXTURE2D_DESC prior{};
+    vector<UINT> pixels;
     while(fread(dim,sizeof(UINT),2,stdin)==2){
         if(dim[0]>4096||dim[1]>2160||!dim[0]||!dim[1])throw runtime_error("fixture_size");
         if(roi && fread(&f.region,sizeof(f.region),1,stdin)!=1)throw runtime_error("fixture_region");
         UINT stride=f.region.hdr?8:4;
-        vector<UINT> pixels(dim[0]*dim[1]*(stride/4));
+        pixels.resize(dim[0]*dim[1]*(stride/4));
         if(fread(pixels.data(),4,pixels.size(),stdin)!=pixels.size())throw runtime_error("fixture_short");
         D3D11_TEXTURE2D_DESC td{dim[0],dim[1],1,1,f.region.hdr?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_B8G8R8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_SHADER_RESOURCE};
-        D3D11_SUBRESOURCE_DATA data{pixels.data(),dim[0]*stride,0};
-        com_ptr<ID3D11Texture2D> frame;
-        check_hresult(d.dev->CreateTexture2D(&td,&data,frame.put()));
+        if(!frame||td.Width!=prior.Width||td.Height!=prior.Height||td.Format!=prior.Format){
+            frame=nullptr;
+            d.ctx->Flush();
+            check_hresult(d.dev->CreateTexture2D(&td,nullptr,frame.put()));
+            prior=td;
+        }
+        d.ctx->UpdateSubresource(frame.get(),0,nullptr,pixels.data(),dim[0]*stride,0);
         f.analyze(frame.get());
     }
 }
