@@ -498,6 +498,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
     int slow=0;
     int retries=0;
     HWND lastFront=nullptr;
+    const bool scoped=detailed && GetEnvironmentVariableW(L"EYE_SCOPE_WINDOW",nullptr,0)>0;
     int discardedAtSample=0;
     double start=ms(),next=start+150;
     while(!seconds || ms()-start<seconds*1000.){
@@ -506,6 +507,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
         if(ms()<next){Sleep(40);continue;}
         double ts=ms();
         com_ptr<ID3D11Texture2D> frame;
+        auto acquiredFor=GetForegroundWindow();
         try{frame=source.next();}
         catch(hresult_error const& err){
             if(!detailed || wgc || err.code()!=DXGI_ERROR_ACCESS_LOST || ++retries>2)throw;
@@ -522,13 +524,14 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
         int indicators=-1;
         if(detailed){
             HWND front=GetForegroundWindow();
-            if(!front||MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=o.desc.Monitor){
+            if(!front||front!=acquiredFor||MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=o.desc.Monitor){
                 frame=nullptr;source.release();
                 lastFront=nullptr;
                 features->have=false;puts("other_monitor");
             }else if(frame){
                 gate();
                 if(front!=lastFront)features->have=false;
+                if(scoped)printf("@%llu ",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(front)));
                 features->analyze(frame.get());
                 lastFront=features->have?front:nullptr;
                 frame=nullptr;source.release();
@@ -536,6 +539,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
             }else if(features->extended && lastFront==front && source.dup &&
                      discardedAtSample==source.discarded){
                 // Duplication is healthy but saw no desktop presentation. Reuse only same-window static scalars.
+                if(scoped)printf("@%llu ",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(front)));
                 puts("no_update");
             }else {lastFront=nullptr;features->have=false;puts("timeout");}
             discardedAtSample=source.discarded;

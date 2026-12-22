@@ -16,7 +16,7 @@ def check():
         w=Window(True)
         for x in [w,w.cue]:
             x.setAttribute(Qt.WA_DontShowOnScreen)
-        w.live.c["adaptive_s"]=1
+        w.live.c.update(adaptive_s=1,min_break_s=60,max_break_s=60)
         def tick():
             w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",Summary(0,0,0,1,1),-1,-1))
         tick()
@@ -42,7 +42,7 @@ def check():
         assert w.elapsed_rest()>=60
         w.act("complete")
         tick()
-        assert w.live.u.streak<=3 and w.live.active==0
+        assert w.live.u.streak<=3 and w.live.active==1
 
 
 if __name__=="__main__":check()

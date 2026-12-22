@@ -32,6 +32,12 @@ class HabitTests(unittest.TestCase):
         m.eye_feedback(True)
         self.assertEqual(m.habits.sensitivity,1.03)
 
+    def test_legacy_default_and_explicit_rotation(self):
+        old=upgrade(dict(strategy="rotate",ceiling="passive",capture_start=True))
+        self.assertEqual(old["strategy"],"adaptive")
+        self.assertFalse(old["capture_start"])
+        self.assertEqual(upgrade(old|dict(strategy="rotate"))["strategy"],"rotate")
+
     def test_bounds_persistence_reset(self):
         m=self.m
         m.c.update(adaptive_s=1200,minimum_s=1000)

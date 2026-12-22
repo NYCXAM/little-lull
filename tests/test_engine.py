@@ -57,7 +57,7 @@ class ReplayTests(unittest.TestCase):
     def test_cancel(self):
         r = self.results[5]
         for i in range(2):
-            self.assertEqual(events(r, i, "撤销建议"), [1860])
+            self.assertEqual(events(r, i, "撤销建议"), [2100])
             self.assertFalse(events(r, i, "模拟轻提示"))
 
     def test_responses(self):
@@ -66,7 +66,13 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(stats, dict(ignore=2, start=2, interrupt=1,
                                          complete=1, shown=4, longest=0))
             self.assertEqual(events(r, i, "模拟轻提示")[1:], [2400,3300,3900])
-            self.assertEqual(events(r, i, "有效休息"), [3981])
+            self.assertEqual(events(r, i, "有效休息"), [4011])
+
+    def test_interrupt_after_threshold_keeps_load(self):
+        r=replay(case("interrupt",segment(pdf,850),dict(action="start",seconds=100),
+                      segment(pdf,1,action="interrupt")),C)
+        self.assertEqual(r["rows"][-1]["streak"],851)
+        self.assertFalse(events(r,1,"有效休息"))
 
     def test_clock(self):
         rows = self.results[7]["rows"]
@@ -108,13 +114,13 @@ class ReplayTests(unittest.TestCase):
     def test_break_clears_snooze_only(self):
         r = replay(case("reset",segment(pdf,1500),segment(pdf,1,action="snooze"),
                         dict(context="locked",seconds=60),segment(pdf,1600)),
-                   C | dict(snooze_s=28800))
+                   C | dict(snooze_s=28800,away_reset_s=60))
         self.assertEqual(events(r,1,"模拟轻提示"),[1200,2761])
         self.assertEqual(events(r,0,"模拟轻提示"),[1500,3061])
 
     def test_daily_exposure(self):
         r = replay(case("daily",segment(code,800),dict(context="sleep",seconds=60),
-                        segment(pdf,1200)), C | dict(daily_after_s=800,daily_bonus=0.5))
+                        segment(pdf,1200)), C | dict(daily_after_s=800,daily_bonus=0.5,away_reset_s=60))
         self.assertEqual(events(r,1,"模拟轻提示"),[1660])
 
     def test_missing_and_unknown(self):

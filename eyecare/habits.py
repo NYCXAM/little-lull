@@ -55,8 +55,8 @@ class Habits:
     def inconvenience(self,context):
         self.delay[context]=min(60,self.delay.get(context,0)+5)
 
-    def scale(self,rates):
-        scaled={k:v*self.weights[k] for k,v in (rates or {}).items()}
+    def scale(self,rates,sensitivity=1.):
+        scaled={k:v*self.weights[k]*sensitivity for k,v in (rates or {}).items()}
         divisor=max(1,sum(scaled.values())/.45)
         return {k:v/divisor for k,v in scaled.items()}
 

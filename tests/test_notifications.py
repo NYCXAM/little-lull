@@ -83,6 +83,56 @@ class NotificationTests(unittest.TestCase):
         self.assertFalse(w.live.milestone)
         self.assertEqual(w.live.stats["1/code"]["complete"],1)
 
+    def test_monitor_suspension_and_stop(self):
+        from unittest.mock import Mock
+        w=self.w
+        w.live.c["capture_authorized"]=True
+        w.monitor=Mock()
+        w.monitor.proc.poll.return_value=2
+        w.monitor.sample.return_value=(0,None,"shared_display")
+        self.step()
+        self.assertTrue(w.capture_requested)
+        self.assertIsNone(w.monitor)
+        w.retry_after=0
+        with patch("eyecare.desktop.Monitor") as factory:
+            monitor=factory.return_value
+            monitor.sample.return_value=(0,None,"waiting")
+            self.step()
+            factory.assert_called_once()
+            monitor.proc.poll.return_value=2
+            monitor.sample.return_value=(0,None,"capture_disabled")
+            self.step()
+            self.assertFalse(w.capture_requested)
+            self.assertIsNone(w.monitor)
+
+    def test_views(self):
+        from eyecare.views import Trends
+        w=self.w
+        w.mini.setAttribute(Qt.WA_DontShowOnScreen)
+        w.live.c["presence"]="mini"
+        w.sync_presence()
+        self.assertTrue(w.mini.isVisible())
+        for ctx in ("locked","immersive","fps","video"):
+            w.live.ctx=ctx
+            w.sync_presence()
+            self.assertFalse(w.mini.isVisible())
+            self.assertFalse(w.guard.isActive())
+            self.assertFalse(w.updatesEnabled())
+        w.live.ctx="code"
+        w.live.c["presence"]="companion"
+        w.sync_presence()
+        w.refresh()
+        self.assertTrue(w.updatesEnabled())
+        self.assertFalse(w.landscape.isHidden())
+        self.assertTrue(w.diagnostic_card.isHidden())
+        w.diagnostics.click()
+        self.assertFalse(w.diagnostic_card.isHidden())
+        dlg=Trends(w,w.live.archive)
+        dlg.span.setCurrentIndex(1)
+        self.assertEqual(len(dlg.charts[1].values),30)
+        self.assertEqual(len(dlg.charts[0].values),24)
+        self.assertFalse(dlg.grab().isNull())
+
     def test_cue_controls(self):
         w=self.w
         with patch.object(w,"open_status") as opened:
@@ -309,3 +359,10 @@ class NotificationTests(unittest.TestCase):
             corner.show()
             corner.poll()
             self.assertFalse(corner.isVisible())
+        self.assertIn(base.hwnd,corner.disabled)
+        corner.disabled.clear()
+        with patch("eyecare.passive.snapshot",return_value=replace(base,cursor=(0,0,1,1))):
+            corner.show()
+            corner.poll()
+        self.assertFalse(corner.isVisible())
+        self.assertIn(base.hwnd,corner.disabled)

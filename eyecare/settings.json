@@ -5,6 +5,7 @@
   "cooldown_s": 900,
   "snooze_s": 600,
   "effective_break_s": 60,
+  "away_reset_s": 300,
   "max_break_s": 90,
   "ceiling": "card",
   "sunrise": 420, "sunset": 1020, "early": 0, "solar": false,

@@ -8,6 +8,7 @@ from eyecare.demo import ROOT, read
 from eyecare.engine import Usage, Policy, validate, load_seconds, suggested_seconds
 from eyecare.daylight import options
 from eyecare.habits import Habits
+from eyecare.archive import Archive
 from eyecare.focus import classify, LABEL
 
 GAMES={"fight","fps","immersive"}
@@ -26,7 +27,7 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+    c.update(visual_percent=100,preferences_version=2,presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
@@ -53,6 +54,10 @@ def upgrade(saved):
     for item,old in zip(catalog,saved.get("activities",[])):
         item.update(old)
     c.update(saved,activities=catalog)
+    if saved.get("preferences_version",1)<2:
+        if c["strategy"]=="rotate":c["strategy"]="adaptive"
+        c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
+    if not c["capture_authorized"]:c["capture_start"]=False
     if c["ceiling"]=="passive":c["ceiling"]="card"
     # A one-title opt-in does not authorize overlays on other games.
     c.pop("sf6_cue",None)
@@ -65,8 +70,25 @@ class Live:
         validate(c)
         h=history or {}
         self.c=c
+        self.archive=Archive(h,now)
         self.u=Usage(now,daily=h.get("daily",0) if h.get("day")==str(now.date()) else 0,
                      last=h.get("last","无记录"))
+        saved_round=h.get("round")
+        if saved_round:
+            gap=max(0,int(now.timestamp()-saved_round["saved_at"]))
+            if c["away_reset_s"] and gap>=c["away_reset_s"]:
+                if saved_round["streak"]:
+                    self.archive.today["away_reset"]+=1
+                    self.u.away_reset+=1
+            else:
+                for key in ("streak","high","late","daily_s","input_s"):
+                    setattr(self.u,key,saved_round[key])
+                self.u.visual=saved_round["visual"].copy()
+                if h.get("day")==str(now.date()):
+                    self.archive.today["current_s"]=saved_round.get("segment_s",0)
+                if gap:
+                    self.u.missing+=gap
+                    self.u.gap=True
         self.t=0
         self.p=[Policy(False),Policy(True)]
         self.stats=h.get("stats",{})
@@ -88,6 +110,9 @@ class Live:
         self.feedback_context=None
         self.offer_seconds=None
         self.rest_bonus=h.get("rest_bonus",0)
+        if self.u.away_reset:
+            self.rest_bonus=self.snooze=0
+            self.recovery=False
         self.still_wait=False
         self.delivery="off"
         self.escalation=0
@@ -101,13 +126,18 @@ class Live:
         return {"fixed":0,"adaptive":1,"rotate":self.turn}[self.c["strategy"]]
 
     def snapshot(self):
-        return dict(habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
+        current={key:getattr(self.u,key) for key in ("streak","high","late","daily_s","input_s")}
+        current.update(saved_at=self.u.now.timestamp(),visual=self.u.visual.copy(),
+                       segment_s=self.archive.today["current_s"])
+        return dict(schema=2,round=current,days=self.archive.days,habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     stats=self.stats,errors=self.errors,turn=self.turn,
                     recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
                     snooze=self.u.now.timestamp()+max(0,self.snooze-self.t))
 
     def add(self,key,field,n=1):
+        if field in ("early","late","ok","rating","rated","tired","better","missed","ignore","snooze"):
+            self.archive.feedback(field,n)
         row=self.stats.setdefault(key,{})
         row[field]=row.get(field,0)+n
 
@@ -134,7 +164,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -154,20 +184,29 @@ class Live:
             if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
         limit=self.c["idle_pause_s"]
-        self.still_wait=bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest)
-        if self.rest and long_gap:
-            self.action("interrupt",0)
+        # An outage cannot prove that an already idle viewer has returned.
+        hold=bool(limit and self.u.idle_paused and resumed is False and ctx in ELIGIBLE|{"missing","unknown"})
+        self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest)
+        if self.rest and (long_gap or ctx in ("sleep","locked")):
+            self.action("interrupt",max(0,self.t-elapsed-self.rest[1]))
         if self.rest:
+            self.u.idle_paused=False
             if now.date()!=self.u.now.date():self.u.daily=0
             self.u.now=now
+            self.archive.advance(now)
             self.u.away=0
             return False
         if long_gap:self.u.away=threshold-1
-        idle=self.still_wait and still>=limit
+        idle=hold or self.still_wait and still>=limit
         if elapsed!=1 or ctx not in ELIGIBLE|{"video","immersive"} or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
-        reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates),
+        before=load_seconds(self.u,self.c)
+        when=self.u.now
+        reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates,self.c["visual_percent"]/100),
                           effort=effort*self.habits.weights["input"])
+        self.archive.second(when,load_seconds(self.u,self.c)-before if not reset else 0,
+                            idle,reset,frame if elapsed==1 else None)
+        self.archive.advance(now)
         if reset:
             self.rest_bonus=0
             self.recovery=False
@@ -308,8 +347,10 @@ class Live:
             self.after_long=self.c["long_breaks"] and self.u.streak>=3600
             key=self.prompt or "manual"
             self.snooze=0
+            self.archive.today["start"]+=1
             self.rest=(key,self.t,self.choice())
             self.rest_factor=self.dominant()
+            self.u.idle_paused=False
             self.feeling=None
             self.habits.record(self.rest[2]["name"],"start")
             self.add(key,"start")
@@ -324,11 +365,12 @@ class Live:
             key,start,a=self.rest
             seconds=max(0,self.t-start if elapsed is None else int(elapsed))
             effective=what=="complete" and seconds>=self.c["effective_break_s"]
+            self.archive.finish(self.u.now,seconds,what,effective,a["name"])
             self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
             if effective:
                 self.u.reset_round()
                 self.recovery=self.after_long and seconds<90
-                baseline=90 if self.after_long else 60
+                baseline=max(90 if self.after_long else 0,self.c["effective_break_s"])
                 self.rest_bonus=min(5,max(0,seconds-baseline)//30)*60
                 self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
                 self.turn=1-self.turn
@@ -375,6 +417,9 @@ class Live:
             score=load_seconds(self.u,self.c,inputs=inputs,visual_seconds=visual_seconds)
             return max(0,math.ceil(self.policy_config()["adaptive_s"]-score))
         return remaining(False),remaining(True),remaining(True,visual_seconds=self.visual_bonus)
+
+    def load_value(self):
+        return int(load_seconds(self.u,self.c)) if self.active else self.u.streak
 
     def estimate(self):
         left=self.comparison()[-1] if self.active else self.policy_config()["fixed_s"]-self.u.streak

@@ -91,6 +91,12 @@ def regression(base,current):
     return ""
 
 
+def corner_position(area,width,height):
+    """Qt screen coordinates are already device-independent, including mixed DPI."""
+    if width+48>area.width() or height+48>area.height():return None
+    return area.x()+area.width()-width-24,area.top()+24
+
+
 class Corner(QWidget):
     def __init__(self):
         super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|
@@ -139,7 +145,10 @@ class GameCorner(Corner):
         if game and not base.borderless:return False
         if not game and (base.full or base.confined):return False
         screen=next((s for s in QApplication.screens() if s.name().casefold()==base.display.casefold()),None)
-        if not screen or not self.safe():return False
+        if not screen:return False
+        if not self.safe():
+            self.disabled.add(base.hwnd)
+            return False
         self.game=game
         self.guard=guard
         self.setScreen(screen)
@@ -147,7 +156,9 @@ class GameCorner(Corner):
         self.note.setText(f'有空时可以{activity["name"]}，建议 {activity["seconds"]} 秒。')
         self.adjustSize()
         g=screen.availableGeometry()
-        self.move(g.right()-self.width()-24,g.top()+24)
+        pos=corner_position(g,self.width(),self.height())
+        if pos is None:return False
+        self.move(*pos)
         self.setWindowOpacity(.02)
         if snapshot()!=base or not self.safe() or not guard():
             self.disabled.add(base.hwnd)
@@ -157,7 +168,7 @@ class GameCorner(Corner):
         self.slot=slot
         self.started=time.monotonic()
         self.show()
-        if snapshot()!=base or not self.safe():
+        if snapshot()!=base or not self.safe() or not guard():
             self.disabled.add(base.hwnd)
             self.stop()
             return False

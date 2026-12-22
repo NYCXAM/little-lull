@@ -1,6 +1,6 @@
 """Local scalar summaries. Nothing here reads a title, key identity or image."""
 from collections import Counter,deque
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 import os
 import re
 from pathlib import Path
@@ -108,10 +108,11 @@ class Monitor:
     def __init__(self,c,seconds=0,*,trial_pid=None):
         env=os.environ.copy()
         env["EYE_LOCAL_MOTION"]="1"
+        env["EYE_SCOPE_WINDOW"]="1"
         if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
         excluded=set(c["exclude"]+c.get("capture_exclude",[])+c["apps"]["fps"]+c["apps"]["fight"])
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
-        self.latest=(0,None,"waiting")
+        self.latest=(0,None,"waiting",None)
         self.proc=subprocess.Popen([str(BENCH/"bench.exe"),"--enable","dxgi","0","1",
                                     str(seconds),"1000","--features"],cwd=BENCH,env=env,
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
@@ -123,21 +124,27 @@ class Monitor:
         try:
             for line in self.proc.stdout:
                 code=line.strip()
+                owner=None
+                if code.startswith("@"):
+                    token,code=code.split(" ",1)
+                    owner=int(token[1:])
                 f=None if code in REASONS else Frame.parse(code)
-                self.latest=(time.monotonic(),f,"" if f else code)
+                self.latest=(time.monotonic(),f,"" if f else code,owner)
             error=self.proc.stderr.read().strip().removeprefix("blocked: ")
             if re.fullmatch(r"HRESULT [0-9A-F]{8}",error):
                 reason="图形接口异常 · "+error
             elif error in REASONS:reason=error
             elif error or self.proc.wait():reason="采样异常 · "+str(self.proc.returncode)
             else:reason="本次采样结束"
-            self.latest=(0,None,reason)
+            self.latest=(0,None,reason,None)
         except (ValueError,OSError):
-            self.latest=(0,None,"采样协议异常，请重建 benchmark")
+            self.latest=(0,None,"采样协议异常，请重建 benchmark",None)
             self.proc.terminate()
 
-    def sample(self):
-        stamp,f,reason=self.latest
+    def sample(self,hwnd=None):
+        stamp,f,reason,owner=self.latest
+        if hwnd is not None and (f or reason=="no_update") and owner!=hwnd:
+            return stamp,None,"前台窗口已切换，等待新帧"
         if stamp and time.monotonic()-stamp>1.65:return stamp,None,"timeout"
         return stamp,f,reason
 
@@ -160,7 +167,6 @@ class Signals:
         self.today=Counter(history or {})
         self.round=Counter()
         self.frames=deque(maxlen=3)
-        self.evidence=deque(maxlen=8)
         self.recent=deque(maxlen=60)
         self.scene=("未知","不足","等待检测")
         self.status="采样关闭"
@@ -183,12 +189,11 @@ class Signals:
     def clear(self):
         self.still=0
         self.anchor=False
-        self.cached=None
+        self.cached=self.exposure=None
         self.rates={}
         self.changes.clear()
         self.misses=0
         self.frames.clear()
-        self.evidence.clear()
         self.recent.clear()
         self.run=self.pause=0
         self.stamp=self.frame=self.since=None
@@ -214,7 +219,7 @@ class Signals:
         stamp,f,reason=sample
         if f and stamp==self.stamp:
             f,reason=None,"duplicate"
-        if ctx in {"unknown","muted","fps","fight"}:
+        if ctx in {"unknown","muted","fps","fight","busy"}:
             stamp,f,reason=0,None,"前台未确认或已排除"
         if not f and reason=="no_update" and stamp==self.stamp:reason="duplicate"
         held=not f and reason=="no_update" and self.cached is not None
@@ -222,10 +227,11 @@ class Signals:
         transient=reason in ("timeout","duplicate") and self.misses<=2
         if not (f or held or transient):
             self.cached=None
+            self.motion="未知"
             self.changes.clear()
             self.rates={}
         self.frame=f
-        self.status="有效" if f else REASONS.get(reason,reason)
+        self.status="有效" if f else "无更新，等待首帧" if reason=="no_update" and not held else REASONS.get(reason,reason)
         self.pad="已连接" if pad>=0 else "不可用"
         valid=bool(s.valid)
         self.input_text=(f"键盘释放 {s.releases}   点击 {s.clicks}   移动 {s.moving*50} ms   "
@@ -267,8 +273,10 @@ class Signals:
             self.motion="静态沿用"
         elif not transient:
             self.frames.clear()
-            self.evidence.clear()
             self.since=None
+        self.exposure=f
+        if held:
+            self.exposure=replace(self.cached,change=0,cluster=0,unchanged=1)
         if f or held:
             self.changes.append(max(0,f.change) if f else 0)
             raw=visual_rate(self.cached,night,self.delta,self.changes)
@@ -282,18 +290,13 @@ class Signals:
         if f and valid and scroll>=0:
             counts["joint"]+=1
             text_task=self.scene[0] in ("疑似阅读","疑似编辑") and self.scene[1]!="弱"
-            self.evidence.append((text_task,text_task and (scroll>0 or s.releases>0)))
             if text_task:
                 counts["reading_writing"]+=1
                 counts["fine_text"]+=int(0<f.height<=12)
                 counts["active_text"]+=int(active)
                 counts["bright_text"]+=int(f.bright>=.60)
-                if (level in ("low","normal") and sum(t for t,_ in self.evidence)>=5
-                        and any(a for _,a in self.evidence)):
-                    counts["qualified_text"]+=1
             if self.scene[0]!=recognize(self.frames,False,False,False)[0]:
                 counts["input_changed_scene"]+=1
-        else:self.evidence.clear()
         self.round.update(counts)
         self.today.update(counts)
 

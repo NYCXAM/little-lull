@@ -1,0 +1,171 @@
+"""Static native Qt surfaces. The controller owns all refresh decisions."""
+from collections import Counter
+from PySide6.QtCore import Qt,QRectF,QPointF
+from PySide6.QtGui import QColor,QPainter,QPainterPath,QLinearGradient,QPen
+from PySide6.QtWidgets import (QWidget,QDialog,QApplication,QVBoxLayout,QHBoxLayout,
+                               QLabel,QPushButton,QProgressBar,QComboBox,QToolTip)
+from eyecare.daylight import daylight
+from eyecare.vision import fmt
+
+
+class Landscape(QWidget):
+    palettes={
+        "清晨":("#b6d9dc","#fff0d0","#90b9a6","#547e77","#ffe4a6"),
+        "白天":("#a1d5e1","#e4f4eb","#83b7a4","#417d72","#fff4be"),
+        "黄昏":("#bcaec7","#ffdfb3","#b79794","#705f78","#ffdf94"),
+        "夜晚":("#223858","#53667e","#3d576b","#233f51","#f5edcf")}
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(88)
+        self.period="白天"
+
+    def sync(self,c,now):
+        light=daylight(c,now)[0]
+        period=("清晨" if now.hour<9 else "黄昏" if now.hour>=16 else "白天") if light else (
+            "黄昏" if 16<=now.hour<19 and not c.get("dark_date")==str(now.date()) else "夜晚")
+        if self.period!=period:
+            self.period=period
+            self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w,h=self.width(),self.height()
+        sky,haze,far,near,orb=map(QColor,self.palettes[self.period])
+        gradient=QLinearGradient(0,0,0,h)
+        gradient.setColorAt(0,sky)
+        gradient.setColorAt(1,haze)
+        path=QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()),14,14)
+        p.setClipPath(path)
+        p.fillRect(self.rect(),gradient)
+        p.setPen(Qt.NoPen)
+        p.setBrush(orb)
+        p.drawEllipse(QPointF(w*.76,h*(.3 if self.period in ("夜晚","白天") else .57)),15,15)
+        for color,y,dy in ((far,.55,.35),(near,.77,-.26)):
+            ridge=QPainterPath(QPointF(0,h*y))
+            ridge.cubicTo(w*.24,h*(y+dy),w*.44,h*(y-dy),w*.65,h*y)
+            ridge.quadTo(w*.84,h*(y+dy),w,h*(y-.12))
+            ridge.lineTo(w,h)
+            ridge.lineTo(0,h)
+            ridge.closeSubpath()
+            p.fillPath(ridge,color)
+        p.end()
+
+
+class Mini(QWidget):
+    def __init__(self,start):
+        super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setFixedWidth(246)
+        box=QVBoxLayout(self)
+        self.note=QLabel()
+        self.bar=QProgressBar()
+        self.bar.setTextVisible(False)
+        line=QHBoxLayout()
+        line.addWidget(self.note,1)
+        self.begin=QPushButton("休息")
+        self.begin.setFocusPolicy(Qt.NoFocus)
+        self.begin.clicked.connect(start)
+        line.addWidget(self.begin)
+        box.addLayout(line)
+        box.addWidget(self.bar)
+        self.adjustSize()
+        area=QApplication.primaryScreen().availableGeometry()
+        self.move(area.right()-self.width()-24,area.top()+32)
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:self.windowHandle().startSystemMove()
+
+    def sync(self,m,enabled):
+        self.bar.setRange(0,m.policy_config()["adaptive_s" if m.active else "fixed_s"])
+        self.bar.setValue(min(self.bar.maximum(),m.load_value()))
+        self.note.setText("计时已暂停" if m.u.idle_paused else "提醒已暂停" if not enabled else
+                          "距休息 "+fmt(m.estimate()) if m.estimate() else "可以休息了")
+        self.begin.setEnabled(bool(m.choice()))
+
+
+class Bars(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setMinimumHeight(95)
+        self.values=[]
+        self.setMouseTracking(True)
+
+    def series(self,title,values,labels,unit,scale=1):
+        self.title,self.values,self.labels,self.unit,self.scale=title,values,labels,unit,scale
+        self.update()
+
+    def mouseMoveEvent(self,event):
+        if not self.values:return
+        i=min(len(self.values)-1,max(0,int(event.position().x()*len(self.values)/self.width())))
+        value=self.values[i]
+        label=self.captions[i]
+        text="未知" if value is None else f"{value*self.scale:.1f}{self.unit}"
+        QToolTip.showText(event.globalPosition().toPoint(),f"{label}　{text}",self)
+
+    def paintEvent(self,event):
+        if not self.values:return
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w,h=self.width(),self.height()
+        known=[v for v in self.values if v is not None]
+        upper=1 if self.unit=="%" else max(known or [0])
+        p.setPen(QColor("#244b45"))
+        p.drawText(0,16,self.title)
+        right=f"峰值 {upper*self.scale:.1f}{self.unit}" if known else "暂无记录"
+        if self.unit=="%" and known:right="有效完成 ÷ 已结束"
+        p.drawText(self.rect().adjusted(0,0,-2,0),Qt.AlignRight|Qt.AlignTop,right)
+        col=w/len(self.values)
+        base=h-23
+        p.setPen(Qt.NoPen)
+        for i,v in enumerate(self.values):
+            height=max(2,(base-27)*(v or 0)/(upper or 1))
+            p.setBrush(QColor("#d4dfdc" if v is None else "#257460" if i==len(self.values)-1 else "#80b7a4"))
+            p.drawRoundedRect(QRectF(i*col+2,base-height,col-4,height),2,2)
+        p.setPen(QColor("#55706a"))
+        for pos,name in self.labels:
+            p.drawText(int(min(w-39,pos*col)),h-4,name)
+        p.end()
+
+
+class Trends(QDialog):
+    def __init__(self,parent,archive):
+        super().__init__(parent)
+        self.setWindowTitle("统计与趋势")
+        self.resize(690,670)
+        self.archive=archive
+        box=QVBoxLayout(self)
+        self.span=QComboBox()
+        self.span.addItems(["近 7 天","近 30 天"])
+        box.addWidget(self.span)
+        self.charts=[Bars() for _ in range(4)]
+        for chart in self.charts:box.addWidget(chart)
+        self.summary=QLabel()
+        self.summary.setWordWrap(True)
+        self.summary.setTextFormat(Qt.PlainText)
+        box.addWidget(self.summary)
+        self.span.currentIndexChanged.connect(self.draw)
+        self.draw()
+
+    def draw(self):
+        from datetime import timedelta
+        n=(7,30)[self.span.currentIndex()]
+        a=self.archive
+        row=a.today
+        labels=[(i,(a.date-timedelta(days=n-1-i)).strftime("%m/%d")) for i in (0,n//2,n-1)]
+        self.charts[0].captions=[f"{i:02d} 时" for i in range(24)]
+        self.charts[0].series("今日每小时负荷 · 折合分钟",row["hours"],[(i,str(i)+"时") for i in (0,6,12,18,23)]," 分",1/60)
+        for chart,(title,key,unit,scale) in zip(self.charts[1:],[
+            ("每日用眼","use_s"," 小时",1/3600),("有效休息完成率","rate","%",100),
+            ("平均连续用眼","average"," 分",1/60)]):
+            chart.captions=[str(a.date-timedelta(days=i)) for i in reversed(range(n))]
+            chart.series(title,a.series(n,key),labels,unit,scale)
+        counts=Counter()
+        for i in range(n):
+            counts.update(a.days.get(str(a.date-timedelta(days=i)),{}).get("activities",{}))
+        activities=" · ".join(f"{k} {v} 次" for k,v in counts.most_common(3)) or "尚无完成记录"
+        self.summary.setText(f"常完成的活动　{activities}\n今日休息 {fmt(row['rest_s'])} · 中断 {row['interrupt']} 次 · "
+            f"静止暂停 {fmt(row['idle_s'])} · 离机重置 {row['away_reset']} 次 · 最长连续 {fmt(row['longest_s'])}\n"
+            "灰色表示未知或无记录。"+("今日为迁移日，除用眼总时长外仅显示升级后记录。" if row.get("legacy") else ""))

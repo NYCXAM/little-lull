@@ -5,6 +5,7 @@ from unittest.mock import patch
 from eyecare.desktop import (QApplication,Window,STYLE,icon,QTimer,Preferences,Qt,
                      Summary,QSystemTrayIcon,foreground_exe,allowed_now)
 from eyecare.live import category,ELIGIBLE
+from eyecare.passive import snapshot
 
 
 def check():
@@ -38,10 +39,18 @@ def check():
             assert present.call_count==sound.call_count==1
         w.actions["snooze"].trigger()
         assert w.live.snooze and not w.live.prompt
-    QTimer.singleShot(80,lambda:app.activeModalWidget().accept())
-    w.report()
+    # Exercise the report without activating a visible modal over another app.
+    from PySide6.QtWidgets import QDialog
+    def hidden_report(dialog):
+        dialog.setAttribute(Qt.WA_DontShowOnScreen)
+        QTimer.singleShot(80,dialog.accept)
+        return original(dialog)
+    original=QDialog.exec
+    with patch.object(QDialog,"exec",hidden_report):w.report()
     exe=foreground_exe()
-    if exe and category(exe,w.live.c) in ELIGIBLE and allowed_now():
+    state=snapshot()
+    if (exe and category(exe,w.live.c) in ELIGIBLE and allowed_now()
+            and state and not state.full and not state.confined):
         get=ct.windll.user32.GetForegroundWindow
         get.restype=ct.c_void_p
         before=get()

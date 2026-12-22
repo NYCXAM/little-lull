@@ -36,6 +36,7 @@ class JointTests(unittest.TestCase):
             self.assertAlmostEqual(sum(self.m.u.contributions().values()),self.m.u.streak+self.m.visual_bonus)
         self.assertLess(results[0][0],results[1][0])
         self.assertGreater(results[0][1],results[1][1])
+        self.assertGreaterEqual(results[1][1],self.m.c["effective_break_s"])
         self.m.action("start")
         self.m.action("complete",60)
         self.assertEqual(self.m.visual_bonus,0)
@@ -87,6 +88,46 @@ class JointTests(unittest.TestCase):
             self.assertLessEqual(self.m.visual_bonus,.45*self.m.t)
             if not enabled:self.assertEqual(self.m.visual_bonus,0)
 
+    def test_night_motion_smoothing_and_cap(self):
+        from eyecare.vision import visual_rate
+        f=replace(self.text,bright=1,contrast=1,median=1,text=.8,density=.5,
+                  height=5,tint=-.6,saturation=1,change=1)
+        day=visual_rate(f,False,0,[0]*10)
+        night=visual_rate(f,True,.5,[1]*10)
+        self.assertGreater(night["bright"],day["bright"])
+        self.assertGreater(night["color"],day["color"])
+        self.assertGreater(night["motion"],day["motion"])
+        self.assertLessEqual(sum(self.m.habits.scale(night,1.5).values()),.450001)
+        self.step(f)
+        self.assertLess(sum(self.s.rates.values()),sum(night.values())*.3)
+        self.m.c["visual_percent"]=0
+        old=self.m.visual_bonus
+        self.step(f)
+        self.assertEqual(self.m.visual_bonus,old)
+
+    def test_native_scope_and_no_update(self):
+        import time
+        from eyecare.vision import Monitor
+        monitor=Monitor.__new__(Monitor)
+        for frame,reason in ((self.text,""),(None,"no_update")):
+            stamp=time.monotonic()
+            monitor.latest=(stamp,frame,reason,125)
+            self.assertEqual(monitor.sample(125),(stamp,frame,reason))
+            self.assertIsNone(monitor.sample(126)[1])
+            self.assertNotEqual(monitor.sample(126)[2],"no_update")
+
+    def test_pauses_disabled_and_visual_resume(self):
+        self.m.c["idle_pause_s"]=0
+        self.step()
+        for _ in range(150):self.step(None,reason="no_update")
+        self.assertEqual(self.m.u.streak,151)
+        self.m.c["idle_pause_s"]=120
+        self.step(None,reason="no_update")
+        self.assertTrue(self.m.u.idle_paused)
+        self.step(replace(self.text,change=.7))
+        self.assertFalse(self.m.u.idle_paused)
+        self.assertEqual(self.m.u.streak,152)
+
     def test_idle_freezes_and_resumes(self):
         self.step()
         for _ in range(120):self.step(None,reason="no_update")
@@ -109,6 +150,17 @@ class JointTests(unittest.TestCase):
         self.step(None,reason="protected_content")
         self.assertFalse(self.s.rates)
         self.assertIsNone(self.s.cached)
+
+    def test_missing_picture_cannot_end_idle(self):
+        m=self.m
+        self.step()
+        for still in (120,0,0,0):
+            m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True,
+                   still=still,resumed=False)
+            self.assertTrue(m.u.idle_paused)
+        self.assertEqual(m.u.streak,1)
+        m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True,resumed=True)
+        self.assertEqual(m.u.streak,2)
 
     def test_sleep_and_jitter(self):
         self.step()

@@ -79,11 +79,12 @@
       }
     ],
     "overrides": {
-      "snooze_s": 28800, "sunset": 1200
+      "snooze_s": 28800,
+      "sunset": 1200
     }
   },
   {
-    "name": "等待期间已经休息",
+    "name": "等待期间离机重置",
     "start": "2026-01-01T09:00:00",
     "segments": [
       {
@@ -93,7 +94,7 @@
       },
       {
         "context": "locked",
-        "seconds": 120
+        "seconds": 360
       },
       {
         "exe": "explorer.exe",

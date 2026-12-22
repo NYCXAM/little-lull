@@ -19,6 +19,7 @@ def validate(c):
         raise ValueError("ceiling / defer_high")
     if not all(0 <= c[k] <= 1 for k in ("daily_bonus", "input_bonus")):
         raise ValueError("bonus must be in [0,1]")
+    if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
@@ -88,7 +89,7 @@ class Usage:
         # Credit [now, now+1) once regardless of display count.
         self.idle_paused = idle
         if ctx in AWAY:
-            self.away += 1
+            self.away = 0 if ctx=="rest" else self.away+1
         else:
             self.away = 0
             if ctx == "missing":
@@ -110,12 +111,11 @@ class Usage:
         self.now += timedelta(seconds=1)
         if before != self.now.date():
             self.daily = 0
-        threshold = c["effective_break_s"] if ctx=="rest" else c.get("away_reset_s",c["effective_break_s"])
+        threshold = c.get("away_reset_s",300)
         effective = bool(threshold and self.away == threshold)
         if effective:
             self.reset_round()
-            if ctx=="rest":self.last = self.now.strftime("%m-%d %H:%M:%S")
-            else:self.away_reset += 1
+            self.away_reset += 1
         return effective
 
 
@@ -126,7 +126,8 @@ def load_seconds(u,c,*,inputs=True,visual_seconds=None):
 
 def suggested_seconds(u,c,wait=0):
     extra = (load_seconds(u,c)-u.streak)/max(1,u.streak)
-    seconds = 20 + min(40,u.streak/60) + min(36,extra*95)
+    # A normal 20-minute round should earn an effective break if followed.
+    seconds = 20 + min(40,u.streak/30) + min(36,extra*95)
     seconds += min(12,u.daily/1800) + min(15,wait/30)
     if c.get("long_breaks") and u.streak>=3600:seconds=max(seconds,90)
     return min(c["max_break_s"],max(c.get("min_break_s",15),5*round(seconds/5)))
@@ -164,7 +165,8 @@ class Policy:
             self.shown = False
             events.append("撤下提示")
         if reset:
-            events.append("有效休息 · 撤销建议" if self.due is not None or self.shown else "有效休息")
+            label="有效休息" if action=="complete" else "离机重置"
+            events.append(label+" · 撤销建议" if self.due is not None or self.shown else label)
             self.due, self.shown = None, False
             self.user_pending = False
             self.snoozed_until = 0
@@ -235,25 +237,31 @@ def replay(case, c):
     policies = [Policy(False), Policy(True)]
     rows, t, previous = [], 0, None
     segments = case["segments"]
+    started = None
     for index, segment in enumerate(segments):
         ctx = (classify(segment["exe"], c["apps"]) if "exe" in segment
                else segment.get("context", "unknown"))
         level = segment.get("input", "unknown")
         seconds = segment.get("seconds", 0)
         action = segment.get("action")
-        if (ctx not in LABEL or level not in ("high", "low", "normal", "unknown")
+        if (ctx not in LABEL or level not in ("high", "low", "normal", "elevated", "unknown")
                 or type(seconds) is not int or seconds < 0
                 or action not in (None, "start", "complete", "interrupt", "ignore", "snooze")):
             raise ValueError(segment)
         if (action == "start" and policies[0].running) or (
                 action in ("interrupt", "complete") and not policies[0].running):
             raise ValueError("invalid break sequence")
+        if action=="start":started=t
         if action == "start" or (policies[0].running and action not in ("complete","interrupt")):
             ctx = "rest"
         note = {"low":"低输入 · 不能证明离开", "high":"高输入",
-                "normal":"常规输入", "unknown":"输入未知"}[level]
+                "normal":"常规输入", "elevated":"偏高输入", "unknown":"输入未知"}[level]
         for step in range(seconds+1):
             reset = False
+            if not step and action=="complete" and t-started>=c["effective_break_s"]:
+                u.reset_round()
+                u.last=u.now.strftime("%m-%d %H:%M:%S")
+                reset=True
             if step:
                 t += 1
                 reset = u.tick(ctx, level, c)

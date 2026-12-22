@@ -1,6 +1,5 @@
 from datetime import datetime,timedelta
 from unittest import TestCase
-from unittest.mock import patch
 from eyecare.fight import Interruption
 from eyecare.live import defaults,Live
 from eyecare.passive import State,regression
@@ -52,6 +51,15 @@ class ProtectionTests(TestCase):
                        passive=lambda a:seen.append(i) or True)
                 self.assertIsNone(m.prompt)
             self.assertEqual(seen,[at] if at else [])
+
+    def test_corner_positions_across_dpi(self):
+        from PySide6.QtCore import QRect
+        from eyecare.passive import corner_position
+        for area in (QRect(-1920,0,1920,1080),QRect(0,0,1280,720),QRect(2560,-100,720,1280)):
+            x,y=corner_position(area,312,150)
+            self.assertTrue(area.contains(QRect(x,y,312,150)))
+            self.assertEqual(area.right()-x-311,24)
+        self.assertIsNone(corner_position(QRect(0,0,320,180),312,150))
 
     def test_secondary_borderless(self):
         from dataclasses import replace

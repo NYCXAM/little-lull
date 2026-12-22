@@ -21,7 +21,7 @@ cases = [
     case("整场没有安全时机", segment(game, 3600, "high"), segment(game, 1800)),
     case("白天稍后 → 凌晨两点", segment(pdf, 1800),
          segment(pdf, 28800, action="snooze"), start="17:30:00", snooze_s=28800, sunset=1200),
-    case("等待期间已经休息", segment(fps, 1800), dict(context="locked", seconds=120),
+    case("等待期间离机重置", segment(fps, 1800), dict(context="locked", seconds=360),
          segment(desk, 60)),
     case("连续忽略 → 中断 → 完成", segment(pdf, 1500),
          segment(pdf, 900, action="ignore"), segment(pdf, 901, action="ignore"),
