@@ -6,7 +6,7 @@
   "snooze_s": 600,
   "effective_break_s": 60,
   "max_break_s": 90,
-  "ceiling": "passive",
+  "ceiling": "card",
   "sunrise": 420, "sunset": 1020, "early": 0, "solar": false,
   "lat": "", "lon": "", "motion": true,
   "night_start": 22,

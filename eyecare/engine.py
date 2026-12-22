@@ -10,15 +10,16 @@ SAFE = {"desktop", "pdf", "code", "other"}
 
 def validate(c):
     for key, value in c.items():
-        if key.endswith("_s") and (type(value) is not int or value < 1):
+        if key.endswith("_s") and (type(value) is not int or value < (0 if key in ('idle_pause_s','away_reset_s') else 1)):
             raise ValueError(key)
     if not (0 <= c["night_start"] < 24 and 0 <= c["night_end"] < 24
             and c["night_start"] != c["night_end"]):
         raise ValueError("night_start / night_end")
-    if c["ceiling"] not in ("off", "passive") or type(c["defer_high"]) is not bool:
+    if c["ceiling"] not in ("off","subtle","card","escalate","passive") or type(c["defer_high"]) is not bool:
         raise ValueError("ceiling / defer_high")
     if not all(0 <= c[k] <= 1 for k in ("daily_bonus", "input_bonus")):
         raise ValueError("bonus must be in [0,1]")
+    if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
         raise ValueError("ambiguous or invalid app mapping")
@@ -35,6 +36,8 @@ def timing_reason(ctx, intensity, adaptive, c):
                   else "游戏静默 · 无法确认回合结束")
     elif ctx not in SAFE:
         return "场景未确认"
+    elif c.get("typing_wait"):
+        return "等待操作间隙"
     elif c.get("still_wait"):
         return "画面静止且无操作，等待变化"
     elif adaptive and c["defer_high"] and intensity == "high":
@@ -64,8 +67,26 @@ class Usage:
     last: str = "无记录"
     gap: bool = False
 
-    def tick(self, ctx, intensity, c):
+    input_s: float = 0
+    daily_s: float = 0
+    visual: dict = field(default_factory=dict)
+    idle_paused: bool = False
+    away_reset: int = 0
+
+    def reset_round(self):
+        self.streak = self.high = self.late = 0
+        self.input_s = self.daily_s = 0
+        self.visual.clear()
+        self.gap = self.idle_paused = False
+
+    def contributions(self):
+        return dict(base_s=self.streak, daily_s=self.daily_s, input_s=self.input_s,
+                    **{"visual_"+k+"_s": self.visual.get(k,0)
+                       for k in ("bright","detail","motion","color")})
+
+    def tick(self, ctx, intensity, c, *, idle=False, rates=None, effort=None):
         # Credit [now, now+1) once regardless of display count.
+        self.idle_paused = idle
         if ctx in AWAY:
             self.away += 1
         else:
@@ -73,27 +94,42 @@ class Usage:
             if ctx == "missing":
                 self.missing += 1
                 self.gap = True
-            else:
+            elif not idle:
                 self.streak += 1
                 self.daily += 1
                 self.high += intensity == "high"
-                self.late += self.daily > c["daily_after_s"]
+                late = self.daily > c["daily_after_s"]
+                self.late += late
+                self.daily_s += late*c["daily_bonus"]
+                if effort is None:
+                    effort = {"normal":.25,"elevated":.65,"high":1}.get(intensity,0)
+                self.input_s += min(1,max(0,effort))*c["input_bonus"]
+                for key,rate in (rates or {}).items():
+                    self.visual[key] = self.visual.get(key,0) + rate
         before = self.now.date()
         self.now += timedelta(seconds=1)
         if before != self.now.date():
             self.daily = 0
-        effective = self.away == c["effective_break_s"]
+        threshold = c["effective_break_s"] if ctx=="rest" else c.get("away_reset_s",c["effective_break_s"])
+        effective = bool(threshold and self.away == threshold)
         if effective:
-            self.streak = self.high = self.late = 0
-            self.gap = False
-        if self.away >= c["effective_break_s"]:
-            self.last = self.now.strftime("%m-%d %H:%M:%S")
+            self.reset_round()
+            if ctx=="rest":self.last = self.now.strftime("%m-%d %H:%M:%S")
+            else:self.away_reset += 1
         return effective
 
 
-def load_seconds(u,c,*,inputs=True,visual_seconds=0):
-    # Same time base for every ablation. The caller bounds the optional visual trial.
-    return u.streak + u.late*c["daily_bonus"] + (u.high*c["input_bonus"] if inputs else 0) + visual_seconds
+def load_seconds(u,c,*,inputs=True,visual_seconds=None):
+    visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
+    return u.streak + u.daily_s + (u.input_s if inputs else 0) + visual
+
+
+def suggested_seconds(u,c,wait=0):
+    extra = (load_seconds(u,c)-u.streak)/max(1,u.streak)
+    seconds = 20 + min(40,u.streak/60) + min(36,extra*95)
+    seconds += min(12,u.daily/1800) + min(15,wait/30)
+    if c.get("long_breaks") and u.streak>=3600:seconds=max(seconds,90)
+    return min(c["max_break_s"],max(c.get("min_break_s",15),5*round(seconds/5)))
 
 
 @dataclass
@@ -109,7 +145,7 @@ class Policy:
 
     user_pending: bool = False
 
-    def decide(self, t, u, ctx, intensity, action, reset, c, *, visual_seconds=0):
+    def decide(self, t, u, ctx, intensity, action, reset, c, *, visual_seconds=None):
         score = load_seconds(u,c,visual_seconds=visual_seconds) if self.adaptive else u.streak
         target = c["adaptive_s" if self.adaptive else "fixed_s"]
         need = score >= target

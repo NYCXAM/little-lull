@@ -137,6 +137,11 @@ static bool analogActive(const XINPUT_GAMEPAD& g){
         abs(int(g.sThumbRX))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE ||
         abs(int(g.sThumbRY))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE;
 }
+// Only a boolean crosses the DLL boundary. A new desktop input cancels the corner.
+API int desktopQuiet(){
+    LASTINPUTINFO info{sizeof(LASTINPUTINFO)};
+    return GetLastInputInfo(&info) && GetTickCount()-info.dwTime>=9000;
+}
 API int padIdle(int index){
     XINPUT_STATE state{};
     if(index<0 || index>=XUSER_MAX_COUNT || XInputGetState(DWORD(index),&state)!=ERROR_SUCCESS)return 0;

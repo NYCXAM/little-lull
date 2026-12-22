@@ -32,6 +32,7 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(self.m.prompt)
 
     def test_silent_and_rotation(self):
+        self.c["strategy"]="rotate"
         self.assertEqual(sum(self.tick(10)),1)
         self.assertEqual(self.m.stats["0/code"]["shadow"],1)
         self.assertNotIn("shown",self.m.stats["0/code"])

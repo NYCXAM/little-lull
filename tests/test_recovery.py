@@ -44,7 +44,7 @@ class GameTests(unittest.TestCase):
 
     def test_policy_gate(self):
         for strategy in ("fixed","adaptive"):
-            m=Live(defaults()|dict(strategy=strategy,sf6_cue=True,adaptive_s=3,fixed_s=3),self.now)
+            m=Live(defaults()|dict(strategy=strategy,game_cue=True,adaptive_s=3,fixed_s=3),self.now)
             shown=[]
             def present(activity):
                 shown.append(activity)
@@ -52,9 +52,9 @@ class GameTests(unittest.TestCase):
             for i in range(3):
                 self.assertIsNone(m.game_cue(present))
                 self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"fight","low",lambda:True))
-            m.c["sf6_cue"]=False
+            m.c["game_cue"]=False
             self.assertIsNone(m.game_cue(present))
-            m.c["sf6_cue"]=True
+            m.c["game_cue"]=True
             self.assertFalse(m.game_cue(lambda _:False))
             self.assertTrue(m.game_cue(present))
             self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"other","low",lambda:True))
@@ -75,8 +75,8 @@ class RecoveryTests(unittest.TestCase):
         m.u.streak=3599
         self.assertEqual(m.choice()["seconds"],60)
         m.u.streak=4000
-        m.idx=2
-        self.assertEqual(m.choice()["seconds"],15)
+        m.replace("轻柔完整眨眼")
+        self.assertEqual(m.choice()["seconds"],75)
 
     def test_end_is_explicit(self):
         m=self.m

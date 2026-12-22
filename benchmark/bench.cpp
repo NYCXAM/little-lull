@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <dxgi1_6.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -53,7 +54,7 @@ vector<Output> outputs(){
     }
     return list;
 }
-// Explicit, process-local opt-in. Never enabled by a saved preference.
+// Explicit, process-local opt-in. The desktop client owns the saved opt-in.
 bool monitorMode=false;
 vector<wstring> excluded;
 struct Guard {
@@ -469,6 +470,17 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
     auto gate=[&]{
         checkEnabled();checkOutput(o);
         if(!guard.isolated())throw runtime_error("shared_display");
+        if(detailed){
+            QUERY_USER_NOTIFICATION_STATE state{};
+            if(FAILED(SHQueryUserNotificationState(&state)) || state!=QUNS_ACCEPTS_NOTIFICATIONS)
+                throw runtime_error("system_busy");
+            auto desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
+            wchar_t name[128]{};DWORD bytes=0;
+            bool unlocked=desktop && GetUserObjectInformationW(desktop,UOI_NAME,name,sizeof(name),&bytes)
+                && !_wcsicmp(name,L"Default");
+            if(desktop)CloseDesktop(desktop);
+            if(!unlocked)throw runtime_error("locked");
+        }
         if(length){
             DWORD owner=0;
             auto hwnd=GetForegroundWindow();
@@ -488,7 +500,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
     HWND lastFront=nullptr;
     int discardedAtSample=0;
     double start=ms(),next=start+150;
-    while(ms()-start<seconds*1000.){
+    while(!seconds || ms()-start<seconds*1000.){
         if(detailed && ms()<next){Sleep(40);continue;}
         gate();
         if(ms()<next){Sleep(40);continue;}
@@ -523,8 +535,7 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
                 trackCost(ms()-ts,slow);
             }else if(features->extended && lastFront==front && source.dup &&
                      discardedAtSample==source.discarded){
-                // Duplication is healthy but saw no desktop presentation. Never
-                // turn this into a fresh frame or credit any visual exposure.
+                // Duplication is healthy but saw no desktop presentation. Reuse only same-window static scalars.
                 puts("no_update");
             }else {lastFront=nullptr;features->have=false;puts("timeout");}
             discardedAtSample=source.discarded;
@@ -586,7 +597,7 @@ int main(int argc,char** argv){
             if(GetMonitorInfoW(candidate.desc.Monitor,&mi)&&(mi.dwFlags&MONITORINFOF_PRIMARY))o=candidate;
         }
         int reps=stoi(argv[4]),duration=stoi(argv[5]),interval=stoi(argv[6]);
-        if(stream ? (reps!=1||duration<5||duration>3600||interval<1000||interval>10000)
+        if(stream ? (reps!=1||((duration<5||duration>3600)&&!(detailed&&!wgc&&duration==0))||interval<1000||interval>10000)
                   : (reps<1||reps>10||duration<1000||duration>60000||interval<250||interval>duration-500))
             throw runtime_error("bad_parameters");
         checkEnabled();checkOutput(o);

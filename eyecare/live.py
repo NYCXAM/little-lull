@@ -5,11 +5,13 @@ import json
 import math
 import os
 from eyecare.demo import ROOT, read
-from eyecare.engine import Usage, Policy, validate, load_seconds
+from eyecare.engine import Usage, Policy, validate, load_seconds, suggested_seconds
 from eyecare.daylight import options
+from eyecare.habits import Habits
 from eyecare.focus import classify, LABEL
 
-LABEL.update(other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
+GAMES={"fight","fps","immersive"}
+LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
 NAMES=("固定","自适应")
 DATA=Path(os.getenv("LOCALAPPDATA",ROOT))/"AdaptiveEyeCare"
@@ -24,7 +26,8 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(sound=True,all_apps=True,exclude=[],strategy="rotate",enabled=True,capture_exclude=[],sf6_cue=False,long_breaks=False,visual_trial=True)
+    c.update(sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+             capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -35,7 +38,6 @@ def category(exe,c):
         return "unknown"
     if exe in c["exclude"]:
         return "muted"
-    if exe=="streetfighter6.exe":return "fight"
     ctx=classify(exe,c["apps"])
     if ctx=="unknown":
         return "other" if c["all_apps"] else "unknown"
@@ -50,7 +52,12 @@ def upgrade(saved):
     # Legacy files stored the first three activities in catalog order.
     for item,old in zip(catalog,saved.get("activities",[])):
         item.update(old)
-    return c | saved | {"activities":catalog}
+    c.update(saved,activities=catalog)
+    if c["ceiling"]=="passive":c["ceiling"]="card"
+    # A one-title opt-in does not authorize overlays on other games.
+    c.pop("sf6_cue",None)
+    c["min_break_s"]=min(c["min_break_s"],c["max_break_s"])
+    return c
 
 
 class Live:
@@ -75,23 +82,26 @@ class Live:
         self.ctx="unknown"
         self.level="unknown"
         self.result=None
-        self.idx=0
-        self.rotate_pending=False
-        self.visual_ticks=0
+        self.habits=Habits(h.get("habits"))
+        self.selected=None
+        self.feedback_factor=self.rest_factor=self.feeling=None
+        self.feedback_context=None
+        self.offer_seconds=None
         self.rest_bonus=h.get("rest_bonus",0)
         self.still_wait=False
+        self.delivery="off"
+        self.escalation=0
 
     @property
     def visual_bonus(self):
-        if not self.c.get("visual_trial"):return 0
-        return min(120,self.policy_config()["adaptive_s"]//10,self.visual_ticks//10)
+        return sum(self.u.visual.values())
 
     @property
     def active(self):
         return {"fixed":0,"adaptive":1,"rotate":self.turn}[self.c["strategy"]]
 
     def snapshot(self):
-        return dict(day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
+        return dict(habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     stats=self.stats,errors=self.errors,turn=self.turn,
                     recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
@@ -106,7 +116,7 @@ class Live:
         row["wait"]=max(row.get("wait",0),wait)
 
     def cancel(self):
-        self.prompt=None
+        self.selected=self.prompt=self.offer_seconds=None
         for p in self.p:
             p.shown=False
 
@@ -119,55 +129,53 @@ class Live:
         validate(c)
         self.cancel()
         self.c=c
-        if not c.get("visual_trial"):self.visual_ticks=0
         self.p=[Policy(False),Policy(True)]
         for p in self.p:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,qualified=False,still=False):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
                 self.u.now=now
                 self.cancel()
             return False
-        if elapsed>1:
-            self.u.missing+=elapsed-1
-            self.u.gap=True
-            self.u.away=0
-            if (now-timedelta(seconds=1)).date()!=self.u.now.date():
-                self.u.daily=0
-            self.u.now=now-timedelta(seconds=1)
-            if elapsed>3:
-                ctx,level="missing","unknown"
+        threshold=self.c["away_reset_s"]
+        long_gap=elapsed>3 and threshold and elapsed>=threshold
         self.t+=elapsed
+        if elapsed>1:
+            if not long_gap:
+                self.u.missing+=elapsed-1
+                self.u.gap=True
+            self.u.away=0
+            if (now-timedelta(seconds=1)).date()!=self.u.now.date():self.u.daily=0
+            self.u.now=now-timedelta(seconds=1)
+            if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
-        self.still_wait=bool(still and elapsed==1 and ctx in ELIGIBLE and not self.rest)
+        limit=self.c["idle_pause_s"]
+        self.still_wait=bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest)
+        if self.rest and long_gap:
+            self.action("interrupt",0)
         if self.rest:
-            # Use the actual monotonic duration at user exit, never rounded 1 Hz ticks.
             if now.date()!=self.u.now.date():self.u.daily=0
             self.u.now=now
             self.u.away=0
             return False
-        previous=self.u.streak
-        reset=self.u.tick(ctx,level,self.c)
-        if reset:self.visual_ticks=self.rest_bonus=0
-        elif (qualified and elapsed==1 and ctx in ELIGIBLE and level in ("low","normal")
-              and self.c.get("visual_trial")):
-            self.visual_ticks+=1
+        if long_gap:self.u.away=threshold-1
+        idle=self.still_wait and still>=limit
+        if elapsed!=1 or ctx not in ELIGIBLE|{"video","immersive"} or not self.c["visual_trial"]:rates=None
+        if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
+        reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates),
+                          effort=effort*self.habits.weights["input"])
         if reset:
-            self.recovery=self.c["long_breaks"] and previous>=3600
-        if self.u.away>=90:self.recovery=False
-        if reset:
-            self.prompt=None
-            self.rotate_pending=True
+            self.rest_bonus=0
+            self.recovery=False
+            self.selected=None
+            self.cancel()
             self.snooze=0
-        if self.rotate_pending and not self.rest:
-            self.rotate_pending=False
-            self.turn=1-self.turn
         if self.prompt and ctx not in ELIGIBLE and ctx!="assistant":
-            self.prompt=None
+            self.cancel()
         delivered=False
         for i,p in enumerate(self.p):
             key=f"{i}/{ctx}"
@@ -179,49 +187,97 @@ class Live:
                 p.until=max(p.until,self.block)
                 p.snoozed_until=self.snooze
                 p.user_pending=bool(self.snooze and p.due is not None)
-            can_show=self.c["enabled"] and ctx in ELIGIBLE and not self.rest
             config=self.policy_config()
+            wait=self.t-p.due if p.due is not None else 0
+            busy=typing or level=="high" and config["defer_high"]
+            fallback=(busy or ctx=="video") and wait>=config["max_defer_s"]
+            subtle=config["ceiling"]=="subtle" or fallback
+            can_show=config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
+            if fallback:config=config | {"defer_high":False}
+            elif busy:
+                config=config | {"typing_wait":True}
             if self.still_wait:config=config | {"still_wait":True}
             if not can_show:config=config | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
-            r=p.decide(self.t,self.u,ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
+            r=p.decide(self.t,self.u,"other" if fallback and ctx=="video" else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
             if active:
                 self.result=r
-                if ctx in ELIGIBLE or ctx in ("fight","fps","busy"):
+                if ctx in ELIGIBLE or ctx in GAMES|{"busy","video"}:
                     self.longest(key,r["wait"])
             if p.counts["shown"]==prior[2]:
                 continue
             if not active:
                 self.add(key,"shadow")
                 continue
-            if not can_show or not verify():
+            seconds=suggested_seconds(self.u,self.c,r["wait"])
+            offer=self.choice(seconds=seconds, fresh=True)
+            if not can_show or not verify() or (subtle and not (passive and offer and passive(offer | {"seconds":seconds}))):
                 p.shown=False
                 p.due=prior[0] if prior[0] is not None else self.t
                 p.until=prior[1]
                 p.counts["shown"]=prior[2]
                 self.result=r | {"state":"前台变化，已推迟"}
                 continue
+            self.delivery="subtle" if subtle else "card"
+            ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
+            self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
             self.prompt=self.feedback=key
-            self.idx=0
+            self.offer_seconds=seconds
+            self.selected=offer["name"]
+            self.habits.record(self.selected,"offer")
+            self.feedback_factor=self.dominant()
+            self.feedback_context=ctx
             self.add(key,"shown")
+            self.snooze=0
             self.block=self.t+self.c["minimum_s"]
+            if subtle:
+                self.add(key,"subtle")
+                self.cancel()
             delivered=True
         return delivered
 
     def policy_config(self):
-        if self.recovery and self.c["long_breaks"]:
-            return self.c | {key:min(900,self.c[key]) for key in ("fixed_s","adaptive_s")}
-        if self.rest_bonus:
-            return self.c | {key:self.c[key]+self.rest_bonus for key in ("fixed_s","adaptive_s")}
-        return self.c
+        c=self.c.copy()
+        for key in ("fixed_s","adaptive_s"):
+            base=c[key]
+            if key=="adaptive_s":
+                base=max(min(base,c["minimum_s"]),round(base/self.habits.sensitivity))
+            c[key]=min(900,base) if self.recovery and c["long_breaks"] else base+self.rest_bonus
+        return c
 
-    def choice(self,now=None):
-        choices=options(self.c,now or self.u.now)
+    def reset_learning(self):
+        self.habits=Habits()
+        self.feedback=self.feeling=self.feedback_factor=self.rest_factor=None
+
+    def dominant(self):
+        parts=self.u.visual | {"input":self.u.input_s}
+        return max(parts,key=parts.get) if any(parts.values()) else None
+
+    def choice(self,now=None,*,seconds=None,fresh=False):
+        seconds=seconds or self.offer_seconds or suggested_seconds(self.u,self.c)
+        choices=self.habits.rank(self.c,now or self.u.now,seconds)
         if not choices:return None
-        a=choices[self.idx%len(choices)]
-        if self.c["long_breaks"] and self.u.streak>=3600 and a["seconds"]==60:
-            return a | {"seconds":min(90,self.c["max_break_s"])}
-        return a
+        a=next((x for x in choices if not fresh and x["name"]==self.selected),choices[0])
+        return a | {"seconds":seconds}
+
+    def replace(self,name=None):
+        current=self.choice()
+        if not current or self.rest:return
+        choices=self.habits.rank(self.c,self.u.now,current["seconds"])
+        other=next((a for a in choices if a["name"]!=current["name"]
+                    and (not name or a["name"]==name)),None)
+        if not other:return
+        self.habits.record(current["name"],"replace")
+        self.selected=other["name"]
+        self.habits.record(self.selected,"offer")
+        if self.prompt:self.add(self.prompt,"replace")
+
+    def eye_feedback(self,tired):
+        if not self.feeling:return
+        answer="tired" if tired else "better"
+        self.add(self.feeling,answer)
+        self.habits.tune(answer,self.rest_factor)
+        self.feeling=None
 
     def timer_elapsed(self):
         """The chime is a milestone, not an implicit return to the screen."""
@@ -232,12 +288,14 @@ class Live:
 
     def game_cue(self,show):
         p=self.p[self.active]
-        if (self.ctx!="fight" or not self.c["sf6_cue"] or not self.c["enabled"]
-                or self.c["ceiling"]!="passive" or self.rest or self.prompt or p.due is None
+        if (self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
+                or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
                 or self.t<max(p.until,self.block,self.snooze) or not self.choice()):
             return None
-        if not show(self.choice()):return False
-        self.add(f"{self.active}/fight","shown")
+        offer=self.choice(seconds=suggested_seconds(self.u,self.c,self.t-p.due),fresh=True)
+        if not show(offer):return False
+        self.habits.record(offer["name"],"offer")
+        self.add(f"{self.active}/{self.ctx}","shown")
         p.due=None
         p.user_pending=False
         self.snooze=0
@@ -251,6 +309,9 @@ class Live:
             key=self.prompt or "manual"
             self.snooze=0
             self.rest=(key,self.t,self.choice())
+            self.rest_factor=self.dominant()
+            self.feeling=None
+            self.habits.record(self.rest[2]["name"],"start")
             self.add(key,"start")
             self.add("activity/"+self.rest[2]["name"],"start")
             self.prompt=None
@@ -262,28 +323,31 @@ class Live:
         elif what in ("complete","interrupt") and self.rest:
             key,start,a=self.rest
             seconds=max(0,self.t-start if elapsed is None else int(elapsed))
-            effective=seconds>=self.c["effective_break_s"]
+            effective=what=="complete" and seconds>=self.c["effective_break_s"]
             self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
             if effective:
-                self.visual_ticks=0
+                self.u.reset_round()
                 self.recovery=self.after_long and seconds<90
                 baseline=90 if self.after_long else 60
                 self.rest_bonus=min(5,max(0,seconds-baseline)//30)*60
-                self.u.streak=self.u.high=self.u.late=0
-                self.u.gap=False
                 self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
                 self.turn=1-self.turn
-                self.rotate_pending=False
                 self.snooze=0
                 self.block=max(self.block,self.t+self.c["minimum_s"])
+            self.habits.record(a["name"],what)
+            self.selected=None
+            if what=="complete":self.feeling=key
             self.add("activity/"+a["name"],what)
             self.add(key,what)
+            self.offer_seconds=None
             self.rest=None
             self.milestone=False
             for p in self.p:
                 p.running=False
         elif what in ("ignore","snooze") and self.prompt:
             self.add(self.prompt,what)
+            if what=="snooze" or self.level=="high" or self.ctx in GAMES:
+                self.habits.inconvenience(self.ctx)
             p=self.p[self.active]
             p.shown=False
             if what=="snooze":
@@ -293,14 +357,14 @@ class Live:
                 self.snooze=p.snoozed_until
             else:
                 self.block=max(self.block,self.t+self.c["cooldown_s"])
-            self.prompt=None
+            self.selected=self.prompt=self.offer_seconds=None
         elif what=="replace" and not self.rest:
-            self.idx+=1
-            if self.prompt:
-                self.add(self.prompt,what)
+            self.replace()
 
     def rate(self,timing,score):
         if self.feedback:
+            self.habits.tune(timing,self.feedback_factor)
+            if score>=4 and self.feedback_context:self.habits.inconvenience(self.feedback_context)
             self.add(self.feedback,timing)
             self.add(self.feedback,"rating",score)
             self.add(self.feedback,"rated")

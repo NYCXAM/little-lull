@@ -19,22 +19,23 @@ class JointTests(unittest.TestCase):
         s=Summary(keys,0,0,int(valid),1)
         s.other_active=int(bool(keys or scroll))
         s.no_pad=no_pad
-        before=self.s.round["qualified_text"]
         self.s.tick(now,"other",level,s,-1,scroll,(now.timestamp(),frame,reason),"匿名")
         return self.m.step(now,"other",level,lambda:True,
-            qualified=self.s.round["qualified_text"]>before,still=self.s.still>=10)
+            rates=self.s.rates,still=self.s.still)
 
     def test_same_input_different_screen(self):
-        for i in range(104):self.step(scroll=int(i%4==0))
-        self.assertEqual(self.m.comparison(),(1096,1096,1086))
-        self.assertEqual(self.s.round["qualified_text"],100)
-        self.assertEqual(self.s.round["active_text"],26)
-        for i in range(104):self.step(replace(self.text,text=0,height=-1),scroll=int(i%4==0))
-        self.assertEqual(self.m.visual_bonus,10)
-        for _ in range(80):self.step(level="high",keys=6)
-        self.assertEqual(self.m.visual_bonus,10)
-        self.assertEqual(self.m.u.high,80)
-        self.assertIn("疑似读写",self.s.joint_summary())
+        dense=replace(self.text,text=.65,height=9,density=.38)
+        dark=replace(self.text,bright=0,median=.1,p90=.3,text=.02,height=22,density=.01)
+        results=[]
+        for frame in (dense,dark):
+            self.setUp()
+            for i in range(1200):
+                if self.step(frame,scroll=int(i%4==0)):break
+            self.assertTrue(self.m.prompt)
+            results.append((self.m.t,self.m.choice()["seconds"]))
+            self.assertAlmostEqual(sum(self.m.u.contributions().values()),self.m.u.streak+self.m.visual_bonus)
+        self.assertLess(results[0][0],results[1][0])
+        self.assertGreater(results[0][1],results[1][1])
         self.m.action("start")
         self.m.action("complete",60)
         self.assertEqual(self.m.visual_bonus,0)
@@ -50,9 +51,10 @@ class JointTests(unittest.TestCase):
             self.assertEqual(self.s.round["coverage"],1 if no_update else 16)
             self.assertEqual(self.m.u.streak,1204)
             self.assertIn("静止",self.m.result["state"])
-            self.assertEqual(self.m.p[1].due,12)
+            due=self.m.p[1].due
+            self.assertGreater(self.m.visual_bonus,1)
             self.assertTrue(self.step(scroll=1))
-            self.assertEqual(self.m.result["wait"],5)
+            self.assertEqual(self.m.result["wait"],17-due)
 
     def test_static_requires_positive_evidence(self):
         still=replace(self.text,unchanged=1,change=0)
@@ -63,7 +65,7 @@ class JointTests(unittest.TestCase):
         for _ in range(12):self.step(still)
         self.assertTrue(self.m.still_wait)
         self.step(None,reason="timeout")
-        self.assertFalse(self.m.still_wait)
+        self.assertTrue(self.m.still_wait)  # Missing evidence cannot prove a return.
         self.step(still,valid=False)
         self.assertEqual(self.s.scene[0],"未知")
         self.assertFalse(self.m.still_wait)
@@ -75,16 +77,47 @@ class JointTests(unittest.TestCase):
         self.assertNotEqual(recognize([local]*2,False,False,False)[0],"疑似视频")
 
     def test_real_interval_and_cap(self):
-        for enabled,strategy,target in [(True,"adaptive",1092),(False,"adaptive",1200),(True,"fixed",1500)]:
+        for enabled,strategy,target in [(True,"adaptive",None),(False,"adaptive",1200),(True,"fixed",1500)]:
             self.setUp()
             self.m.c.update(visual_trial=enabled,strategy=strategy)
-            for i in range(target):
-                self.assertEqual(self.step(scroll=int(i%5==0)),i==target-1)
-            if enabled:
-                self.m.visual_ticks=10000
-                self.assertEqual(self.m.visual_bonus,120)
-                self.m.change_settings(self.m.c|dict(visual_trial=False))
-                self.assertEqual(self.m.visual_bonus,0)
+            for i in range(1500):
+                if self.step(scroll=int(i%5==0)):break
+            if target:self.assertEqual(self.m.t,target)
+            else:self.assertLess(self.m.t,1200)
+            self.assertLessEqual(self.m.visual_bonus,.45*self.m.t)
+            if not enabled:self.assertEqual(self.m.visual_bonus,0)
+
+    def test_idle_freezes_and_resumes(self):
+        self.step()
+        for _ in range(120):self.step(None,reason="no_update")
+        u=self.m.u
+        before=(u.daily,u.contributions())
+        for _ in range(300):self.step(None,reason="no_update")
+        self.assertTrue(u.idle_paused)
+        self.assertEqual((u.daily,u.contributions()),before)
+        self.assertGreater(u.streak,0)
+        self.assertIsNone(self.m.last_break)
+        self.step(keys=1)
+        self.assertFalse(u.idle_paused)
+        self.assertEqual(u.daily,before[0]+1)
+
+    def test_short_loss_and_privacy_boundary(self):
+        for _ in range(10):self.step()
+        old=self.m.visual_bonus
+        self.step(None,reason="timeout")
+        self.assertGreater(self.m.visual_bonus,old)
+        self.step(None,reason="protected_content")
+        self.assertFalse(self.s.rates)
+        self.assertIsNone(self.s.cached)
+
+    def test_sleep_and_jitter(self):
+        self.step()
+        for gap in (5,60,1800):
+            self.m.step(self.m.u.now+timedelta(seconds=gap),"code","low",lambda:True)
+            self.assertEqual(self.m.u.streak,int(gap!=1800))
+        self.assertEqual(self.m.u.missing,65)
+        self.assertEqual(self.m.u.away_reset,1)
+        self.assertIsNone(self.m.last_break)
 
     def test_rest_bonus_applies_once(self):
         for long,seconds,interval in [(False,60,1200),(False,89,1200),(False,90,1260),

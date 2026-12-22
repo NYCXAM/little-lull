@@ -17,7 +17,7 @@ class Summary(ct.Structure):
 
 
 def library():
-    lib=ct.CDLL(str(ROOT.parent/"silent"/"aggregate_v3.dll"))
+    lib=ct.CDLL(str(ROOT.parent/"silent"/"aggregate_v4.dll"))
     lib.sample.argtypes=[ct.POINTER(Summary)]
     lib.sample.restype=lib.endProbe.restype=None
     return lib
@@ -28,8 +28,10 @@ class Baselines:
         self.history=defaultdict(lambda:deque(maxlen=180))
         self.recent=deque(maxlen=5)
         self.previous=None
+        self.effort=0.
 
     def level(self,ctx,s,pad=-1):
+        self.effort=0.
         if ctx!=self.previous or not s.valid:
             self.recent.clear()
         self.previous=ctx
@@ -38,7 +40,7 @@ class Baselines:
         # Each source contributes at most one point per second.
         score=min(1,s.releases/5)+min(1,s.clicks/3)+min(1,s.moving/16)
         # Use the stronger signal, avoiding additive double counting from remappers.
-        if ctx in ("fight","fps") and pad>=0:
+        if pad>=0:
             score=max(score,min(1,pad/6))
         self.recent.append(score)
         past=self.history[ctx]
@@ -47,7 +49,8 @@ class Baselines:
         if len(self.recent)<3:
             return "unknown"
         smooth=sum(self.recent)/len(self.recent)
-        return "high" if smooth>=threshold else "low" if smooth<.15 else "normal"
+        self.effort=min(1,smooth/threshold)
+        return "high" if self.effort>=1 else "elevated" if self.effort>=.65 else "low" if smooth<.15 else "normal"
 
 
 def run(seconds):

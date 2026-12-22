@@ -32,7 +32,7 @@ class PairedTests(unittest.TestCase):
             self.assertIsNone(r["first_cue"])
         pair.tick("code","normal",1)
         self.assertEqual([r["first_cue"] for r in pair.outcomes],[1251,1251])
-        for _ in range(60):pair.tick("locked","unknown",None)
+        for _ in range(300):pair.tick("locked","unknown",None)
         self.assertEqual(pair.u.streak,0)
         self.assertFalse(any(p.shown for p in pair.policies))
 

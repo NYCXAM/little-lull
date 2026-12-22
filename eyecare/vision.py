@@ -77,7 +77,24 @@ def recognize(frames,typing,scroll,high):
     return "未知","不足","文字或动态证据不足"
 
 
-REASONS={"no_update":"桌面未更新，不累计画面时长",
+def unit(x):
+    return max(0.,min(1.,x))
+
+
+def visual_rate(f,night,delta,changes):
+    """Extra load seconds per second. Contrast shares the highlight budget."""
+    area=.6*f.bright+.25*unit((f.median-.35)/.65)+.15*unit((f.p90-.7)/.3)
+    glare=unit((f.contrast-.65)/.35)
+    bright=(.14 if night else .09)*area+.03*unit(delta or 0)+.02*glare*(.3+.7*area)
+    small=unit((15-f.height)/10) if f.height>0 else 0
+    detail=(.095*unit(f.density/.32)+.055*unit(f.text/.55))*(.7+.3*small)
+    motion=.09*unit((.8*sum(changes)/len(changes)+.2*max(changes)-.12)/.65)
+    color=.012*unit((f.saturation-.5)*2)+.008*night*area*unit(-4*f.tint)
+    return dict(bright=bright,detail=detail,motion=motion,color=color)
+
+
+REASONS={"system_busy":"系统忙碌或演示，采样暂停","locked":"桌面锁定",
+         "no_update":"桌面未更新，沿用同窗口静态特征",
          "trial_focus":"测试窗口已切走或未在主屏最大化","duplicate":"没有新样本",
          "restarting":"显示切换，正在恢复","timeout":"超时或无新帧","other_monitor":"前台不在主屏，观看屏幕未知",
          "black":"全黑或保护画面","shared_display":"排除窗口或无法隔离",
@@ -87,8 +104,8 @@ REASONS={"no_update":"桌面未更新，不累计画面时长",
 
 
 class Monitor:
-    """One finite, explicitly started trial. A single latest-value slot, no frame queue."""
-    def __init__(self,c,seconds=3600,*,trial_pid=None):
+    """Explicitly authorized local monitor. A single latest-value slot, no frame queue."""
+    def __init__(self,c,seconds=0,*,trial_pid=None):
         env=os.environ.copy()
         env["EYE_LOCAL_MOTION"]="1"
         if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
@@ -160,11 +177,16 @@ class Signals:
         self.input_text="等待输入"
         self.motion="未知"
         self.still=0
-        self.anchor=False
+        self.changes=deque(maxlen=10)
+        self.clear()
 
     def clear(self):
         self.still=0
         self.anchor=False
+        self.cached=None
+        self.rates={}
+        self.changes.clear()
+        self.misses=0
         self.frames.clear()
         self.evidence.clear()
         self.recent.clear()
@@ -194,8 +216,16 @@ class Signals:
             f,reason=None,"duplicate"
         if ctx in {"unknown","muted","fps","fight"}:
             stamp,f,reason=0,None,"前台未确认或已排除"
+        if not f and reason=="no_update" and stamp==self.stamp:reason="duplicate"
+        held=not f and reason=="no_update" and self.cached is not None
+        self.misses=0 if f or held else self.misses+1
+        transient=reason in ("timeout","duplicate") and self.misses<=2
+        if not (f or held or transient):
+            self.cached=None
+            self.changes.clear()
+            self.rates={}
         self.frame=f
-        self.status=REASONS.get(reason,reason)
+        self.status="有效" if f else REASONS.get(reason,reason)
         self.pad="已连接" if pad>=0 else "不可用"
         valid=bool(s.valid)
         self.input_text=(f"键盘释放 {s.releases}   点击 {s.clicks}   移动 {s.moving*50} ms   "
@@ -205,8 +235,8 @@ class Signals:
         stationary=self.anchor and ((f and f.unchanged==1) or (reason=="no_update" and stamp!=self.stamp))
         quiet=(valid and not active and scroll==0 and getattr(s,"other_active",-1)==0
                and (pad==0 and getattr(s,"pad_active",-1)==0 or getattr(s,"no_pad",False)))
-        self.still=self.still+1 if stationary and quiet else 0
-        self.anchor=bool(f or (self.anchor and reason=="no_update"))
+        self.still=self.still+1 if stationary and quiet else self.still if transient and quiet else 0
+        self.anchor=bool(f or held or (transient and self.anchor))
         counts=Counter(observed=1,input=int(valid),high=int(level=="high"),
                        pad_observed=int(pad>=0),pad_engaged=int(pad>0 or getattr(s,"pad_active",0)>0),
                        wheel=int(valid and scroll>0),controller=int(pad>=0))
@@ -230,10 +260,19 @@ class Signals:
             n,total=self.baseline.get(night,(0,0.))
             self.delta=f.bright-total/n if n>=30 else None
             self.baseline[night]=(n+1,total+f.bright)
-        else:
+            self.cached=f
+        elif held:
+            counts["held"]+=1
+            self.frames.clear()
+            self.motion="静态沿用"
+        elif not transient:
             self.frames.clear()
             self.evidence.clear()
             self.since=None
+        if f or held:
+            self.changes.append(max(0,f.change) if f else 0)
+            raw=visual_rate(self.cached,night,self.delta,self.changes)
+            self.rates={k:.75*self.rates.get(k,0)+.25*v for k,v in raw.items()}
         self.stamp=stamp
         self.scene=recognize(self.frames,typing,wheel,level=="high")
         if f and (not valid or scroll<0):
@@ -276,7 +315,7 @@ class Signals:
             return fmt(c[k]) if c[base] else "未知"
         exposure=(f"亮区占主导 {duration('bright')}   密集行带 {duration('dense')}   重叠 {duration('overlap')}"
                   f"   小行高 {duration('small','measured_size')}   大幅变化 {duration('dynamic','measured_change')}")
-        coverage=f"主屏有效 {fmt(c['coverage'])} / 观测 {fmt(c['observed'])}"
+        coverage=f"主屏有效 {fmt(c['coverage'])} · 静态沿用 {fmt(c['held'])} / 观测 {fmt(c['observed'])}"
         if f:
             height=f"{f.height:.0f} px" if f.height>0 else "未知"
             change=f"{f.change:.0%}" if f.change>=0 else "未知"
@@ -289,7 +328,7 @@ class Signals:
         else:
             detail="画面未知 · "+self.status
             if self.last_valid:detail+=f"   上次有效 {self.last_valid:%H:%M:%S}"
-        level={"unknown":"未知","low":"低","normal":"常规","high":"高"}[self.level]
+        level={"unknown":"未知","low":"低","normal":"常规","elevated":"偏高","high":"高"}[self.level]
         recent=("有滚动" if any(w for _,w in self.recent) else "未见滚动") if self.recent and self.level!="unknown" else "未知"
         inputs=(f"输入 {level}   高输入 {duration('high','input')}   连续操作 {self.run} 秒   "
                 f"滚动 {duration('wheel','input')}（近一分钟{recent}）\n"

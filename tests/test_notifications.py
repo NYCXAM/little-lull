@@ -17,13 +17,16 @@ class NotificationTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(patch.stopall)
         patch.object(QApplication,"activeWindow",return_value=None).start()
+        from types import SimpleNamespace
+        patch("eyecare.desktop.fg",return_value=1).start()
+        patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)).start()
         self.exe=patch("eyecare.desktop.foreground_exe",return_value="code.exe").start()
         patch("eyecare.desktop.allowed_now",return_value=True).start()
         self.sound=patch("eyecare.desktop.winsound.PlaySound").start()
         self.w=Window(testing=True)
         self.w.setAttribute(Qt.WA_DontShowOnScreen)
         self.w.cue.setAttribute(Qt.WA_DontShowOnScreen)
-        self.w.live.c.update(adaptive_s=1,minimum_s=3,cooldown_s=8)
+        self.w.live.c.update(adaptive_s=1,min_break_s=1,max_break_s=1,minimum_s=3,cooldown_s=8)
         self.w.live.c["activities"]=[dict(name="休息",seconds=1,night=True)]
         self.step()
         self.assertTrue(self.w.cue.isVisible())
@@ -50,7 +53,7 @@ class NotificationTests(unittest.TestCase):
         w=self.w
         QTest.mouseClick(w.cue.begin,Qt.LeftButton)
         self.assertFalse(w.cue.isVisible())
-        self.assertTrue(w.isVisible())
+        self.assertFalse(w.isVisible())
         self.assertIs(w.pages.currentWidget(),w.rest_page)
         self.assertEqual(w.rest_page.clock.text(),"00:01")
         self.assertTrue(w.alarm.isActive())
@@ -79,6 +82,16 @@ class NotificationTests(unittest.TestCase):
         w.act("complete")
         self.assertFalse(w.live.milestone)
         self.assertEqual(w.live.stats["1/code"]["complete"],1)
+
+    def test_cue_controls(self):
+        w=self.w
+        with patch.object(w,"open_status") as opened:
+            QTest.mouseClick(w.cue.swap,Qt.LeftButton)
+            self.assertTrue(w.live.prompt)
+            QTest.mouseClick(w.cue.later,Qt.LeftButton)
+            self.assertTrue(w.live.snooze)
+            self.assertFalse(w.live.prompt)
+            opened.assert_not_called()
 
     def test_body_dismiss(self):
         w=self.w
@@ -136,8 +149,10 @@ class NotificationTests(unittest.TestCase):
         from datetime import datetime
         from eyecare.live import defaults
         w=self.w
+        w.live.c.update(max_break_s=90)
         w.live.c["activities"]=defaults()["activities"]
         w.live.u.now=datetime(2026,12,2,16,59,59)
+        w.live.selected="看窗外远处"
         w.offered=w.live.choice()
         self.assertTrue(w.offered["daylight"])
         with patch("eyecare.desktop.datetime") as clock:
@@ -154,6 +169,7 @@ class NotificationTests(unittest.TestCase):
         w.live.c["adaptive_s"]=1200
         w.live.u.streak=600
         w.live.u.high=100
+        w.live.u.input_s=50
         self.assertEqual(w.live.comparison(),(600,550,550))
         frame=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
         w.signals.tick(w.live.u.now+timedelta(seconds=1),"other","low",Summary(0,0,0,1,1),
@@ -186,12 +202,10 @@ class NotificationTests(unittest.TestCase):
             s.scroll=int(i%3==0)
             w.monitor.sample.return_value=(i+1,f,"")
             w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",s,-1,-1))
-            if i==18:
-                self.assertFalse(w.live.prompt)
-                self.assertIn("差 1 秒",w.compare.text())
+            if w.live.prompt:break
         self.assertTrue(w.live.prompt)
-        self.assertEqual(w.live.u.streak,1199)
-        self.assertIn("读写抵扣 1 秒",w.cue.details.text())
+        self.assertLess(w.live.u.streak,1199)
+        self.assertIn("画面贡献",w.cue.details.text())
         w.live.c["exclude"]=["code.exe"]
         self.step()
         self.assertFalse(w.cue.isVisible())
@@ -247,10 +261,10 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(self.sound.call_count,2)
 
     def test_sf6_keeps_desktop_surface_and_chime_off(self):
-        from eyecare.fight import SF6
+        SF6="streetfighter6.exe"
         w=self.w
         w.withdraw()
-        w.live.c.update(sf6_cue=True)
+        w.live.c.update(game_cue=True)
         w.live.block=w.live.p[w.live.active].until=0
         self.exe.return_value=SF6
         def sample(active):

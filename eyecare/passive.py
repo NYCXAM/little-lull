@@ -1,12 +1,10 @@
-"""Shared, non-activating Win32 corner surface for the validated display profile."""
+"""Shared, non-activating Win32 corner surface with foreground and display guards."""
 import ctypes as c
 from ctypes import wintypes as w
 from dataclasses import dataclass
 import time
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QLabel
-from eyecare.focus import foreground_exe
-from eyecare.fight import SF6
 from eyecare.silent_trial import library
 
 user=c.WinDLL("user32",use_last_error=True)
@@ -27,6 +25,7 @@ class Mode(c.Structure):
               ("log",w.WORD),("bits",w.DWORD),("width",w.DWORD),("height",w.DWORD),
               ("flags",w.DWORD),("hz",w.DWORD),("tail",w.DWORD*8)]
 
+dpi_for=api("GetDpiForWindow",w.UINT,w.HWND)
 fg=api("GetForegroundWindow",w.HWND)
 clip=api("GetClipCursor",w.BOOL,c.POINTER(w.RECT))
 rect=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
@@ -46,6 +45,24 @@ class State:
     cursor:tuple
     display:str
     resolution:tuple
+    monitor_bounds:tuple=()
+    window_style:int=0
+    dpi:int=0
+
+    @property
+    def full(self):
+        return self.bounds==self.monitor_bounds
+
+    @property
+    def confined(self):
+        x,y,r,b=self.cursor
+        l,t,right,bottom=self.bounds
+        area=user.GetSystemMetrics(78)*user.GetSystemMetrics(79)
+        return l<=x<r<=right and t<=y<b<=bottom and (r-x)*(b-y)<.98*area
+
+    @property
+    def borderless(self):
+        return self.full and self.dpi>0 and bool(self.window_style & 0x80000000) and not self.window_style & 0xc40000
 
 
 def box(r):
@@ -63,12 +80,13 @@ def snapshot():
         or not info(monitor(h,0),c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
         or h!=fg()):
         return None
-    return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]))
+    return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]),
+                 box(m.monitor),style(h,-16),dpi_for(h))
 
 
 def regression(base,current):
     if current is None:return "state_unavailable"
-    for key in ("hwnd","bounds","cursor","display","resolution"):
+    for key in ("hwnd","bounds","cursor","display","resolution","monitor_bounds","window_style","dpi"):
         if getattr(base,key)!=getattr(current,key):return key+"_changed"
     return ""
 
@@ -101,9 +119,12 @@ class GameCorner(Corner):
     def __init__(self):
         super().__init__()
         self.watch=QTimer(self)
+        self.watch.setTimerType(Qt.PreciseTimer)
         self.watch.setInterval(20)
         self.watch.timeout.connect(self.poll)
-        self.disabled=False
+        self.disabled=set()
+        self.game=True
+        self.guard=lambda:True
         self.base=None
         self.lib=library()
 
@@ -111,29 +132,33 @@ class GameCorner(Corner):
         self.watch.stop()
         self.hide()
 
-    def show_for(self,activity,slot):
-        if self.disabled or self.isVisible() or slot<0:return False
+    def show_for(self,activity,slot,*,game=True,guard=lambda:True):
+        if self.isVisible() or slot < -1:return False
         base=snapshot()
-        if not base or base.resolution!=(3440,1440,180,32,0):return False
-        m=Monitor()
-        m.size=c.sizeof(m)
-        if not info(monitor(base.hwnd,0),c.byref(m)):return False
-        screen=next((s for s in QApplication.screens() if (s.geometry().x(),s.geometry().y())==(m.monitor.left,m.monitor.top)),None)
+        if not base or base.hwnd in self.disabled or not guard():return False
+        if game and not base.borderless:return False
+        if not game and (base.full or base.confined):return False
+        screen=next((s for s in QApplication.screens() if s.name().casefold()==base.display.casefold()),None)
         if not screen or not self.safe():return False
+        self.game=game
+        self.guard=guard
+        self.setScreen(screen)
         self.title.setText("歇一会")
         self.note.setText(f'有空时可以{activity["name"]}，建议 {activity["seconds"]} 秒。')
         self.adjustSize()
         g=screen.availableGeometry()
         self.move(g.right()-self.width()-24,g.top()+24)
         self.setWindowOpacity(.02)
-        if (foreground_exe()!=SF6 or snapshot()!=base or self.lib.singleController()!=slot
-                or not self.lib.padIdle(slot)):return False
+        if snapshot()!=base or not self.safe() or not guard():
+            self.disabled.add(base.hwnd)
+            return False
+        if game and (not self.lib.desktopQuiet() or self.lib.singleController()!=slot or slot>=0 and not self.lib.padIdle(slot)):return False
         self.base=base
         self.slot=slot
         self.started=time.monotonic()
         self.show()
         if snapshot()!=base or not self.safe():
-            self.disabled=True
+            self.disabled.add(base.hwnd)
             self.stop()
             return False
         self.watch.start()
@@ -142,10 +167,10 @@ class GameCorner(Corner):
     def poll(self):
         age=time.monotonic()-self.started
         current=snapshot()
-        if current!=self.base or not self.safe():
-            if current and current.hwnd==self.base.hwnd:self.disabled=True
+        if current!=self.base or not self.safe() or not self.guard():
+            self.disabled.add(self.base.hwnd)
             self.stop()
-        elif age>=3 or not self.lib.padIdle(self.slot):
+        elif age>=3 or self.game and not self.lib.desktopQuiet() or self.slot>=0 and not self.lib.padIdle(self.slot):
             self.stop()
         else:
             self.setWindowOpacity(max(.02,min(.94,age/.3,(3-age)/.55)))

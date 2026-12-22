@@ -43,6 +43,6 @@ def options(c,now):
     start,end=c["night_start"],c["night_end"]
     night=(now.hour-start)%24 < (end-start)%24
     light=daylight(c,now)[0]
-    return [a for a in c["activities"] if a["seconds"]<=c["max_break_s"]
+    return [a for a in c["activities"] if not a.get("disabled") and a["seconds"]<=c["max_break_s"]
             and (a["night"] if night else a.get("day",True))
-            and (not a.get("daylight") or light)]
+            and (not a.get("daylight") or light and not night)]

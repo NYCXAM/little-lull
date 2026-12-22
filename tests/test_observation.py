@@ -38,7 +38,7 @@ class DaylightTests(unittest.TestCase):
     def test_short_break(self):
         m=Live(defaults(),datetime(2026,12,1,13))
         m.u.streak=500
-        m.idx=3
+        m.replace("轻柔完整眨眼")
         m.action("start")
         m.timer_elapsed()
         m.action("complete")
