@@ -91,6 +91,21 @@ class TestLocalBridge(unittest.TestCase):
         self.assertFalse(res["state"]["desk"]["show_charts"])
         self.assertEqual(res["state"]["desk"]["widget_modules"], ["pomodoro", "todo", "stamina"])
 
+    def test_sound_choice_is_remembered_per_theme(self):
+        def act(action, **payload):
+            return self._post("/api/action", {"action": action, "payload": payload}, token=self.token)[1]
+
+        self.assertEqual(act("desk_set_theme", theme=3)["state"]["config"]["sound_preset"], "bowl")
+        self.assertEqual(act("desk_set_sound", preset="wood")["state"]["config"]["sound_preset"], "wood")
+        # Another theme keeps its own voice, and coming back restores the choice.
+        self.assertEqual(act("desk_set_theme", theme=0)["state"]["config"]["sound_preset"], "drop")
+        self.assertEqual(act("desk_set_theme", theme=3)["state"]["config"]["sound_preset"], "wood")
+        # Saving the settings form pairs the voice with the current theme too.
+        act("save_config", config={"sound_preset": "bell"})
+        act("desk_set_theme", theme=1)
+        self.assertEqual(act("desk_set_theme", theme=3)["state"]["config"]["sound_preset"], "bell")
+        self.assertFalse(act("desk_set_sound", preset="missing")["ok"])
+
     def test_rest_and_natural_rest_actions(self):
         _, res = self._post("/api/action", {"action": "start_rest"}, token=self.token)
         self.assertTrue(res["ok"])

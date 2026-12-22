@@ -11,11 +11,26 @@ const esc = (s) =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
+const CUE_WIDTH = 424;
+const CUE_MARGIN = 20; // room for the card's shadow; matches .cue-card in styles.css
+
 let inTauri = false;
 let currentState = null;
 let hoverPaused = false;
 let dismissTimer = null;
 let lastRenderKey = "";
+let lastFit = "";
+
+/** Ask for a window that fits the card. The scale goes along because Windows text size enlarges the page, not the window. */
+function fitWindow() {
+  const card = document.getElementById("cue-card");
+  if (!inTauri || !card) return;
+  const height = Math.ceil(card.offsetHeight + 2 * CUE_MARGIN);
+  const key = `${height}@${window.devicePixelRatio}`;
+  if (key === lastFit) return;
+  lastFit = key;
+  tauriCall("fit_cue", { width: CUE_WIDTH, height, ratio: window.devicePixelRatio });
+}
 
 function resetDismissTimer(ms) {
   clearTimeout(dismissTimer);
@@ -28,7 +43,7 @@ function resetDismissTimer(ms) {
 async function act(action, payload = {}) {
   const theme = currentState?.desk?.theme ?? 0;
   if (action === "start_rest") {
-    playCueMelody(theme, "start");
+    playCueMelody(currentState?.config, "start");
     await performAction("start_rest");
     if (inTauri) {
       await tauriCall("show_cue", { show: false });
@@ -54,6 +69,7 @@ function render(state) {
   currentState = state;
   const theme = state.desk.theme % 4;
   document.body.dataset.theme = String(theme);
+  document.body.classList.toggle("no-motion", state.config?.motion === false);
   setAudioEnabled(state.desk.sound !== false);
 
   const root = document.getElementById("cue-root");
@@ -62,6 +78,7 @@ function render(state) {
 
   if (!prompt && !pending) {
     lastRenderKey = "";
+    lastFit = "";
     root.innerHTML = "";
     return;
   }
@@ -69,7 +86,10 @@ function render(state) {
   const key = prompt
     ? `p:${prompt.key}:${prompt.activity}:${prompt.seconds}:${prompt.escalation}:${theme}`
     : `r:${pending.away_s}:${theme}`;
-  if (key === lastRenderKey) return;
+  if (key === lastRenderKey) {
+    fitWindow();
+    return;
+  }
   lastRenderKey = key;
 
   if (prompt) {
@@ -104,6 +124,7 @@ function render(state) {
       </div>`;
     resetDismissTimer(9000);
   }
+  fitWindow();
 }
 
 function wire() {
@@ -131,6 +152,10 @@ async function boot() {
   inTauri = await isTauri();
   await initBridge();
   render(await fetchState());
+  window.addEventListener("resize", fitWindow);
+  document.addEventListener("visibilitychange", async () => {
+    if (!document.hidden) render(await fetchState());
+  });
   setInterval(async () => {
     render(await fetchState());
   }, 1000);

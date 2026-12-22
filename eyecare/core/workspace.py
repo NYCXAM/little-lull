@@ -16,7 +16,7 @@ class Desk:
         self.auto_paused = False
         self.error = ""
         self.data = dict(theme=0, size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
-                         tasks=[], note="", minutes=25, day="", rounds=0, sound=True, position=[])
+                         tasks=[], note="", minutes=25, day="", rounds=0, sound=True, sounds=[], position=[])
         if path and path.exists():
             try:
                 raw = read(path)

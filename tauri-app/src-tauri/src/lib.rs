@@ -7,7 +7,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     window::Color,
-    LogicalPosition, LogicalSize, Manager, RunEvent, State, WindowEvent,
+    LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow, WindowEvent,
 };
 
 #[derive(Clone, Serialize)]
@@ -153,12 +153,48 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
     false
 }
 
+/// Page size to window pixels. `ratio` is the page's devicePixelRatio, which includes the Windows
+/// "text size" setting; the window's own scale factor does not, so logical sizes come out too small.
+fn page_size(width: f64, height: f64, ratio: f64) -> (u32, u32) {
+    let r = if ratio.is_finite() { ratio.clamp(0.5, 5.0) } else { 1.0 };
+    ((width * r).ceil() as u32, (height * r).ceil() as u32)
+}
+
 #[tauri::command]
-fn resize_widget(app: tauri::AppHandle, width: f64, height: f64) {
+fn resize_widget(app: tauri::AppHandle, width: f64, height: f64, ratio: f64) {
     if let Some(win) = app.get_webview_window("widget") {
-        let w = width.clamp(220.0, 480.0);
-        let h = height.clamp(200.0, 920.0);
-        let _ = win.set_size(LogicalSize::new(w, h));
+        let (w, h) = page_size(width.clamp(200.0, 520.0), height.clamp(180.0, 1200.0), ratio);
+        let _ = win.set_size(PhysicalSize::new(w, h));
+        // Growing keeps the top-left corner, so pull the widget back if it now leaves the screen.
+        if let (Ok(Some(mon)), Ok(pos)) = (win.current_monitor(), win.outer_position()) {
+            let area = mon.work_area();
+            let right = area.position.x + area.size.width as i32 - w as i32;
+            let bottom = area.position.y + area.size.height as i32 - h as i32;
+            let x = pos.x.min(right).max(area.position.x);
+            let y = pos.y.min(bottom).max(area.position.y);
+            if x != pos.x || y != pos.y {
+                let _ = win.set_position(PhysicalPosition::new(x, y));
+            }
+        }
+    }
+}
+
+/// Enlarge the default main window by the same text-size factor, within the current screen.
+#[tauri::command]
+fn fit_main(app: tauri::AppHandle, ratio: f64) {
+    if let Some(win) = app.get_webview_window("main") {
+        let scale = win.scale_factor().unwrap_or(1.0);
+        if win.is_maximized().unwrap_or(false) || ratio / scale < 1.02 {
+            return;
+        }
+        if let Ok(Some(mon)) = win.current_monitor() {
+            let area = mon.work_area().size;
+            let (w, h) = page_size(1240.0, 760.0, ratio);
+            let w = w.min((area.width as f64 * 0.94) as u32);
+            let h = h.min((area.height as f64 * 0.94) as u32);
+            let _ = win.set_size(PhysicalSize::new(w, h));
+            let _ = win.center();
+        }
     }
 }
 
@@ -206,18 +242,31 @@ fn win_close(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Option<f64>) {
+fn fit_cue(app: tauri::AppHandle, width: f64, height: f64, ratio: f64) {
+    if let Some(win) = app.get_webview_window("cue") {
+        place_cue(&win, width, height, ratio);
+    }
+}
+
+/// Size the reminder to its card and keep it in the bottom-right corner of the primary screen.
+fn place_cue(win: &WebviewWindow, width: f64, height: f64, ratio: f64) {
+    let (w, h) = page_size(width.clamp(320.0, 520.0), height.clamp(120.0, 520.0), ratio);
+    let _ = win.set_size(PhysicalSize::new(w, h));
+    if let Ok(Some(mon)) = win.primary_monitor() {
+        let area = mon.work_area();
+        let x = area.position.x + area.size.width as i32 - w as i32 - 8;
+        let y = area.position.y + area.size.height as i32 - h as i32 - 8;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[tauri::command]
+fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Option<f64>, ratio: Option<f64>) {
     if let Some(win) = app.get_webview_window("cue") {
         if show {
-            let w = width.unwrap_or(410.0).clamp(320.0, 480.0);
-            let h = height.unwrap_or(210.0).clamp(150.0, 320.0);
-            let _ = win.set_size(LogicalSize::new(w, h));
-            if let Ok(Some(mon)) = win.primary_monitor() {
-                let scale = mon.scale_factor();
-                let area = mon.work_area();
-                let x = (area.position.x + area.size.width as i32) as f64 / scale - w - 22.0;
-                let y = (area.position.y + area.size.height as i32) as f64 / scale - h - 22.0;
-                let _ = win.set_position(LogicalPosition::new(x, y));
+            if let (Some(w), Some(h)) = (width, height) {
+                let r = ratio.unwrap_or_else(|| win.scale_factor().unwrap_or(1.0));
+                place_cue(&win, w, h, r);
             }
             let _ = win.show();
         } else {
@@ -272,6 +321,8 @@ pub fn run() {
             win_toggle_maximize,
             win_close,
             show_cue,
+            fit_cue,
+            fit_main,
             quit_app,
         ])
         .setup(move |app| {

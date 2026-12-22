@@ -335,10 +335,17 @@ function getDemoState() {
   return _demoState;
 }
 
+const demoSounds = ["drop", "wood", "bell", "bowl"];
+
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();
   let extra = {};
-  if (action === "desk_set_theme") s.desk.theme = Number(p.theme || 0) % 4;
+  if (action === "desk_set_theme") {
+    s.desk.theme = Number(p.theme || 0) % 4;
+    s.config.sound_preset = demoSounds[s.desk.theme];
+  } else if (action === "desk_set_sound") {
+    s.config.sound_preset = demoSounds[s.desk.theme] = p.preset;
+  }
   else if (action === "desk_pom_set") {
     s.desk.minutes = Math.max(5, Math.min(90, Number(p.minutes || 25)));
     s.desk.left = s.desk.minutes * 60;
@@ -407,6 +414,7 @@ function applyDemoAction(action, p = {}) {
     }
   } else if (action === "save_config" && p.config) {
     Object.assign(s.config, p.config);
+    demoSounds[s.desk.theme] = s.config.sound_preset;
   }
   return { ok: true, ...extra, state: s };
 }

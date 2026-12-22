@@ -12,17 +12,12 @@
 import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
 import { setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { mountPomodoroDial } from "./pomodoro.js";
-import { WORLDS, renderSculpturalWidget, patchSculpturalWidget } from "./worlds.js";
+import { WORLDS } from "./worlds.js";
+import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
+import { sparkColors } from "./palette.js";
 
 const ATTACH_KEYS = ["pomodoro", "todo", "note", "charts"];
 const ATTACH_LABELS = { pomodoro: "番茄钟", todo: "待办", note: "随手记", charts: "监测曲线" };
-
-const SPARK_COLORS = [
-  ["#78e0b2", "#a59be8", "#f5c26b", "#7cd2e8"],
-  ["#d96524", "#9e6344", "#3c8573", "#cf8836"],
-  ["#7ac5ec", "#9c8cf0", "#f0be6e", "#6cd4b8"],
-  ["#e0a254", "#cf7b57", "#6eb592", "#d9926e"],
-];
 
 const esc = (s) =>
   String(s ?? "")
@@ -45,7 +40,7 @@ function miniSpark(history, idx, color) {
   const coords = pts.map((v, i) => `${(i * step).toFixed(1)},${(H - 2 - v * (H - 4)).toFixed(1)}`).join(" ");
   return `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;margin-top:2px;">
     <polygon points="0,${H} ${coords} ${W},${H}" fill="${color}" fill-opacity="0.2"/>
-    <polyline points="${coords}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="${coords}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>`;
 }
 
@@ -66,19 +61,26 @@ function getAttachedKeys(desk) {
   return (desk.widget_modules || []).filter((k) => ATTACH_KEYS.includes(k));
 }
 
-function syncWindowSize(theme, size, attached) {
-  const scale = size === 0 ? 0.84 : size === 2 ? 1.14 : 1.0;
-  const baseW = theme === 3 ? 344 : 320;
-  const baseH = theme === 3 ? 274 : 306;
-  const modHeights = { pomodoro: 186, todo: 162, note: 108, charts: 92 };
-  const extraH = attached.reduce((acc, k) => acc + (modHeights[k] || 120), 0);
-  const w = Math.round(Math.max(baseW * scale, attached.length ? 336 : 0));
-  const h = Math.round(baseH * scale + extraH + (attached.length ? 16 : 0));
-  const key = `${w}x${h}`;
-  if (key !== st.lastDims) {
-    st.lastDims = key;
-    if (st.inTauri) tauriCall("resize_widget", { width: w, height: h });
+const SCALES = [0.84, 1, 1.16];
+const PAD = 8; // matches .widget-root padding in styles.css
+
+/** Fit the window to what is actually laid out, in the page's own pixels, so nothing is cut off. */
+function syncWindowSize() {
+  const stage = document.getElementById("widget-stage");
+  if (!stage || !st.inTauri) return;
+  let height = stage.offsetHeight;
+  if (st.pickerOpen) {
+    const pop = document.getElementById("w-picker-pop");
+    height = Math.max(height, pop.offsetTop + pop.offsetHeight + 12);
   }
+  const width = Math.ceil(stage.offsetWidth + 2 * PAD);
+  height = Math.ceil(height + 2 * PAD);
+  // Windows text size enlarges the page but not the window, so the page reports its real scale.
+  const ratio = window.devicePixelRatio || 1;
+  const key = `${width}x${height}@${ratio}`;
+  if (key === st.lastDims) return;
+  st.lastDims = key;
+  tauriCall("resize_widget", { width, height, ratio });
 }
 
 async function dispatch(action, payload = {}) {
@@ -91,7 +93,6 @@ async function dispatch(action, payload = {}) {
 function buildSkeleton(theme, size, attached, state) {
   const root = document.getElementById("widget-root");
   const world = WORLDS[theme];
-  const scale = size === 0 ? 0.84 : size === 2 ? 1.12 : 1.0;
   const wData = {
     timeStr: fmtClock(state.live.estimate),
     staminaPct: state.live.stamina.stamina_pct,
@@ -103,7 +104,7 @@ function buildSkeleton(theme, size, attached, state) {
 
   st.pomDial = null;
   root.innerHTML = `
-    <div class="widget-stage ${state.live.paused ? "paused" : ""}" id="widget-stage">
+    <div class="widget-stage ${state.live.paused ? "paused" : ""}" id="widget-stage" style="width:${Math.max(Math.round(316 * SCALES[size]), attached.length ? 320 : 0)}px">
       <div class="widget-hover-bar ${st.pickerOpen ? "is-open" : ""}" id="w-hover-bar">
         <button type="button" class="wh-btn" data-hact="toggle_picker" title="挂载信息到摆件">+</button>
         <button type="button" class="wh-btn" data-hact="cycle_size" title="切换大小">${size === 0 ? "中" : size === 1 ? "大" : "小"}</button>
@@ -123,7 +124,7 @@ function buildSkeleton(theme, size, attached, state) {
         </div>
       </div>
 
-      <div id="w-sculpt-wrap" style="width:${Math.round(310 * scale)}px;">
+      <div id="w-sculpt-wrap" style="width:${Math.round(316 * SCALES[size])}px;">
         ${renderSculpturalWidget(theme, wData)}
       </div>
 
@@ -258,7 +259,8 @@ function patchInPlace(state, theme, attached) {
     const body = document.querySelector('[data-att-body="charts"]');
     if (body) {
       const vals = state.signals?.values || [null, null, null, null];
-      const cols = SPARK_COLORS[theme];
+      // The pier cards are dark even though that theme is light, so lift its colours.
+      const cols = sparkColors(theme).map((c) => (theme === 0 ? `color-mix(in srgb, ${c} 58%, white)` : c));
       const pct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
       const colsData = [
         ["输入", live.level_label || "适中"],
@@ -302,7 +304,7 @@ function wireEvents() {
       if (a === "toggle_picker") {
         st.pickerOpen = !st.pickerOpen;
         playSnap(theme);
-        if (st.state) patchInPlace(st.state, theme, getAttachedKeys(st.state.desk));
+        if (st.state) render(st.state);
       } else if (a === "cycle_size") {
         const next = ((st.state?.desk?.size ?? 1) + 1) % 3;
         playSnap(theme);
@@ -344,7 +346,7 @@ function wireEvents() {
         playPropSound(theme, prop);
         await dispatch("toggle_pause");
       } else if (a === "start_rest") {
-        playCueMelody(theme, "start");
+        playCueMelody(st.state?.config, "start");
         await dispatch("start_rest");
         if (st.inTauri) tauriCall("open_main");
       }
@@ -399,7 +401,7 @@ function render(state) {
 
   document.body.dataset.theme = String(theme);
   setAudioEnabled(state.desk.sound !== false);
-  syncWindowSize(theme, size, attached);
+  document.body.classList.toggle("no-motion", state.config?.motion === false);
 
   const sig = `${theme}|${size}|${attached.join(",")}`;
   if (sig !== st.mountedAttachSig) {
@@ -408,6 +410,7 @@ function render(state) {
     buildSkeleton(theme, size, attached, state);
   }
   patchInPlace(state, theme, attached);
+  syncWindowSize();
 }
 
 async function boot() {
@@ -431,6 +434,7 @@ async function boot() {
     if (res?.state) state = res.state;
   }
   render(state);
+  window.addEventListener("resize", syncWindowSize);
 
   setInterval(async () => {
     render(await fetchState());

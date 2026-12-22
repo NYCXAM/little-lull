@@ -10,8 +10,8 @@ export function setAudioEnabled(v) {
   enabled = Boolean(v);
 }
 
-function ensureCtx() {
-  if (!enabled) return null;
+function ensureCtx(force = false) {
+  if (!enabled && !force) return null;
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -164,21 +164,68 @@ export function playApproachingEnd(theme, secondsLeft) {
   note(ac, r * mult, { dur: 0.24, gain: 0.036 + step * 0.005, type: "sine", filterHz: 2200 });
 }
 
-/** Soft resolving melody for reminder start / break complete */
-export function playCueMelody(theme, kind = "start") {
-  const ac = ensureCtx();
-  if (!ac) return;
-  const r = ROOTS[theme % 4];
-  const seq = kind === "finish" ? [1.5, 1.68, 1.25, 1.12, 1.0] : [1.0, 1.25, 1.5, 1.33];
-  seq.forEach((m, i) => {
-    note(ac, r * m, {
-      start: i * 0.19,
-      dur: i === seq.length - 1 ? 0.65 : 0.36,
-      gain: 0.068,
-      type: theme === 1 ? "triangle" : "sine",
-      filterHz: 2400,
-    });
+/*
+ * Reminder voices. Same four presets as eyecare/core/audio.py: root, attack, tuning offset and
+ * partials (ratio, level, damping), then semitone melodies. Keep the two files in step.
+ */
+const VOICES = {
+  bell: { root: 392, attack: 0.048, bend: 0, partials: [[2.01, 0.15, 5], [3, 0.045, 9]], start: [0, 4, 9, 7], finish: [7, 9, 4, 2, 0] },
+  wood: { root: 293.66, attack: 0.042, bend: 0.008, partials: [[2, 0.2, 7], [4, 0.07, 15]], start: [0, 7, 4, 9], finish: [9, 7, 2, 4, 0] },
+  drop: { root: 349.23, attack: 0.058, bend: -0.045, partials: [[1.5, 0.15, 4], [2, 0.07, 6]], start: [2, 0, 7, 4], finish: [4, 9, 7, 4, 0] },
+  bowl: { root: 220, attack: 0.085, bend: 0, partials: [[1.009, 0.32, 1], [2.003, 0.22, 2], [3.007, 0.09, 4]], start: [0, 5, 7, 12], finish: [12, 7, 9, 5, 0] },
+};
+const RHYTHMS = {
+  start: [[0, 0.43, 0.84], [0.225, 0.39, 0.76], [0.43, 0.46, 1], [0.725, 0.62, 0.86]],
+  finish: [[0, 0.48, 0.82], [0.255, 0.45, 0.96], [0.49, 0.44, 0.79], [0.71, 0.44, 0.7], [1.01, 0.68, 1]],
+};
+const VOICE_RATE = 16000;
+const voiceCache = new Map();
+let cueSource = null;
+
+function voiceSamples(preset, kind) {
+  const key = `${preset}:${kind}`;
+  if (voiceCache.has(key)) return voiceCache.get(key);
+  const v = VOICES[preset];
+  const rhythm = RHYTHMS[kind];
+  const out = new Float32Array(Math.ceil(Math.max(...rhythm.map(([s, d]) => s + d)) * VOICE_RATE) + 1);
+  rhythm.forEach(([start, dur, level], n) => {
+    const w = 2 * Math.PI * v.root * 2 ** (v[kind][n] / 12);
+    const offset = Math.floor(start * VOICE_RATE);
+    for (let i = 0; i < Math.floor(dur * VOICE_RATE); i++) {
+      const t = i / VOICE_RATE;
+      const phase = w * (t + v.bend * 0.05 * (1 - Math.exp(-t / 0.05)));
+      const rise = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / v.attack));
+      const tail = Math.max(0, (t - v.attack) / (dur - v.attack));
+      let tone = Math.sin(phase);
+      for (const [ratio, weight, damping] of v.partials) tone += weight * Math.exp(-damping * t) * Math.sin(ratio * phase);
+      out[offset + i] += level * rise * (0.5 + 0.5 * Math.cos(Math.PI * tail)) * Math.exp(-2.4 * t) * tone;
+    }
   });
+  const peak = out.reduce((m, x) => Math.max(m, Math.abs(x)), 1e-6);
+  for (let i = 0; i < out.length; i++) out[i] /= peak;
+  voiceCache.set(key, out);
+  return out;
+}
+
+/**
+ * Reminder melody in the voice and volume chosen in Settings.
+ * `force` lets the preview button sound even while interface sounds are muted.
+ */
+export function playCueMelody(config, kind = "start", { force = false } = {}) {
+  const ac = ensureCtx(force);
+  if (!ac) return;
+  const samples = voiceSamples(VOICES[config?.sound_preset] ? config.sound_preset : "bell", RHYTHMS[kind] ? kind : "start");
+  const buf = ac.createBuffer(1, samples.length, VOICE_RATE);
+  buf.copyToChannel(samples, 0);
+  const src = ac.createBufferSource();
+  const amp = ac.createGain();
+  src.buffer = buf;
+  amp.gain.value = 0.26 * (Math.max(0, Math.min(100, Number(config?.volume ?? 80))) / 100);
+  src.connect(amp);
+  amp.connect(ac.destination);
+  try { cueSource?.stop(); } catch {}
+  cueSource = src;
+  src.start();
 }
 
 /** Tactile magnetic snap when reordering widget modules */

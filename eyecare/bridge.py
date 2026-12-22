@@ -41,6 +41,10 @@ from eyecare.core.workspace import Desk, PARTS
 from eyecare.platforms import Availability, backend
 
 
+SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
+THEME_SOUNDS = ("drop", "wood", "bell", "bowl")  # default voice of each theme
+
+
 def _secs(v):
     v = max(0, int(v))
     return f"{v // 3600} 小时 {(v % 3600) // 60} 分" if v >= 3600 else f"{v // 60} 分 {v % 60} 秒"
@@ -129,6 +133,22 @@ class HeadlessController:
             d["widget_modules"] = []
         if "widget_open" not in d or type(d["widget_open"]) is not bool:
             d["widget_open"] = False
+        saved = d["sounds"]
+        known = len(saved) == len(THEME_SOUNDS)
+        d["sounds"] = [
+            saved[i] if known and saved[i] in SOUND_CODES else voice for i, voice in enumerate(THEME_SOUNDS)
+        ]
+        # First run with per-theme sounds: keep the voice the user already had.
+        current = self.live.c.get("sound_preset")
+        if not known and not self.testing and self.pref_path.exists() and current in SOUND_CODES:
+            d["sounds"][d["theme"]] = current
+        self.live.c["sound_preset"] = d["sounds"][d["theme"]]
+
+    def _remember_sound(self, code):
+        """Pair a reminder voice with the current theme."""
+        if code in SOUND_CODES:
+            self.desk.data["sounds"][self.desk.data["theme"]] = code
+            self.desk.write()
 
     def _emit_event(self, kind, title="", body="", sound=None):
         self._event_seq += 1
@@ -645,18 +665,28 @@ class HeadlessController:
                 m.change_settings(new_c)
                 if not self.testing:
                     save(self.pref_path, new_c)
+                if "sound_preset" in updates:
+                    self._remember_sound(new_c["sound_preset"])
                 self.persist()
                 return dict(ok=True)
             # ---- Desk (Theme, Pomodoro, Todo, Quick Notes, Widget Customization) ----
             elif action == "desk_set_theme":
                 idx = int(p.get("theme", 0)) % 4
                 self.desk.data["theme"] = idx
-                voice = ("drop", "wood", "bell", "bowl")[idx]
-                m.c["sound_preset"] = voice
+                m.c["sound_preset"] = self.desk.data["sounds"][idx]
                 if not self.testing:
                     save(self.pref_path, m.c)
                 self.desk.write()
                 return dict(ok=True, theme=idx)
+            elif action == "desk_set_sound":
+                code = str(p.get("preset", ""))
+                if code not in SOUND_CODES:
+                    return dict(ok=False, error=f"unknown sound: {code}")
+                m.c["sound_preset"] = code
+                self._remember_sound(code)
+                if not self.testing:
+                    save(self.pref_path, m.c)
+                return dict(ok=True, preset=code)
             elif action == "desk_pom_set":
                 mins = max(5, min(90, int(p.get("minutes", 25))))
                 self.desk.reset(mins)
