@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt,QTime,QRectF, QThread, Signal, QTimer, QLockFile
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QIcon, QPainter, QPixmap, QColor, QPen, QFont
 from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-    QTimeEdit,QDialog,QStackedWidget,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
+    QInputDialog,QTimeEdit,QDialog,QStackedWidget,QProgressBar,QFormLayout,QSpinBox,QComboBox,QCheckBox,QLineEdit,QTabWidget,QMessageBox,
     QSystemTrayIcon,QMenu,QFrame,QScrollArea,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 from eyecare.live import Live,DATA,NAMES,LABEL,ELIGIBLE,category,defaults,read,save,validate
 from eyecare.focus import foreground_exe,open_apps
@@ -143,7 +143,7 @@ class Preferences(QDialog):
         self.presence.setCurrentIndex(["tray","mini","companion"].index(c["presence"]))
         f.addRow("桌面形态",self.presence)
         breaks=tab("长时与游戏")
-        for k,title in (("long_breaks","连续使用满 1 小时后，优先建议 90 秒"),
+        for k,title in (("post_game","游戏结束后提醒休息"),("long_breaks","连续使用满 1 小时后，优先建议 90 秒"),
                         ("game_cue","游戏内安全空档提示 · 停手 10 秒后显示无声穿透角标")):
             self.fields[k]=QCheckBox(title)
             self.fields[k].setChecked(c[k])
@@ -152,7 +152,7 @@ class Preferences(QDialog):
         breaks.addRow(label("需确认无边框、系统允许通知和输入空档。独占或无法确认时推迟。已标记游戏不采样。","muted"))
         trial=tab("屏幕与计时")
         for key,title in (("visual_trial","按屏幕特征调整提醒和建议时长"),
-                          ("capture_start","启动时自动检测主屏（需先在主页授权）")):
+                          ("capture_start","启动时自动检测前台屏幕（需先在主页授权）")):
             box=self.fields[key]=QCheckBox(title)
             box.setChecked(c[key])
             trial.addRow(box)
@@ -173,6 +173,12 @@ class Preferences(QDialog):
         self.cap.setCurrentIndex(["off","subtle","card","escalate"].index(c["ceiling"]))
         f.addRow("提示上限",self.cap)
         self.numbers={"visual_percent":(visual,1)}
+        for k,title,unit in (("post_game_s","游戏时长门槛（分钟）",60),("post_game_settle_s","返回桌面等待（秒）",1)):
+            box=QSpinBox()
+            box.setRange(1,180 if unit==60 else 60)
+            box.setValue(c[k]//unit)
+            breaks.addRow(title,box)
+            self.numbers[k]=(box,unit)
         for k,title,unit in [("fixed_s","固定间隔",60),("adaptive_s","自适应基准",60),
                             ("minimum_s","最短提醒间隔",60),("snooze_s","稍后提醒",60),
                             ("cooldown_s","忽略后冷却",60),("max_break_s","最长休息建议",1),
@@ -528,6 +534,14 @@ class Window(QWidget):
         head.addWidget(label("歇一会","title"))
         head.addStretch()
         self.pause_button=button("暂停提醒",self.toggle)
+        focus=QPushButton("临时专注")
+        self.focus_menu=QMenu("临时专注",self)
+        for n in (30,60,90):
+            self.focus_menu.addAction(f"{n} 分钟",lambda checked=False,n=n:self.set_focus(n))
+        self.focus_menu.addAction("自定义分钟",lambda:self.set_focus(None))
+        self.focus_menu.addAction("提前结束专注",lambda:self.set_focus(0))
+        focus.setMenu(self.focus_menu)
+        head.addWidget(focus)
         head.addWidget(self.pause_button)
         head.addWidget(button("设置",self.settings))
         outer.addLayout(head)
@@ -549,7 +563,7 @@ class Window(QWidget):
         self.scope=QComboBox()
         self.scope.addItems(["本轮","今日"])
         self.scope.currentIndexChanged.connect(self.show_signals)
-        self.capture=button("开启主屏检测",self.toggle_monitor)
+        self.capture=button("开启前台屏幕检测",self.toggle_monitor)
         self.dark=button("已经天黑",self.mark_dark)
         self.diagnostics=button("实时诊断与依据  ▾",self.expand)
         self.diagnostics.setCheckable(True)
@@ -617,9 +631,10 @@ class Window(QWidget):
             ("complete","结束休息",lambda:self.act("complete")),("interrupt","中断休息",lambda:self.act("interrupt")),
             ("snooze","稍后提醒",lambda:self.act("snooze")),("ignore","忽略",lambda:self.act("ignore")),
             ("replace","更换活动",lambda:self.act("replace")),("pause","暂停提醒",self.toggle),
-            ("capture","开启主屏检测",self.toggle_monitor),("trends","统计与趋势",self.trends),
+            ("capture","开启前台屏幕检测",self.toggle_monitor),("trends","统计与趋势",self.trends),
             ("settings","设置",self.settings),("exit","退出",self.shutdown)]:
             self.actions[k]=self.menu.addAction(text,fn)
+        self.menu.insertMenu(self.actions["pause"],self.focus_menu)
         self.menu.aboutToShow.connect(self.refresh)
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self.activate)
@@ -651,7 +666,12 @@ class Window(QWidget):
     def trends(self):
         Trends(self,self.live.archive).exec()
 
+    def focus_text(self):
+        minutes,seconds=divmod(self.live.focus_left,60)
+        return f"专注模式 · 剩余 {minutes} 分 {seconds:02} 秒"
+
     def sync_presence(self):
+        self.tray.setToolTip(self.focus_text() if self.live.focus_left else "歇一会 · "+self.reason())
         m=self.live
         quiet=m.ctx in GAMES|{"locked","sleep","busy","missing","video","muted","unknown"}
         if quiet!=self.suspended:
@@ -720,7 +740,7 @@ class Window(QWidget):
         if self.monitor:
             self.monitor.close()
             self.monitor=None
-        self.capture.setText("停止主屏检测" if retry else "开启主屏检测")
+        self.capture.setText("停止前台屏幕检测" if retry else "开启前台屏幕检测")
         self.actions["capture"].setText(self.capture.text())
         self.signals.clear()
         self.off_reason="off"
@@ -731,7 +751,7 @@ class Window(QWidget):
         try:
             self.monitor=Monitor(self.live.c)
             self.capture_requested=True
-            self.capture.setText("停止主屏检测")
+            self.capture.setText("停止前台屏幕检测")
             self.actions["capture"].setText(self.capture.text())
             self.signals.status="等待外部应用"
         except OSError:
@@ -744,8 +764,8 @@ class Window(QWidget):
             self.stop_monitor()
             c["capture_start"]=False
         else:
-            answer=QMessageBox.question(self,"主屏检测",
-                "每秒在本机分析主屏，包括同屏可见窗口。立即丢弃画面，只保存汇总。"
+            answer=QMessageBox.question(self,"前台屏幕检测",
+                "每秒在本机分析前台屏幕，自动跟随前台所在显示器，窗口太小时分析整屏，包括同屏可见窗口。立即丢弃画面，只保存汇总。"
                 "游戏名单和静默例外阻止采样。可随时停止，自动启动需另行勾选。是否开启？",
                 QMessageBox.Yes|QMessageBox.No,QMessageBox.No)
             if answer!=QMessageBox.Yes:return
@@ -819,7 +839,7 @@ class Window(QWidget):
 
     def enabled(self):
         c=self.live.c
-        return not self.paused and c["enabled"] and c["ceiling"]!="off" and not self.problem
+        return not self.live.focus_left and not self.paused and c["enabled"] and c["ceiling"]!="off" and not self.problem
 
     def can_deliver(self,exe):
         return (self.enabled() and bool(exe) and category(exe,self.live.c) in ELIGIBLE
@@ -861,7 +881,7 @@ class Window(QWidget):
 
     def notify_end(self):
         if not self.end_pending or not self.live.rest:return
-        if self.live.c["ceiling"]=="off":
+        if not self.enabled():
             self.end_pending=False
             return
         exe=foreground_exe()
@@ -1008,6 +1028,7 @@ class Window(QWidget):
 
     def reason(self):
         m=self.live
+        if m.prompt and m.debrief:return m.debrief
         if m.recovery and m.c["long_breaks"]:
             return f"上轮长时间用眼后休息不足 90 秒，本轮基准最多 15 分钟。已使用 {secs(m.u.streak)}。"
         if m.rest_bonus:
@@ -1049,6 +1070,7 @@ class Window(QWidget):
             self.rest_page.motion=m.c["motion"]
             self.rest_page.update_clock(a,elapsed,m.milestone)
             title="已休息 "+secs(elapsed)
+        elif m.focus_left:title=self.focus_text()
         elif m.u.idle_paused:title="检测到较长时间无操作，已暂停计时，未计为完成休息"
         elif not on:title="提醒已暂停"
         elif prompt:title="可以休息一会了"
@@ -1084,14 +1106,14 @@ class Window(QWidget):
         self.review.setVisible(bool(m.feedback))
         self.feeling.setVisible(bool(m.feeling))
         if self.diagnostics.isChecked() or self.testing:self.learning.setText(m.habits.summary())
-        self.pause_button.setText("暂停提醒" if on else "恢复提醒")
+        self.pause_button.setText("暂停提醒" if not self.paused else "恢复提醒")
         self.actions["pause"].setText(self.pause_button.text())
         for k in ("snooze","ignore"):self.actions[k].setEnabled(prompt)
         for k in ("complete","interrupt"):self.actions[k].setVisible(rest)
         for k in ("start","replace"):self.actions[k].setVisible(not rest)
         self.actions["start"].setEnabled(bool(a))
         self.tray.setToolTip(f"歇一会 · {title}\n{self.activity.text()}")
-        self.footer.setText(self.problem or ("本地主屏检测中 · 不保存画面" if self.monitor else self.signals.status if self.capture_requested else "屏幕检测已关闭")
+        self.footer.setText(self.problem or ("本地前台屏幕检测中 · 不保存画面" if self.monitor else self.signals.status if self.capture_requested else "屏幕检测已关闭")
                             +" · 仅估算使用迹象，不测量视线或疲劳")
 
     def select_activity(self,index):
@@ -1148,6 +1170,17 @@ class Window(QWidget):
         if what=="start" and not from_cue:
             self.open_status()
             if self.rest_page.guide.isVisible():self.guard.start()
+
+    def set_focus(self,minutes):
+        if minutes is None:
+            minutes,ok=QInputDialog.getInt(self,"临时专注","分钟",45,1,1440)
+            if not ok:return
+        self.live.focus(minutes)
+        if self.corner:self.corner.stop()
+        self.cue.hide()
+        self.end_pending=False
+        self.persist()
+        self.refresh()
 
     def toggle(self):
         if not self.live.c["enabled"] or self.live.c["ceiling"]=="off":

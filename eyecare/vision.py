@@ -27,6 +27,7 @@ class Frame:
     cost:float
     cluster:float=-1
     unchanged:float=-1
+    mode:str="SDR"
 
     @classmethod
     def parse(cls,line):
@@ -93,7 +94,7 @@ def visual_rate(f,night,delta,changes):
     return dict(bright=bright,detail=detail,motion=motion,color=color)
 
 
-REASONS={"system_busy":"系统忙碌或演示，采样暂停","locked":"桌面锁定",
+REASONS={"switching":"等待前台屏幕稳定","hdr_fallback":"HDR 暂不可用 · 输入与时间估算，自动重试","system_busy":"系统忙碌或演示，采样暂停","locked":"桌面锁定",
          "no_update":"桌面未更新，沿用同窗口静态特征",
          "trial_focus":"测试窗口已切走或未在主屏最大化","duplicate":"没有新样本",
          "restarting":"显示切换，正在恢复","timeout":"超时或无新帧","other_monitor":"前台不在主屏，观看屏幕未知",
@@ -107,13 +108,14 @@ class Monitor:
     """Explicitly authorized local monitor. A single latest-value slot, no frame queue."""
     def __init__(self,c,seconds=0,*,trial_pid=None):
         env=os.environ.copy()
+        if trial_pid is None:env["EYE_FOLLOW"]="1"
         env["EYE_LOCAL_MOTION"]="1"
         env["EYE_SCOPE_WINDOW"]="1"
         if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
         excluded=set(c["exclude"]+c.get("capture_exclude",[])+c["apps"]["fps"]+c["apps"]["fight"])
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
         self.latest=(0,None,"waiting",None)
-        self.proc=subprocess.Popen([str(BENCH/"bench.exe"),"--enable","dxgi","0","1",
+        self.proc=subprocess.Popen([str(BENCH/("bench_follow.exe" if trial_pid is None else "bench.exe")),"--enable","dxgi","0","1",
                                     str(seconds),"1000","--features"],cwd=BENCH,env=env,
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
@@ -128,7 +130,11 @@ class Monitor:
                 if code.startswith("@"):
                     token,code=code.split(" ",1)
                     owner=int(token[1:])
-                f=None if code in REASONS else Frame.parse(code)
+                mode="SDR"
+                if code.startswith(("hdr_","sdr_")) and " " in code:
+                    tag,code=code.split(" ",1)
+                    mode=("HDR（相对估算）" if tag.startswith("hdr") else "SDR")+(" · 前台区域" if tag.endswith("roi") else " · 整屏回退")
+                f=None if code in REASONS else replace(Frame.parse(code),mode=mode)
                 self.latest=(time.monotonic(),f,"" if f else code,owner)
             error=self.proc.stderr.read().strip().removeprefix("blocked: ")
             if re.fullmatch(r"HRESULT [0-9A-F]{8}",error):
@@ -145,7 +151,7 @@ class Monitor:
         stamp,f,reason,owner=self.latest
         if hwnd is not None and (f or reason=="no_update") and owner!=hwnd:
             return stamp,None,"前台窗口已切换，等待新帧"
-        if stamp and time.monotonic()-stamp>1.65:return stamp,None,"timeout"
+        if stamp and (f or reason=="no_update") and time.monotonic()-stamp>1.65:return stamp,None,"timeout"
         return stamp,f,reason
 
     def close(self):
@@ -318,12 +324,12 @@ class Signals:
             return fmt(c[k]) if c[base] else "未知"
         exposure=(f"亮区占主导 {duration('bright')}   密集行带 {duration('dense')}   重叠 {duration('overlap')}"
                   f"   小行高 {duration('small','measured_size')}   大幅变化 {duration('dynamic','measured_change')}")
-        coverage=f"主屏有效 {fmt(c['coverage'])} · 静态沿用 {fmt(c['held'])} / 观测 {fmt(c['observed'])}"
+        coverage=f"前台屏幕有效 {fmt(c['coverage'])} · 静态沿用 {fmt(c['held'])} / 观测 {fmt(c['observed'])}"
         if f:
             height=f"{f.height:.0f} px" if f.height>0 else "未知"
             change=f"{f.change:.0%}" if f.change>=0 else "未知"
             delta=f"{self.delta*100:+.0f} 个百分点" if self.delta is not None else "学习中（至少 30 帧）"
-            coverage+=f"   {self.since:%H:%M:%S} – {self.last_valid:%H:%M:%S}   DXGI · SDR"
+            coverage+=f"   {self.since:%H:%M:%S} – {self.last_valid:%H:%M:%S}   DXGI · {f.mode}"
             detail=(f"亮度 P10/50/90   {f.p10:.0%} / {f.median:.0%} / {f.p90:.0%}   亮区 {f.bright:.0%}   "
                     f"{'浅底' if f.median>.65 else '深底' if f.median<.35 else '混合'}   同时段基线差 {delta}\n"
                     f"局部明暗差 {f.contrast:.0%}   饱和度 {f.saturation:.0%}   红蓝差 {f.tint:+.2f}   变化块 {change} · {self.motion}\n"

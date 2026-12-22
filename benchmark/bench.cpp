@@ -153,7 +153,13 @@ struct Source{
     int discarded=0,width=480,height=270;
     void open(bool wgc,Device& d,Output& o,HWND w){
         if(!wgc){
-            check_hresult(o.output->DuplicateOutput(d.dev.get(),dup.put()));
+            if(o.desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020){
+                DXGI_FORMAT format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+                if(FAILED(o.output->DuplicateOutput1(d.dev.get(),0,1,&format,dup.put())))
+                    throw runtime_error("hdr_fallback");
+                DXGI_OUTDUPL_DESC desc{};dup->GetDesc(&desc);
+                if(desc.ModeDesc.Format!=format)throw runtime_error("hdr_fallback");
+            }else check_hresult(o.output->DuplicateOutput(d.dev.get(),dup.put()));
             return;
         }
         if(!GraphicsCaptureSession::IsSupported())throw runtime_error("unsupported");
@@ -557,13 +563,20 @@ void shadow(Output& o,bool wgc,int seconds,int interval,bool detailed){
         if(next<ms())next=ms()+interval;
     }
 }
+#include "follow.h"
 int main(int argc,char** argv){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     init_apartment(apartment_type::multi_threaded);
     try{
         if(argc==1){inventory();return 0;}
+        if(argc==2 && string(argv[1])=="--roi-fixtures"){fixtures(true);return 0;}
         if(argc==2 && string(argv[1])=="--fixtures"){fixtures();return 0;}
         if(argc==2 && string(argv[1])=="--self-test"){
+            StableOutput stable;
+            auto a1=reinterpret_cast<HMONITOR>(1),a2=reinterpret_cast<HMONITOR>(2);
+            if(!stable.ready(a1,0)||stable.ready(a2,1000)||!stable.ready(a1,2000)||
+               stable.ready(a2,3000)||stable.ready(a2,4999)||!stable.ready(a2,5000))
+                throw runtime_error("unstable_output");
             int slow=0;
             trackCost(51,slow);trackCost(51,slow);trackCost(2,slow);
             if(slow)throw runtime_error("cost_reset_failed");
@@ -604,7 +617,9 @@ int main(int argc,char** argv){
         if(stream ? (reps!=1||((duration<5||duration>3600)&&!(detailed&&!wgc&&duration==0))||interval<1000||interval>10000)
                   : (reps<1||reps>10||duration<1000||duration>60000||interval<250||interval>duration-500))
             throw runtime_error("bad_parameters");
-        checkEnabled();checkOutput(o);
+        bool follow=detailed&&!wgc&&GetEnvironmentVariableW(L"EYE_FOLLOW",nullptr,0)
+            && !GetEnvironmentVariableW(L"EYE_TRIAL_PID",nullptr,0);
+        checkEnabled();if(!follow)checkOutput(o);
         // Load immutable exclusions for this trial before any session starts.
         wchar_t path[32768]{};
         DWORD len=GetModuleFileName(nullptr,path,32768);
@@ -622,7 +637,7 @@ int main(int argc,char** argv){
                 throw runtime_error("excluded_app");
         }
         if(!exclusions.eof())throw runtime_error("invalid_exclusions");
-        if((monitorMode||!wgc) && !Guard{o.desc.DesktopCoordinates,nullptr}.isolated())throw runtime_error("shared_display");
+        if(!follow && (monitorMode||!wgc) && !Guard{o.desc.DesktopCoordinates,nullptr}.isolated())throw runtime_error("shared_display");
         if(preflight){puts("eligible");return 0;}
         if(stream){
             wchar_t names[8192]{};
@@ -635,6 +650,7 @@ int main(int argc,char** argv){
                 if(end==wstring::npos)break;
                 i=end+1;
             }
+            if(follow){followDesktop(duration,interval);return 0;}
             shadow(o,wgc,duration,interval,detailed);return 0;
         }
         Scene scene(o.desc.DesktopCoordinates);scene.draw(0);

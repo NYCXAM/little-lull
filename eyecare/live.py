@@ -27,8 +27,8 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(visual_percent=100,preferences_version=2,presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
+    c.update(post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+             capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -56,7 +56,9 @@ def upgrade(saved):
     c.update(saved,activities=catalog)
     if saved.get("preferences_version",1)<2:
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
-        c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
+        c.update(post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
+    if saved.get("capture_scope")!="foreground":
+        c.update(capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
     if c["ceiling"]=="passive":c["ceiling"]="card"
     # A one-title opt-in does not authorize overlays on other games.
@@ -89,6 +91,10 @@ class Live:
                 if gap:
                     self.u.missing+=gap
                     self.u.gap=True
+        self.focus_until=h.get("focus_until",0)
+        self.was_focused=self.focus_until>now.timestamp()
+        self.game_session_s=self.game_high=self.settled=0
+        self.debrief=""
         self.t=0
         self.p=[Policy(False),Policy(True)]
         self.stats=h.get("stats",{})
@@ -125,11 +131,31 @@ class Live:
     def active(self):
         return {"fixed":0,"adaptive":1,"rotate":self.turn}[self.c["strategy"]]
 
+    @property
+    def focus_left(self):
+        return max(0,math.ceil(self.focus_until-self.u.now.timestamp()))
+
+    def focus(self,minutes):
+        self.focus_until=self.u.now.timestamp()+60*minutes
+        if minutes:
+            self.was_focused=True
+            self.cancel()
+
+    def track_game(self,ctx,level,elapsed):
+        if ctx in GAMES:
+            self.game_session_s+=int(elapsed==1)
+            self.game_high+=int(level=="high" and elapsed==1)
+            self.settled=0
+        elif self.game_session_s:
+            self.settled=self.settled+1 if ctx in ELIGIBLE and elapsed==1 else 0
+            if self.settled>60 or ctx in ("locked","sleep"):
+                self.game_session_s=self.game_high=self.settled=0
+
     def snapshot(self):
         current={key:getattr(self.u,key) for key in ("streak","high","late","daily_s","input_s")}
         current.update(saved_at=self.u.now.timestamp(),visual=self.u.visual.copy(),
                        segment_s=self.archive.today["current_s"])
-        return dict(schema=2,round=current,days=self.archive.days,habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
+        return dict(schema=2,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     stats=self.stats,errors=self.errors,turn=self.turn,
                     recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
@@ -146,6 +172,7 @@ class Live:
         row["wait"]=max(row.get("wait",0),wait)
 
     def cancel(self):
+        self.debrief=""
         self.selected=self.prompt=self.offer_seconds=None
         for p in self.p:
             p.shown=False
@@ -215,6 +242,14 @@ class Live:
             self.snooze=0
         if self.prompt and ctx not in ELIGIBLE and ctx!="assistant":
             self.cancel()
+        self.track_game(ctx,level,elapsed)
+        if reset:self.game_session_s=self.game_high=self.settled=0
+        pending=self.game_session_s and self.c["post_game"] and ctx in ELIGIBLE
+        ready=pending and self.settled>=self.c["post_game_settle_s"]
+        if self.focus_left:self.was_focused=True
+        elif self.was_focused and ctx in ELIGIBLE and not typing and level!="high":
+            self.was_focused=False
+            self.block=max(self.block,self.t+2)
         delivered=False
         for i,p in enumerate(self.p):
             key=f"{i}/{ctx}"
@@ -229,9 +264,13 @@ class Live:
             config=self.policy_config()
             wait=self.t-p.due if p.due is not None else 0
             busy=typing or level=="high" and config["defer_high"]
-            fallback=(busy or ctx=="video") and wait>=config["max_defer_s"]
+            debrief=active and ready and (self.game_session_s>=config["post_game_s"] or self.load_value()>=config["adaptive_s" if active else "fixed_s"])
+            if debrief and self.t>=max(self.block,p.until,self.snooze):
+                p.user_pending=True
+                if p.due is None:p.due=self.t
+            fallback=not pending and (busy or ctx=="video") and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback
-            can_show=config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
+            can_show=not self.was_focused and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
             if fallback:config=config | {"defer_high":False}
             elif busy:
                 config=config | {"typing_wait":True}
@@ -250,6 +289,11 @@ class Live:
                 continue
             seconds=suggested_seconds(self.u,self.c,r["wait"])
             offer=self.choice(seconds=seconds, fresh=True)
+            if debrief:
+                seconds=min(config["max_break_s"],max(seconds,90 if self.game_high>=300 else 60))
+                ranked=self.habits.rank(self.c,now,seconds)
+                offer=next((a for a in ranked if a["name"] in ("室内闭眼静坐","室内远眺","看窗外远处")),offer)
+                if offer and offer["seconds"]>=60:offer=offer | {"seconds":seconds}
             if not can_show or not verify() or (subtle and not (passive and offer and passive(offer | {"seconds":seconds}))):
                 p.shown=False
                 p.due=prior[0] if prior[0] is not None else self.t
@@ -260,6 +304,10 @@ class Live:
             self.delivery="subtle" if subtle else "card"
             ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
+            if debrief:
+                self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，建议{offer['name']} {offer['seconds']} 秒。"
+                self.escalation=0
+                self.game_session_s=self.game_high=self.settled=0
             self.prompt=self.feedback=key
             self.offer_seconds=seconds
             self.selected=offer["name"]
@@ -327,7 +375,7 @@ class Live:
 
     def game_cue(self,show):
         p=self.p[self.active]
-        if (self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
+        if (self.focus_left or self.was_focused or self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
                 or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
                 or self.t<max(p.until,self.block,self.snooze) or not self.choice()):
             return None
@@ -344,6 +392,8 @@ class Live:
     def action(self,what,elapsed=None):
         if what=="start" and not self.rest and self.choice():
             self.milestone=False
+            self.game_session_s=self.game_high=self.settled=0
+            self.debrief=""
             self.after_long=self.c["long_breaks"] and self.u.streak>=3600
             key=self.prompt or "manual"
             self.snooze=0
@@ -387,6 +437,7 @@ class Live:
             for p in self.p:
                 p.running=False
         elif what in ("ignore","snooze") and self.prompt:
+            self.debrief=""
             self.add(self.prompt,what)
             if what=="snooze" or self.level=="high" or self.ctx in GAMES:
                 self.habits.inconvenience(self.ctx)

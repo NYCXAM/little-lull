@@ -5,6 +5,10 @@
 #include <io.h>
 struct Features {
     static constexpr int N=12*8, rows=96;
+    struct Region {
+        UINT x=0,y=0,w=0,h=0,rotation=1,hdr=0,pad[2]{};
+    } region,previous;
+    com_ptr<ID3D11Buffer> constants;
     Device& d;
     com_ptr<ID3D11ComputeShader> shader;
     com_ptr<ID3D11Texture2D> result,stage,copy;
@@ -17,18 +21,24 @@ struct Features {
     bool have=false;
     explicit Features(Device& device):d(device){
         const char* code=R"(
+cbuffer Area:register(b0){uint2 offset;uint2 extent;uint rotation;uint hdr;uint2 padding;};
 Texture2D<float4> src:register(t0);
 RWTexture2D<float4> outData:register(u0);
 [numthreads(8,8,1)]
 void main(uint3 id:SV_DispatchThreadID){
  uint w,h;src.GetDimensions(w,h);
  uint2 xy=uint2(id.x%12,id.x/12);
- uint2 origin=((2*xy+1)*uint2(w-128,h-96))/uint2(24,16);
+ uint2 origin=offset+((2*xy+1)*(extent-uint2(128,96)))/uint2(24,16);
  float sum=0,bright=0,sat=0,tint=0,low=1,high=0,prev=0;
  float balance=0,wide=0;
  int edges=0,thin=0,last=-10,sign=0;
  [loop] for(int i=0;i<128;i++){
-   float3 rgb=src.Load(int3(origin+uint2(i,id.y),0)).rgb;
+   uint2 p=origin+uint2(i,id.y);
+   if(rotation==2)p=uint2(p.y,h-1-p.x);
+   else if(rotation==3)p=uint2(w-1-p.x,h-1-p.y);
+   else if(rotation==4)p=uint2(w-1-p.y,p.x);
+   float3 rgb=src.Load(int3(p,0)).rgb;
+   if(hdr)rgb=sqrt(saturate(rgb/(1+max(rgb,0))));
    float v=dot(rgb,float3(.2126,.7152,.0722));
    float peak=max(rgb.r,max(rgb.g,rgb.b));
    sum+=v;bright+=v>=.8?1:0;
@@ -48,6 +58,8 @@ void main(uint3 id:SV_DispatchThreadID){
  outData[id.xy+uint2(96,0)]=float4(edges,thin,high-low,balance/128);
  outData[id.xy+uint2(192,0)]=float4(wide/128,0,0,0);
 })";
+        D3D11_BUFFER_DESC bd{sizeof(Region),D3D11_USAGE_DEFAULT,D3D11_BIND_CONSTANT_BUFFER};
+        check_hresult(d.dev->CreateBuffer(&bd,nullptr,constants.put()));
         com_ptr<ID3DBlob> blob,err;
         auto hr=D3DCompile(code,strlen(code),nullptr,nullptr,nullptr,"main","cs_5_0",0,0,blob.put(),err.put());
         if(FAILED(hr)&&err)fprintf(stderr,"%s",(char*)err->GetBufferPointer());
@@ -62,8 +74,19 @@ void main(uint3 id:SV_DispatchThreadID){
     void analyze(ID3D11Texture2D* texture){
         auto start=ms();
         D3D11_TEXTURE2D_DESC td{};texture->GetDesc(&td);
-        if(td.Format!=DXGI_FORMAT_B8G8R8A8_UNORM||td.Width<640||td.Height<480)
+        if(td.Format!=(region.hdr?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_B8G8R8A8_UNORM)||td.Width<128||td.Height<128)
             throw runtime_error("invalid_surface");
+        auto area=region;
+        bool portrait=area.rotation==2||area.rotation==4;
+        UINT width=portrait?td.Height:td.Width,screenHeight=portrait?td.Width:td.Height;
+        if(!area.w){area.w=width;area.h=screenHeight;}
+        if(area.w<128||area.h<96||area.x+area.w>width||area.y+area.h>screenHeight)
+            throw runtime_error("display_changed");
+        if(memcmp(&area,&previous,sizeof(area)))have=false;
+        previous=area;
+        auto buffer=constants.get();
+        d.ctx->UpdateSubresource(buffer,0,nullptr,&area,0,0);
+        d.ctx->CSSetConstantBuffers(0,1,&buffer);
         if(!(td.BindFlags&D3D11_BIND_SHADER_RESOURCE)){
             td.BindFlags=D3D11_BIND_SHADER_RESOURCE;td.MiscFlags=0;
             if(!copy)check_hresult(d.dev->CreateTexture2D(&td,nullptr,copy.put()));
@@ -175,16 +198,18 @@ void main(uint3 id:SV_DispatchThreadID){
     }
 };
 // Test textures arrive on stdin. No desktop duplication or window access.
-void fixtures(){
+void fixtures(bool roi=false){
     _setmode(_fileno(stdin),_O_BINARY);
     auto o=outputs().at(0);Device d(o);Features f(d);f.extended=true;
     UINT dim[2];
     while(fread(dim,sizeof(UINT),2,stdin)==2){
         if(dim[0]>4096||dim[1]>2160||!dim[0]||!dim[1])throw runtime_error("fixture_size");
-        vector<UINT> pixels(dim[0]*dim[1]);
+        if(roi && fread(&f.region,sizeof(f.region),1,stdin)!=1)throw runtime_error("fixture_region");
+        UINT stride=f.region.hdr?8:4;
+        vector<UINT> pixels(dim[0]*dim[1]*(stride/4));
         if(fread(pixels.data(),4,pixels.size(),stdin)!=pixels.size())throw runtime_error("fixture_short");
-        D3D11_TEXTURE2D_DESC td{dim[0],dim[1],1,1,DXGI_FORMAT_B8G8R8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_SHADER_RESOURCE};
-        D3D11_SUBRESOURCE_DATA data{pixels.data(),dim[0]*4,0};
+        D3D11_TEXTURE2D_DESC td{dim[0],dim[1],1,1,f.region.hdr?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_B8G8R8A8_UNORM,{1,0},D3D11_USAGE_DEFAULT,D3D11_BIND_SHADER_RESOURCE};
+        D3D11_SUBRESOURCE_DATA data{pixels.data(),dim[0]*stride,0};
         com_ptr<ID3D11Texture2D> frame;
         check_hresult(d.dev->CreateTexture2D(&td,&data,frame.put()));
         f.analyze(frame.get());
