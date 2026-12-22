@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>歇一会 · 主题实验室</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="layouts.css">
+</head><body>
+<header class="mast">
+  <div class="brand"><svg viewBox="0 0 40 40" width="37" height="37"><rect width="40" height="40" rx="13" fill="currentColor"/><path d="M6 21Q20 3 34 21Q20 37 6 21Z" fill="#fafaf1"/><circle cx="20" cy="20" r="7.7" fill="currentColor"/><path fill="#d0ec9c" d="M16 24Q14 16 26 15Q26 26 16 24"/></svg>歇一会<span>主题实验室</span></div>
+  <nav><button id="sound" aria-pressed="true"></button><button id="motion" aria-pressed="true"></button><button id="full" hidden title="进入全屏"></button><button id="expand" title="宽屏工作台"></button></nav>
+</header>
+<main>
+<article id="app">
+ <section class="hero" id="hero">
+  <div class="scene" id="art"></div>
+  <div class="copy">
+   <div class="next" id="next">距离下次休息</div>
+   <div class="digits" id="time">16:05</div>
+   <div class="sub" id="sub"></div>
+  </div>
+  <div class="heroActions"><button id="pause"></button><button id="focus"></button></div>
+  <div class="rail"><input type="range" id="seek" min="0" max="1800" value="835" aria-label="拖动预览本轮用眼进度"><div><span id="elapsed"></span><span id="target"></span></div></div>
+ </section>
+ <section class="body">
+  <div class="row status">
+   <div class="row"><div id="activityIcon" class="tile"></div><div>
+   <button id="activity"></button><div id="reason" class="muted"></div></div></div>
+   <button id="detail" class="more"></button>
+  </div>
+  <div id="signals"></div>
+  <div class="row heading"><strong class="loadTitle">用眼负荷</strong><span id="bonus"></span></div>
+  <div class="bar" id="load"></div><div id="legend"></div>
+  <div class="row stats" id="summary"></div>
+ </section>
+ <footer class="row"><div id="motif" aria-hidden="true"></div>
+  <div class="row"><div id="restIcon" class="tile"></div><div><div class="muted" id="suggest">建议活动</div><b id="proposal"></b></div>
+  <button id="swap" title="换一个活动" aria-label="换一个活动"></button></div>
+  <button id="begin" class="primary"></button>
+ </footer>
+</article>
+<aside>
+ <section class="collection"><div class="row heading"><strong>主题风格</strong><small id="idx"></small></div>
+ <div id="themes"></div></section>
+ <section><div class="row heading"><strong>桌面摆件</strong><button class="more" id="pop"></button></div>
+ <div id="stage"><div class="widget" id="widget" data-size="1" data-level="1">
+  <div id="miniArt" class="scene"></div><div class="miniCopy"><span id="miniLabel">下次休息</span><div class="digits" id="miniTime"></div></div>
+  <button id="miniStart" title="开始休息"></button>
+  <div class="miniLoad"><div class="row"><span id="miniActivity"></span><span id="strain"></span></div><div class="miniTrack"><div id="miniProgress"></div></div></div>
+  <div id="miniSignals"></div>
+ </div></div>
+ <div class="options"><div class="picker" id="sizes" role="group" aria-label="摆件尺寸"><button>小</button><button>中</button><button>大</button></div>
+ <div class="picker" id="levels" role="group" aria-label="信息密度"><button>极简</button><button>标准</button><button>详细</button></div></div>
+ </section>
+ <section class="listen"><div class="row heading"><strong>交互声音</strong><small id="voice"></small></div><div class="row" id="samples"></div></section>
+</aside>
+<section id="work">
+ <section class="panel">
+  <div class="row heading"><strong>用眼趋势</strong><div class="picker" id="series"><button>时长</button><button>休息</button></div></div>
+  <div class="row trend"><span id="statDay"></span><b id="statValue"></b></div>
+  <div id="week"></div>
+ </section>
+ <section class="panel">
+  <div class="row heading"><strong>番茄钟</strong><small id="rounds"></small></div>
+  <div class="row pom"><div id="dial"><span id="pomTime"></span></div>
+  <div class="pomActions"><div id="phase"></div><div class="row"><button class="primary" id="pomRun"></button><button id="pomReset" title="重置本轮"></button></div></div></div>
+  <div class="picker" id="lengths"><button>15 分钟</button><button>25 分钟</button><button>45 分钟</button></div>
+ </section>
+ <section class="panel"><div class="row heading"><strong>今日活动</strong><small>共 65 分钟</small></div><div id="distribution"></div></section>
+</section>
+</main>
+<div class="foot"><span>模拟数据 · 不读取屏幕或输入</span><span>拖动时间轴预览场景变化</span></div>
+<dialog id="dialog"><div class="row heading"><strong id="dialogTitle"></strong><button id="close" aria-label="关闭"></button></div><div id="inner"></div></dialog>
+<script src="scenes.js"></script><script src="app.js"></script><script src="layouts.js"></script>
+</body></html>
