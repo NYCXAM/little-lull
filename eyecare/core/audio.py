@@ -20,22 +20,31 @@ PRESETS = {
     "bowl": (220., .085, 0., ((1.009, .32, 1), (2.003, .19, 2))),
 }
 RATE = 16000
-# A single invitation, a descending resolution and one quiet breathing pulse.
-# Each note specifies onset, pitch ratio, duration and relative level.
-PHRASES = {
-    "start": ((0., 1., .59, 1.),),
-    "finish": ((0., 1.25, .50, .82), (.255, 1., .62, 1.)),
-    "beat": ((0., .75, .35, 1.),),
+# Onset, duration and relative level. Two pairs keep the blink cue in two beats.
+RHYTHMS = {
+    "start": ((0., .43, .84), (.225, .39, .76), (.43, .46, 1.), (.725, .62, .86)),
+    "beat": ((0., .26, 1.), (.145, .28, .66), (.46, .26, .97), (.605, .36, .72)),
+    "finish": ((0., .48, .82), (.255, .45, .96), (.49, .44, .79),
+               (.71, .44, .70), (1.01, .68, 1.)),
+}
+
+# Semitone offsets from each voice's root. Each ending settles on the root.
+MELODIES = {
+    "bell": {"start": (0, 4, 9, 7), "beat": (0, 4, 2, 0), "finish": (7, 9, 4, 2, 0)},
+    "wood": {"start": (0, 7, 4, 9), "beat": (4, 0, 7, 4), "finish": (9, 7, 2, 4, 0)},
+    "drop": {"start": (2, 0, 7, 4), "beat": (2, 4, 0, 2), "finish": (4, 9, 7, 4, 0)},
+    "bowl": {"start": (0, 5, 7, 12), "beat": (7, 5, 5, 0), "finish": (12, 7, 9, 5, 0)},
 }
 
 
 @lru_cache(maxsize=12)
 def _voice(kind, preset):
     root, attack, bend, partials = PRESETS[preset]
-    notes = PHRASES[kind]
-    length = max(start + duration for start, _, duration, _ in notes)
+    rhythm = RHYTHMS[kind]
+    length = max(start + duration for start, duration, _ in rhythm)
     buf = [0.] * (int(length * RATE) + 1)
-    for start, ratio, duration, level in notes:
+    for (start, duration, level), pitch in zip(rhythm, MELODIES[preset][kind], strict=True):
+        ratio = 2 ** (pitch / 12)
         offset = int(start * RATE)
         for i in range(int(duration * RATE)):
             t = i / RATE
@@ -55,7 +64,7 @@ def _voice(kind, preset):
 @lru_cache(maxsize=48)
 def synth(kind, volume, preset="bell"):
     voice = _voice(kind, preset if preset in PRESETS else "bell")
-    gain = (3900 if kind == "beat" else 10200) * max(0, min(volume, 100))/100
+    gain = (6100 if kind == "beat" else 10200) * max(0, min(volume, 100))/100
     samples = array("h", (round(gain*v) for v in voice))
     out = BytesIO()
     with wave.open(out, "wb") as stream:

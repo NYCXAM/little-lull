@@ -411,7 +411,7 @@ class NotificationTests(unittest.TestCase):
         self.assertFalse(w.live.recovery)
         self.assertEqual(self.sound.call_count,2)
 
-    def test_sf6_keeps_desktop_surface_and_chime_off(self):
+    def test_game_corner_chimes_once_without_desktop_surface(self):
         SF6="streetfighter6.exe"
         w=self.w
         w.withdraw()
@@ -423,19 +423,53 @@ class NotificationTests(unittest.TestCase):
             s.other_active=0
             s.pad_active=active
             w.sample((w.live.u.now+timedelta(seconds=1),SF6,SF6,s,active,0))
-        with patch.object(w,"try_corner",return_value=True) as show:
+        from unittest.mock import Mock
+        w.corner=Mock(game=True)
+        w.corner.isVisible.return_value=False
+        def show_corner(*args,**kwargs):
+            w.corner.isVisible.return_value=True
+            return True
+        w.corner.show_for.side_effect=show_corner
+        self.sound.reset_mock()
+        with patch.object(w.player,"stop") as stop:
             sample(1)
             for _ in range(9):sample(0)
-            self.assertFalse(show.called)
+            w.corner.show_for.assert_not_called()
+            self.sound.assert_not_called()
+            stop.reset_mock()
             sample(0)
             sample(0)
-            self.assertEqual(show.call_count,1)
+            w.corner.show_for.assert_called_once()
             self.assertEqual(w.fight.counts["shown"],1)
             self.assertFalse(w.cue.isVisible())
-            self.assertEqual(self.sound.call_count,1)
+            self.sound.assert_called_once_with("start",w.live.c["volume"],w.live.c["sound_preset"])
+            stop.assert_not_called()
+            w.corner.isVisible.return_value=False
+            sample(1)
+            stop.assert_called_once()
             self.exe.return_value="code.exe"
             self.step()
             self.assertFalse(w.cue.isVisible())
+
+    def test_game_chime_respects_silence_and_foreground(self):
+        w=self.w
+        w.withdraw()
+        w.live.ctx="fight"
+        w.exe=self.exe.return_value="streetfighter6.exe"
+        w.live.c.update(game_cue=True,ceiling="card",sound=True,quiet_night=False)
+        self.assertTrue(w.audio_safe(game=True))
+        self.assertFalse(w.audio_safe())
+        for override in (dict(sound=False),dict(game_cue=False),dict(ceiling="subtle"),
+                         dict(exclude=[w.exe]),dict(quiet_night=True,night_start=22,night_end=7)):
+            with patch.dict(w.live.c,override), patch("eyecare.ui.desktop.datetime") as clock:
+                clock.now.return_value.hour=23
+                self.assertFalse(w.audio_safe(game=True))
+        with patch("eyecare.platforms.windows.services.foreground_id",return_value=2):
+            self.assertFalse(w.audio_safe(game=True))
+        self.sound.reset_mock()
+        with patch.object(w.fight,"tick",return_value=True), patch.object(w.live,"game_cue",return_value=False):
+            w.game_sample(w.live.u.now,"fight",w.exe,Summary(),0,0)
+        self.sound.assert_not_called()
 
     def test_game_surface_stops_at_resume_or_focus_loss(self):
         from eyecare.platforms.windows.passive import GameCorner,snapshot

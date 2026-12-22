@@ -24,7 +24,7 @@ from eyecare.ui.views import NoWheelFilter,SignalChart,LoadChart,Mini,Landscape,
 from eyecare.core.live import upgrade,GAMES
 
 STYLE="""
-QWidget{color:#193d37;font-size:10pt;background:#f5f7f4}
+QWidget{color:#193d37;font-family:"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC";font-size:10pt;background:#f5f7f4}
 QLabel{background:transparent}
 QLabel#clock{font:600 58pt "Segoe UI";color:#135946}
 QLabel#title{font-size:21pt;font-weight:600}
@@ -168,12 +168,12 @@ class Preferences(QDialog):
         breaks=tab("长时与游戏")
         for k,title in (("post_game","游戏结束后提醒休息"),("auto_end_rest","到达建议时长后，恢复连续操作自动结束休息"),
                         ("long_breaks","连续使用满 1 小时后，优先建议 90 秒"),
-                        ("game_cue","游戏内安全空档提示 · 停手 10 秒后显示无声穿透角标")):
+                        ("game_cue","游戏内安全空档提示 · 停手 10 秒后显示穿透角标")):
             self.fields[k]=QCheckBox(title)
             self.fields[k].setChecked(c[k])
             breaks.addRow(self.fields[k])
         breaks.addRow(label("长时使用后休息满 60 秒但不足 90 秒，下轮基准最多 15 分钟。到达建议时长后提醒一次，点击结束才停止计时。","muted"))
-        breaks.addRow(label("需确认无边框、系统允许通知和输入空档。独占或无法确认时推迟。名单游戏默认不采样，可在「屏幕与计时」单独授权。","muted"))
+        breaks.addRow(label("角标跟随提醒音量、夜间静音和无声模式。需确认无边框、系统允许通知和输入空档。独占或无法确认时推迟。名单游戏默认不采样，可在「屏幕与计时」单独授权。","muted"))
         trial=tab("屏幕与计时")
         for key,title in (("visual_trial","按屏幕特征调整提醒和建议时长"),
                           ("capture_games","允许检测名单游戏画面（含同屏游戏窗口，仍遵守应用排除）"),
@@ -264,7 +264,7 @@ class Preferences(QDialog):
         self.numbers["early"]=(early,1)
         sun.addRow("提前截止（分钟）",early)
         acts=tab("活动与声音")
-        for key,title in (("audio_guide","开始轻音与眨眼双拍"),("quiet_night","夜间静音"),("dim_rest","闭眼 3 秒后弱化画面")):
+        for key,title in (("audio_guide","开始旋律与眨眼双拍"),("quiet_night","夜间静音"),("dim_rest","闭眼 3 秒后弱化画面")):
             box=self.fields[key]=QCheckBox(title)
             box.setChecked(c[key])
             acts.addRow(box)
@@ -812,7 +812,10 @@ class Window(QWidget):
         self.tray.setToolTip(self.focus_text() if self.live.focus_left else "歇一会 · "+self.reason())
         m=self.live
         quiet=m.ctx in GAMES|{"locked","sleep","busy","missing","video","muted","unknown"}
-        if quiet:self.player.stop()
+        # A delivered game cue can span two samples. Keep other audio suppressed.
+        if quiet and not (m.ctx in GAMES and self.corner and self.corner.game
+                          and self.corner.isVisible() and self.audio_safe(game=True)):
+            self.player.stop()
         if quiet!=self.suspended:
             self.suspended=quiet
             if quiet:
@@ -1132,19 +1135,24 @@ class Window(QWidget):
         self.cue.present(f"已休息 {elapsed} 秒",f'{a["name"]} · 建议 {a["seconds"]} 秒。'+note,reminder=False)
         if self.live.c["sound"]:self.chime("finish")
 
-    def audio_safe(self):
+    def audio_safe(self,*,game=False):
         if not self.enabled() or self.exiting or not audible(self.live.c,datetime.now()):
             return False
         exe=backend().foreground_exe()
         if exe in self.live.c["exclude"]:
             return False
+        if game:
+            c=self.live.c
+            return (self.live.ctx in GAMES and c["game_cue"] and c["ceiling"]!="subtle"
+                    and bool(exe) and exe==self.exe and self.window_id is not None
+                    and self.window_id==backend().foreground_id() and game_allowed_now())
         if self.live.ctx=="assistant" or QApplication.activeWindow() is not None:
             return True
         return (self.live.ctx in ELIGIBLE and desktop_shell_ok()
                 and category(exe,self.live.c) in ELIGIBLE)
 
-    def chime(self,kind="start",volume=None,preset=None):
-        if self.audio_safe():
+    def chime(self,kind="start",volume=None,preset=None,*,game=False):
+        if self.audio_safe(game=game):
             self.player.play(kind,self.live.c["volume"] if volume is None else volume,
                              self.live.c.get("sound_preset","bell") if preset is None else preset)
 
@@ -1199,6 +1207,7 @@ class Window(QWidget):
         if not ready or not self.enabled():return
         outcome=self.live.game_cue(lambda a:self.try_corner(a,slot))
         if outcome is not None:
+            if outcome:self.chime(game=True)
             self.fight.sent=True
             self.fight.counts["shown" if outcome else "blocked"]+=1
             self.persist()
@@ -1423,7 +1432,10 @@ class Window(QWidget):
             title="已到建议时间 · 等待"+("画面或操作恢复" if m.still_wait else "输入停顿" if m.level=="high" else "合适时机")
             if due is not None:title+=f" {fmt(m.t-due)}"
         if not rest and not prompt and m.ctx not in ELIGIBLE and m.ctx!="assistant":
-            text+=f" 当前为{LABEL[m.ctx]}，保持静默。"
+            if m.ctx in GAMES and m.c["game_cue"] and self.enabled():
+                text+=f" 当前为{LABEL[m.ctx]}，仅在停手满 10 秒的安全空档提醒。"
+            else:
+                text+=f" 当前为{LABEL[m.ctx]}，保持静默。"
         elif not rest and not prompt and m.result and m.result["state"].startswith("推迟"):
             text+=" "+m.result["state"]
         target=m.policy_config()["adaptive_s" if m.active else "fixed_s"]

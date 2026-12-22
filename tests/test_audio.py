@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 from unittest.mock import patch
-from eyecare.core.audio import PRESETS, audible, beat_due, synth
+from eyecare.core.audio import MELODIES, RHYTHMS, RATE, PRESETS, audible, beat_due, synth
 from eyecare.platforms.windows.audio import Player
 from eyecare.core.live import defaults
 
@@ -11,7 +11,10 @@ class AudioTests(unittest.TestCase):
             clips=[synth(kind,40,preset) for kind in ("start","finish","beat")]
             self.assertTrue(all(x[:4]==b"RIFF" for x in clips))
             self.assertEqual(len(set(clips)),3)
-            self.assertLess(sum(map(len,clips)),60000)
+            for kind, clip in zip(("start","finish","beat"), clips):
+                self.assertLess(len(clip), 2 * RATE * 1.8)
+                self.assertTrue(3 <= len(MELODIES[preset][kind]) <= 5)
+                self.assertEqual(len(MELODIES[preset][kind]), len(RHYTHMS[kind]))
         self.assertFalse(any(synth("start",0)[44:]))
         from array import array
         for preset in PRESETS:
@@ -21,6 +24,9 @@ class AudioTests(unittest.TestCase):
                 self.assertEqual((pcm[0],pcm[-1]),(0,0))
                 self.assertLess(max(map(abs,pcm[:80])),750)  # first 5 ms
                 self.assertLess(max(map(abs,pcm[-320:])),80)
+                for onset, _, _ in RHYTHMS[kind]:
+                    start=int(onset*RATE)
+                    self.assertGreater(max(map(abs,pcm[start:start+RATE//8])),1500)
                 peak=max(abs(v) for v in pcm)
                 self.assertGreaterEqual(peak,low)
                 self.assertLessEqual(peak,high)
