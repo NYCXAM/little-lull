@@ -190,21 +190,21 @@ class GameSession:
 
         facts = []
         if self.duration_s >= 600 and hr >= 0.25:
-            facts.append(f"高强度占 {hr:.0%}")
+            facts.append(f"{hr:.0%} 的时间操作密集")
         if self.max_burst_s >= 300:
-            facts.append(f"最长连续操作 {round(self.max_burst_s / 60)} 分钟")
+            facts.append(f"最长一口气打了 {round(self.max_burst_s / 60)} 分钟")
         if self.deferred_s >= 120:
-            facts.append(f"提醒已推迟 {round(self.deferred_s / 60)} 分钟")
+            facts.append(f"该休息时又玩了 {round(self.deferred_s / 60)} 分钟")
         if self.lull_count >= 2 and self.lull_total_s >= 90:
-            facts.append(f"局间停顿 {self.lull_count} 次")
+            facts.append(f"中途停下 {self.lull_count} 次")
         fact_str = f"（{'，'.join(facts[:3])}）" if facts else ""
         if self.duration_s >= 3000 or extended:
-            advice = f"建议离屏走动或放松肩颈约 {seconds} 秒。"
+            advice = f"起来走走或放松肩颈 {seconds} 秒吧。"
         else:
-            advice = "适合闭眼或远眺片刻。"
-        summary = f"刚结束约 {mins} 分钟游戏{fact_str}，{advice}"
+            advice = "闭眼或看看远处，歇一会儿吧。"
+        summary = f"刚玩了约 {mins} 分钟游戏{fact_str}，{advice}"
         if extended:
-            summary += f" 已按长时负荷突破上限至 {seconds} 秒。"
+            summary += "玩得比较久，这次建议多休息一些。"
 
         return dict(
             seconds=int(seconds),

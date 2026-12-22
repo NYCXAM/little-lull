@@ -2,8 +2,8 @@
 from datetime import timedelta
 
 LABELS=("基础时长","当日累积","键鼠输入","亮区","文字细节","画面变化","颜色")
-REASONS=("当日用眼时间较长","键鼠操作频繁","屏幕亮区较多","文字或小字较密集","画面频繁变化","色彩刺激较强")
-DIM_LABELS=dict(near="近距文字",glare="亮度刺激",dynamic="动态画面",interaction="持续交互",cumulative="累积用眼")
+REASONS=("今天用眼已经很久","键鼠操作较多","画面偏亮","小字或文字较密","画面变化频繁","颜色较鲜艳")
+DIM_LABELS=dict(near="小字阅读",glare="画面偏亮",dynamic="画面变化",interaction="持续操作",cumulative="用眼时间")
 ADVICE="夜间亮区持续偏高，可尝试调低显示器亮度或切换深色模式。"
 
 def shares(usage):
@@ -18,7 +18,7 @@ def dominant(usage):
 
 def dominant_dimension_label(usage):
     dim=usage.dominant_dimension()
-    return DIM_LABELS.get(dim,"常规累积")
+    return DIM_LABELS.get(dim,"用眼时间")
 
 
 class Highlights:

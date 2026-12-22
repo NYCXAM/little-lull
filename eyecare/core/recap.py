@@ -65,44 +65,44 @@ def daily_recap(archive, timing=None, timeline=None):
         if abs(diff) >= 3:
             verb = "减少" if diff < 0 else "增加"
             candidates.append((85 + min(15, abs(diff)),
-                               f"今日平均连续用眼 {today_avg_m:.0f} 分钟，比近 7 天均值{verb} {abs(diff)} 分钟。"))
+                               f"今天平均每次连续用眼 {today_avg_m:.0f} 分钟，比近 7 天平均{verb}了 {abs(diff)} 分钟。"))
     elif use_m >= 10:
         longest_m = row.get("longest_s", 0) / 60.0
-        candidates.append((60, f"今日累计用眼 {use_m:.0f} 分钟，最长连续 {longest_m:.0f} 分钟，有效休息 {row.get('effective', 0)} 次。"))
+        candidates.append((60, f"今天用眼 {use_m:.0f} 分钟，最长一次连续 {longest_m:.0f} 分钟，好好休息了 {row.get('effective', 0)} 次。"))
 
     nv = row.get("night_visual_s", 0)
     nb = row.get("night_bright_s", 0)
     if nv >= 180:
         pct = nb / nv
         if pct >= 0.45:
-            candidates.append((82, f"今晚高亮画面占比 {pct:.0%}，建议适当调低显示器亮度或开启深色模式。"))
+            candidates.append((82, f"今晚有 {pct:.0%} 的时间画面偏亮，可以调低亮度或换成深色模式。"))
         elif pct <= 0.15:
-            candidates.append((55, f"今晚高亮画面占比仅 {pct:.0%}，夜间视觉刺激控制得不错。"))
+            candidates.append((55, f"今晚只有 {pct:.0%} 的时间画面偏亮，对夜间用眼很友好。"))
 
     vs = row.get("visual_s", 0)
     ds = row.get("dense_s", 0)
     if vs >= 300 and ds / vs >= 0.35:
-        candidates.append((74, f"今日密集文字占比达 {ds / vs:.0%}，更适合穿插远眺放松睫状肌。"))
+        candidates.append((74, f"今天有 {ds / vs:.0%} 的时间在看密集文字，休息时多看看远处。"))
 
     if timeline is not None:
         pro_read, total_read = timeline.recent_reading_proactive_count()
         if total_read >= 2 and pro_read >= 2:
-            candidates.append((88, f"最近 {total_read} 次长时间阅读后，你有 {pro_read} 次都主动提前休息。"))
+            candidates.append((88, f"最近 {total_read} 次长时间阅读，你有 {pro_read} 次没等提醒就主动休息了。"))
 
     pro = row.get("proactive_rests", 0)
     nat = row.get("natural_rests", 0)
     if pro >= 2 or nat >= 2:
-        candidates.append((70, f"今日主动提前休息 {pro} 次、自然休息 {nat} 次，用眼节奏保持良好。"))
+        candidates.append((70, f"今天你主动休息了 {pro} 次，离开电脑歇了 {nat} 次，节奏不错。"))
 
     if timing is not None:
         trows = [r for r in timing.summary_rows() if r["resolved"] >= 3 and r["raw_rate"] is not None]
         if trows:
             best = trows[0]
-            candidates.append((68, f"目前「{best['label']}」的休息接受率最高（{best['raw_rate']:.0%}，{best['resolved']} 次）。"))
+            candidates.append((68, f"「{best['label']}」提醒你最容易接受（{best['resolved']} 次里有 {best['accept']} 次去休息了）。"))
 
     candidates.sort(key=lambda x: x[0], reverse=True)
     if not candidates:
-        return ["今日样本尚在积累中，继续正常使用即可生成本地用眼复盘。"]
+        return ["今天的记录还不多，再用一会儿就能看到小结。"]
     return [text for _, text in candidates[:4]]
 
 
@@ -113,27 +113,27 @@ def weekly_recap(archive, timing=None):
     candidates = []
 
     if cur["days"] == 0:
-        return ["近 7 天暂无足够本地归档，积累使用记录后将自动生成每周复盘。"]
+        return ["近 7 天的记录还不多，多用几天就能看到小结。"]
 
     # 1. Average continuous streak delta vs last week
     if cur["avg_streak_m"] is not None and prev["days"] >= 2 and prev["avg_streak_m"] is not None:
         diff = round(cur["avg_streak_m"] - prev["avg_streak_m"])
         if abs(diff) >= 2:
             verb = "减少" if diff < 0 else "增加"
-            candidates.append((95, f"本周平均连续使用时间比上周{verb} {abs(diff)} 分钟（{prev['avg_streak_m']:.0f} 分 → {cur['avg_streak_m']:.0f} 分）。"))
+            candidates.append((95, f"本周平均每次连续用眼比上周{verb}了 {abs(diff)} 分钟（{prev['avg_streak_m']:.0f} 分 → {cur['avg_streak_m']:.0f} 分）。"))
         else:
-            candidates.append((65, f"本周平均连续用眼 {cur['avg_streak_m']:.0f} 分钟，与上周基本持平。"))
+            candidates.append((65, f"本周平均每次连续用眼 {cur['avg_streak_m']:.0f} 分钟，和上周差不多。"))
     elif cur["avg_streak_m"] is not None:
-        candidates.append((70, f"近 7 天平均连续用眼 {cur['avg_streak_m']:.0f} 分钟，最长单次 {cur['longest_s'] // 60} 分钟。"))
+        candidates.append((70, f"近 7 天平均每次连续用眼 {cur['avg_streak_m']:.0f} 分钟，最长一次 {cur['longest_s'] // 60} 分钟。"))
 
     # 2. Evening high-brightness ratio delta
     if cur["night_bright_pct"] is not None and prev["night_bright_pct"] is not None:
         delta_pp = round((cur["night_bright_pct"] - prev["night_bright_pct"]) * 100)
         if abs(delta_pp) >= 5:
-            verb = "增加" if delta_pp > 0 else "降低"
-            candidates.append((90, f"晚间高亮画面占比比上周{verb} {abs(delta_pp)}%（当前 {cur['night_bright_pct']:.0%}）。"))
+            verb = "变多" if delta_pp > 0 else "变少"
+            candidates.append((90, f"晚上看偏亮画面的时间比上周{verb}了（{prev['night_bright_pct']:.0%} → {cur['night_bright_pct']:.0%}）。"))
     elif cur["night_bright_pct"] is not None:
-        candidates.append((72, f"近 7 天晚间高亮画面占比为 {cur['night_bright_pct']:.0%}。"))
+        candidates.append((72, f"近 7 天的晚上，有 {cur['night_bright_pct']:.0%} 的时间画面偏亮。"))
 
     # 3. Best / worst reminder trigger acceptance
     if timing is not None:
@@ -141,28 +141,27 @@ def weekly_recap(archive, timing=None):
         if len(trows) >= 2:
             best, worst = trows[0], trows[-1]
             if best["raw_rate"] - worst["raw_rate"] >= 0.15:
-                candidates.append((88, f"「{best['label']}」的休息接受率最高（{best['raw_rate']:.0%}），「{worst['label']}」最低（{worst['raw_rate']:.0%}）。"))
+                candidates.append((88, f"「{best['label']}」提醒你最容易接受（{best['raw_rate']:.0%}），「{worst['label']}」最不容易（{worst['raw_rate']:.0%}）。"))
         elif len(trows) == 1:
             best = trows[0]
-            candidates.append((75, f"「{best['label']}」的休息接受率为 {best['raw_rate']:.0%}（{best['resolved']} 次）。"))
+            candidates.append((75, f"「{best['label']}」提醒了 {best['resolved']} 次，你有 {best['accept']} 次去休息了。"))
 
     # 4. Effective break completion rate delta
     if cur["eff_rate"] is not None:
         if prev["eff_rate"] is not None:
             delta_pp = round((cur["eff_rate"] - prev["eff_rate"]) * 100)
             if abs(delta_pp) >= 5:
-                sign = "+" if delta_pp > 0 else ""
-                candidates.append((82, f"本周有效休息完成率 {cur['eff_rate']:.0%}（较上周 {sign}{delta_pp}%）。"))
+                candidates.append((82, f"本周开始的休息里，有 {cur['eff_rate']:.0%} 休息够了时间（上周 {prev['eff_rate']:.0%}）。"))
         else:
-            candidates.append((68, f"近 7 天有效休息完成率 {cur['eff_rate']:.0%}（共完成 {cur['effective']} 次）。"))
+            candidates.append((68, f"近 7 天开始的休息里，有 {cur['eff_rate']:.0%} 休息够了时间，共 {cur['effective']} 次。"))
 
     # 5. Proactive rests & comfort feedback
     if cur["proactive"] >= 3:
-        candidates.append((78, f"近 7 天你主动提前休息 {cur['proactive']} 次，自然离屏休息 {cur['natural']} 次。"))
+        candidates.append((78, f"近 7 天你主动休息了 {cur['proactive']} 次，离开电脑歇了 {cur['natural']} 次。"))
     if cur["comfort_rate"] is not None:
-        candidates.append((76, f"休息后反馈「舒服了」占比 {cur['comfort_rate']:.0%}（舒服 {cur['better']} / 仍干累 {cur['tired']}）。"))
+        candidates.append((76, f"休息后你有 {cur['better']} 次觉得舒服了，{cur['tired']} 次还是有点累。"))
     if cur["dense_pct"] is not None and cur["dense_pct"] >= 0.30:
-        candidates.append((71, f"近 7 天密集文字占比 {cur['dense_pct']:.0%}，近距阅读负荷较高。"))
+        candidates.append((71, f"近 7 天有 {cur['dense_pct']:.0%} 的时间在看密集文字，比较费眼。"))
 
     candidates.sort(key=lambda x: x[0], reverse=True)
     return [text for _, text in candidates[:4]]

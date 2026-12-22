@@ -37,17 +37,32 @@ from eyecare.core.live import (
 from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
-from eyecare.core.workspace import Desk, PARTS
+from eyecare.core.workspace import MAX_MINUTES, Desk
 from eyecare.platforms import Availability, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
 THEME_SOUNDS = ("drop", "wood", "bell", "bowl")  # default voice of each theme
+OWN_EXE = "adaptive-eye-care.exe"
+MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix", "rest", "stamina", "actions")
+# What "restore defaults" covers. Excluded apps, the capture permission and learned habits stay.
+SETTINGS = (
+    "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
+    "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
+    "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
+)
+# Load, relative to the target, up to which a focus round keeps reminders back.
+POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
+POM_OFFER_S = 90  # how long after a round a break may still be suggested
 
 
 def _secs(v):
     v = max(0, int(v))
-    return f"{v // 3600} 小时 {(v % 3600) // 60} 分" if v >= 3600 else f"{v // 60} 分 {v % 60} 秒"
+    if v >= 3600:
+        return f"{v // 3600} 小时 {(v % 3600) // 60} 分"
+    if v < 60:
+        return f"{v} 秒"
+    return f"{v // 60} 分 {v % 60} 秒" if v % 60 else f"{v // 60} 分钟"
 
 
 class HeadlessController:
@@ -114,9 +129,11 @@ class HeadlessController:
         self.deadline_mono = None
         self.end_pending = False
         self.last_save = 0
+        self.pom_offer = 0
+        self.cleared = []  # last batch of deleted to-dos, for undo
         self.history_60 = []  # up to 60 entries of [effort, bright, text, change]
         self.last_values = [None, None, None, None]
-        self.last_scene_card = dict(title="等待前台活动", evidence="切到其他应用即可实时监测", source="就绪", detail="")
+        self.last_scene_card = dict(title="等你切到其他应用", evidence="切换后就会开始监测", source="就绪", detail="")
         self.last_toast = None  # latest transient info/chime event {id, kind, title, body}
         self._event_seq = 0
         self.game_process = self.backend.GameProcess() if (self.backend and not testing) else None
@@ -125,14 +142,7 @@ class HeadlessController:
 
     def _ensure_desk_extensions(self):
         d = self.desk.data
-        if "show_charts" not in d or type(d["show_charts"]) is not bool:
-            d["show_charts"] = True
-        if "active_task" not in d:
-            d["active_task"] = -1
-        if "widget_modules" not in d or not isinstance(d["widget_modules"], list):
-            d["widget_modules"] = []
-        if "widget_open" not in d or type(d["widget_open"]) is not bool:
-            d["widget_open"] = False
+        d["widget_modules"] = self._modules(d["widget_modules"])
         saved = d["sounds"]
         known = len(saved) == len(THEME_SOUNDS)
         d["sounds"] = [
@@ -143,6 +153,28 @@ class HeadlessController:
         if not known and not self.testing and self.pref_path.exists() and current in SOUND_CODES:
             d["sounds"][d["theme"]] = current
         self.live.c["sound_preset"] = d["sounds"][d["theme"]]
+
+    @staticmethod
+    def _modules(keys):
+        return list(dict.fromkeys(k for k in keys if k in MODULES))
+
+    def _pomodoro_hold(self):
+        """Whether the running focus round should keep break reminders back."""
+        mode = self.live.c["pom_remind"]
+        if self.desk.deadline is None or mode == "always":
+            return False
+        if mode == "never":
+            return True
+        st = self.live.stamina_state()
+        limit = POM_LIMIT_ENDING if self.desk.left <= POM_ENDING_S else POM_LIMIT
+        return st["load"] < limit * st["effective_target"]
+
+    def _game_chime(self, _activity):
+        """A short sound is the only reminder that cannot disturb a full-screen game."""
+        if not audible(self.live.c, self.live.u.now):
+            return False
+        self._emit_event("game_cue", sound="start")
+        return True
 
     def _remember_sound(self, code):
         """Pair a reminder voice with the current theme."""
@@ -311,7 +343,7 @@ class HeadlessController:
             )
             suspended = blocked and running and retry
             self._stop_monitor(retry=retry, protected=suspended)
-            self.off_reason = self.signals.status = "等待可采样的前台应用" if suspended else REASONS.get(reason, reason)
+            self.off_reason = self.signals.status = "等待可以分析的应用" if suspended else REASONS.get(reason, reason)
         if (
             self.capture_requested
             and not self.probe_down
@@ -354,36 +386,41 @@ class HeadlessController:
             self.deadline_mono = None
             if m.timer_elapsed():
                 self.end_pending = True
-                self._emit_event("rest_done", f"已休息 {self.elapsed_rest()} 秒", f"{m.rest[2]['name']} 已达建议时长，可继续休息或结束。", sound="finish")
+                self._emit_event("rest_done", f"已休息 {self.elapsed_rest()} 秒", f"{m.rest[2]['name']} 休息够了，可以再歇一会儿，也可以结束。", sound="finish")
                 self.persist()
 
         # Tick Pomodoro Desk
         if self.desk.tick(bool(m.rest)):
-            self._emit_event("pomodoro_done", "专注轮次完成", f"已完成 {self.desk.data['minutes']} 分钟专注，适合稍作休息。", sound="finish")
+            self._emit_event("pomodoro_done", "番茄钟结束", f"专注了 {self.desk.data['minutes']} 分钟，歇一会儿吧。", sound="finish")
+            self.pom_offer = 0 if m.c["pom_remind"] == "never" else POM_OFFER_S
+        m.pom_hold = self._pomodoro_hold()
 
+        own = exe == OWN_EXE
         ctx = category(exe, m.c)
         shell_state = self._allowed_shell()
         desktop_ok = shell_state in (Availability.BUSY, Availability.AVAILABLE)
         system_busy = shell_state in (Availability.BUSY, Availability.FULLSCREEN)
         if s.session != 1:
             ctx = "locked" if s.session == 0 else "missing"
+        elif own:
+            ctx = "assistant"
         elif before != exe:
             ctx = "unknown"
         elif ctx in ELIGIBLE and not desktop_ok:
             ctx = "busy"
-        if before == exe and exe and s.session == 1:
+        if before == exe and exe and s.session == 1 and not own:
             self.last_app = exe
         if before != exe or s.session != 1:
             s.valid = 0
         level = self.levels.level(ctx, s, pad)
         window_id = self.backend.foreground_id() if self.backend else 1
-        app_switched = bool(exe and self.exe and self.exe != exe)
         switched = self.exe != exe or self.window_id != window_id
         if switched:
-            self.signals.clear()
+            if not own:
+                self.signals.clear()
             self.fight.reset()
-            if m.prompt and app_switched:
-                m.withdraw()
+            # The card stays put while the user moves between ordinary apps. Taking it down and
+            # offering it again on every switch turned one overdue break into dozens of pop-ups.
         self.window_id = window_id
         self.exe = exe
         if m.prompt and ctx in UNSAFE_PROMPT:
@@ -418,7 +455,8 @@ class HeadlessController:
 
         frame = self.signals.frame
         night = (now.hour - m.c["night_start"]) % 24 < (m.c["night_end"] - m.c["night_start"]) % 24
-        self.highlights.tick(now, night or not daylight(m.c, now)[0], self.signals.exposure if ctx in ELIGIBLE | {"video"} and not m.rest else None)
+        if not own:
+            self.highlights.tick(now, night or not daylight(m.c, now)[0], self.signals.exposure if ctx in ELIGIBLE | {"video"} and not m.rest else None)
         frame_moved = bool(frame and (frame.change > 0 or frame.cluster > 0))
         resumed = bool(active or (switched and window_id) or frame_moved)
         if ctx in GAMES and self.game_process:
@@ -446,10 +484,16 @@ class HeadlessController:
             boundary = "code_pause" if ctx == "code" or self.signals.scene[0] == "疑似编辑" else "work_pause"
         self.prev_busy = self.interruption.busy
         self.prev_ctx = ctx
+        if self.pom_offer:
+            self.pom_offer -= 1
+            boundary = "pomodoro_end"
 
         # Auto-complete rest after milestone on 6s sustained return
         if m.rest and m.milestone and m.c.get("auto_end_rest", True):
-            deliberate = controller or s.releases > 0 or s.clicks > 0 or s.moving >= 2 or getattr(s, "scroll", 0) > 0 or getattr(s, "session_slots", 0) >= 2
+            deliberate = not own and (
+                controller or s.releases > 0 or s.clicks > 0 or s.moving >= 2
+                or getattr(s, "scroll", 0) > 0 or getattr(s, "session_slots", 0) >= 2
+            )
             self.return_active = self.return_active + 1 if deliberate else 0
             if self.return_active >= 6:
                 actual = max(m.rest[2]["seconds"], self.elapsed_rest() - self.return_active)
@@ -460,7 +504,7 @@ class HeadlessController:
                 self.end_pending = False
                 if m.last_break and m.last_break["effective"]:
                     self.signals.round.clear()
-                self._emit_event("auto_rest", f"已自动结束休息 · {_secs(actual)}", "检测到已恢复连续操作，已按实际休息时长结算。")
+                self._emit_event("auto_rest", f"休息结束 · {_secs(actual)}", "你已经回来操作电脑，按实际休息的时间记录。")
         else:
             self.return_active = 0
 
@@ -479,6 +523,13 @@ class HeadlessController:
             is_small=self.signals.last_small, wheel=bool(getattr(s, "scroll", 0) > 0),
             pad_engaged=bool(controller), quiet_s=self.interruption.quiet,
         )
+        if delivery or m.rest:
+            self.pom_offer = 0
+        if self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot) and self.enabled():
+            outcome = m.game_cue(self._game_chime)
+            if outcome is not None:
+                self.fight.sent = True
+                self.fight.counts["shown" if outcome else "blocked"] += 1
         if not m.game_session_s and self.game_process:
             self.game_process.close()
         if not m.rest and self.started_mono is not None:
@@ -505,24 +556,8 @@ class HeadlessController:
         if len(self.history_60) > 60:
             self.history_60 = self.history_60[-60:]
 
-        scene_title, scene_conf, scene_why = self.signals.scene
-        if ctx in GAMES:
-            title = f"{LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
-            why = f"高强度输入 {fmt(m.game_high)}"
-        elif ctx == "video":
-            title, why = "疑似视频", f"{self.signals.motion}，近期输入较少"
-        elif scene_title != "未知":
-            title, why = scene_title.removeprefix("疑似"), f"证据{scene_conf} · {scene_why}"
-        else:
-            title = self.signals.front if self.signals.front != "未知" else LABEL.get(ctx, "常规使用")
-            why = "按前台类别和输入估算" if not exp_frame else "已获取画面，持续观察中"
-        det = ""
-        if exp_frame and exp_frame.height > 0:
-            lh = logical_height(exp_frame.height, dpi_now)
-            det = f"行高约 {lh:.0f} px"
-            if self.signals.text_baseline.ready:
-                det += f"（常态 {self.signals.text_baseline.median_height:.0f} px）"
-        self.last_scene_card = dict(title=title, evidence=why, source=self.signals.status, detail=det)
+        if not own:  # looking at our own window keeps the last app on show
+            self.last_scene_card = self._scene_card(ctx, exp_frame, dpi_now)
 
         if delivery and m.prompt:
             a = m.choice()
@@ -530,33 +565,52 @@ class HeadlessController:
         if delivery or m.t - self.last_save >= 30:
             self.persist()
 
+    def _scene_card(self, ctx, frame, dpi):
+        m = self.live
+        scene, conf, evidence = self.signals.scene
+        if ctx in GAMES:
+            title = f"{LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
+            why = f"其中 {_secs(m.game_high)}操作很密集"
+        elif ctx == "video":
+            title, why = "看视频", "画面一直在变，操作很少"
+        elif scene != "未知":
+            title, why = scene.removeprefix("疑似"), evidence
+            if conf == "弱":
+                why += "，不太确定"
+        else:
+            title = self.signals.front if self.signals.front != "未知" else LABEL.get(ctx, "日常使用")
+            why = "根据当前应用和操作判断" if not frame else "正在观察画面"
+        detail = ""
+        if frame and frame.height > 0:
+            detail = f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素"
+            if self.signals.text_baseline.ready:
+                detail += f"（你平时约 {self.signals.text_baseline.median_height:.0f}）"
+        return dict(title=title, evidence=why, source=self.signals.status, detail=detail)
+
     def reason(self):
         m = self.live
+        used = f"已经连续用眼 {_secs(m.u.streak)}。"
         if m.prompt and m.debrief:
             return m.debrief
         if m.prompt and m.pre_due_note:
-            note = m.pre_due_note + f" 已使用 {_secs(m.u.streak)}。"
-            if m.debt_note:
-                note += " " + m.debt_note
-            return note
+            return m.pre_due_note + used + m.debt_note
         if m.debt_note and m.u.debt >= 60:
-            return m.debt_note + f" 本轮已使用 {_secs(m.u.streak)}。"
+            return m.debt_note + used
         if m.recovery and m.c["long_breaks"]:
-            return f"上轮长时间用眼后休息不足 90 秒，本轮基准最多 15 分钟。已使用 {_secs(m.u.streak)}。"
+            return "上一轮用眼很久但休息不到 90 秒，这一轮最多 15 分钟就会提醒。" + used
         if m.rest_bonus and m.last_break:
-            target = m.policy_config()["adaptive_s" if m.active else "fixed_s"]
-            return f"上次休息 {_secs(m.last_break['seconds'])}，本轮基准增加 {m.rest_bonus // 60} 分钟至 {_secs(target)}。"
+            return f"上次休息了 {_secs(m.last_break['seconds'])}，休息得不错，这一轮可以多用 {m.rest_bonus // 60} 分钟。"
         if m.active:
             parts = list(m.u.contributions().values())[1:]
             why = dominant(m.u)
             if sum(parts) >= 1:
                 target = m.policy_config()["adaptive_s"]
                 gain = max(0, target - m.u.streak - m.estimate())
-                note = f"预计提前约 {_secs(gain)}" if gain else f"额外负荷折合 {_secs(round(sum(parts)))}"
-                extra = " ".join(x for x in (m.hourly_note, m.ml_note) if x)
-                return f"连续用眼 {_secs(m.u.streak)}，{why or '多项负荷累积'}，{note}。" + (" " + extra if extra else "")
-            return f"连续用眼 {_secs(m.u.streak)}，按使用时间估算。"
-        return f"连续使用约 {_secs(m.u.streak)}，固定间隔 {m.c['fixed_s'] // 60} 分钟。"
+                note = (f"提醒会早约 {_secs(gain)}" if gain
+                        else f"比单纯看屏幕多累了约 {_secs(round(sum(parts)))}")
+                return f"连续用眼 {_secs(m.u.streak)}，{why or '有几项都比较费眼'}，{note}。" + m.hourly_note + m.ml_note
+            return f"连续用眼 {_secs(m.u.streak)}，目前没有额外负担。"
+        return f"连续用眼 {_secs(m.u.streak)}，每 {m.c['fixed_s'] // 60} 分钟提醒一次。"
 
     def perform(self, action, payload=None):
         p = payload or {}
@@ -599,7 +653,7 @@ class HeadlessController:
                 note = m.mark_rested(sec, source="manual_natural")
                 if m.u.streak == 0:
                     self.signals.round.clear()
-                self._emit_event("info", "已记录自然休息", note)
+                self._emit_event("info", "已记下这次休息", note)
                 self.persist()
                 return dict(ok=True, note=note)
             elif action == "confirm_return":
@@ -657,6 +711,17 @@ class HeadlessController:
                 self.signals.text_baseline.reset()
                 self.persist()
                 return dict(ok=True)
+            elif action == "reset_config":
+                base = defaults()
+                new_c = deepcopy(m.c) | {k: base[k] for k in SETTINGS}
+                self.desk.data["sounds"] = list(THEME_SOUNDS)
+                new_c["sound_preset"] = THEME_SOUNDS[self.desk.data["theme"]]
+                m.change_settings(new_c)
+                if not self.testing:
+                    save(self.pref_path, new_c)
+                self.desk.write()
+                self.persist()
+                return dict(ok=True)
             elif action == "save_config":
                 new_c = deepcopy(m.c)
                 updates = p.get("config", {})
@@ -688,7 +753,7 @@ class HeadlessController:
                     save(self.pref_path, m.c)
                 return dict(ok=True, preset=code)
             elif action == "desk_pom_set":
-                mins = max(5, min(90, int(p.get("minutes", 25))))
+                mins = max(5, min(MAX_MINUTES, int(p.get("minutes", 25))))
                 self.desk.reset(mins)
                 self.desk.write()
                 return dict(ok=True, minutes=mins, left=self.desk.left)
@@ -728,25 +793,36 @@ class HeadlessController:
                 return dict(ok=True)
             elif action == "desk_task_delete":
                 idx = int(p.get("index", -1))
-                tasks = self.desk.data["tasks"]
-                if 0 <= idx < len(tasks):
-                    tasks.pop(idx)
-                    if self.desk.data.get("active_task", -1) >= len(tasks):
-                        self.desk.data["active_task"] = len(tasks) - 1
-                    self.desk.write()
+                self.desk.drop_tasks(lambda i, t: i == idx)
+                self.desk.write()
+                return dict(ok=True)
+            elif action == "desk_tasks_clear_done":
+                self.cleared = self.desk.drop_tasks(lambda i, t: t["done"])
+                self.desk.write()
+                return dict(ok=True, removed=len(self.cleared))
+            elif action == "desk_tasks_undo_clear":
+                self.desk.restore_tasks(self.cleared)
+                self.cleared = []
+                self.desk.write()
                 return dict(ok=True)
             elif action == "desk_note_save":
                 self.desk.data["note"] = str(p.get("text", ""))[:4000]
                 self.desk.write()
                 return dict(ok=True)
             elif action == "desk_widget_config":
-                if "size" in p:
-                    self.desk.data["size"] = int(p["size"]) % 3
+                if "scale" in p:
+                    self.desk.set_scale(p["scale"])
                 if "show_charts" in p:
                     self.desk.data["show_charts"] = bool(p["show_charts"])
                 if "widget_modules" in p and isinstance(p["widget_modules"], list):
-                    allowed = ("stamina", "pomodoro", "todo", "charts", "note", "actions")
-                    self.desk.data["widget_modules"] = [k for k in p["widget_modules"] if k in allowed]
+                    self.desk.data["widget_modules"] = self._modules(p["widget_modules"])
+                if isinstance(p.get("layout"), dict):  # {module: layout name}
+                    for k, v in p["layout"].items():
+                        if k in MODULES and isinstance(v, str):
+                            self.desk.data["widget_layouts"][k] = v[:20]
+                if "note_height" in p:  # page pixels; 0 follows the text
+                    h = int(p["note_height"])
+                    self.desk.data["note_height"] = max(40, min(600, h)) if h > 0 else 0
                 if "widget_open" in p:
                     self.desk.data["widget_open"] = bool(p["widget_open"])
                 self.desk.write()
@@ -829,7 +905,7 @@ class HeadlessController:
                     enabled=self.enabled(),
                     rest=rest_info,
                     prompt=prompt_info,
-                    pending_return=m.pending_return,
+                    pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
                     feeling=bool(m.feeling),
                     feedback=bool(m.feedback),
                     choice=choice,
@@ -868,9 +944,11 @@ class HeadlessController:
                 ),
                 desk=dict(
                     theme=self.desk.data["theme"],
-                    size=self.desk.data["size"],
+                    scale=self.desk.data["widget_scale"],
                     show_charts=self.desk.data["show_charts"],
                     widget_modules=self.desk.data["widget_modules"],
+                    widget_layouts=self.desk.data["widget_layouts"],
+                    note_height=self.desk.data["note_height"],
                     widget_open=self.desk.data["widget_open"],
                     tasks=tasks,
                     active_task=act_idx,
@@ -878,11 +956,13 @@ class HeadlessController:
                     minutes=self.desk.data["minutes"],
                     left=d_left,
                     running=self.desk.deadline is not None,
+                    holding=m.pom_hold,
                     rounds=self.desk.data["rounds"],
                     sound=self.desk.data["sound"],
                 ),
                 analytics=dict(
                     today_hours=[round(x, 1) for x in m.archive.today["hours"]],
+                    today_use=list(m.archive.today["hour_use_s"]),
                     peak_7=prof7,
                     peak_30=prof30,
                     recap_daily=daily_recap(m.archive, m.timing, m.timeline),

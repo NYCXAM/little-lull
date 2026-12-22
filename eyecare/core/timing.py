@@ -1,14 +1,15 @@
 """Reminder trigger taxonomy and exponentially decayed acceptance learning."""
 
 TRIGGERS = {
-    "threshold": "持续使用达到阈值",
-    "code_pause": "编程或编辑停手后",
-    "work_pause": "常规操作停顿后",
+    "threshold": "到时间直接提醒",
+    "code_pause": "写代码停手后",
+    "work_pause": "停下操作后",
     "window_switch": "切换窗口后",
-    "post_game": "游戏退出后",
+    "post_game": "游戏结束后",
     "video_pause": "视频暂停后",
-    "exit_immersive": "退出全屏或沉浸后",
-    "game_lull": "游戏内停手空档",
+    "exit_immersive": "退出全屏后",
+    "game_lull": "游戏中停手时",
+    "pomodoro_end": "番茄钟结束后",
 }
 
 PRIOR_ALPHA = 1.5
@@ -143,5 +144,5 @@ class TimingStats:
         )
         best = max(candidates, key=lambda k: self.posterior_rate(k))
         if self.resolved(best) >= 3 and self.posterior_rate(best) >= 0.55:
-            return True, f"阈值直弹接受率偏低，短等「{TRIGGERS[best]}」空档"
+            return True, f"到点就提醒你通常不太接受，先等一等「{TRIGGERS[best]}」的时机"
         return False, ""

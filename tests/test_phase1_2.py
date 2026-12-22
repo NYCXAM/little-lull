@@ -122,7 +122,7 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         m.action("complete", 60)
         self.assertEqual(m.u.streak, 0)
         self.assertGreater(m.u.debt, 100.0)
-        self.assertIn("残余疲劳", m.debt_note)
+        self.assertIn("还没完全缓过来", m.debt_note)
         # Next round frequency is raised (adaptive_s shortened below 1200) to compensate!
         next_target = m.policy_config()["adaptive_s"]
         self.assertLess(next_target, 1200)
@@ -188,8 +188,8 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         self.assertTrue(plan_heavy["extended"])
         self.assertEqual(plan_heavy["preferred"][0], "离屏走动")
         self.assertGreater(plan_heavy["debt_add"], 150.0)
-        self.assertIn("高强度占", plan_heavy["summary"])
-        self.assertIn("最长连续操作", plan_heavy["summary"])
+        self.assertIn("的时间操作密集", plan_heavy["summary"])
+        self.assertIn("最长一口气打了", plan_heavy["summary"])
 
     def test_natural_rest_tiers_idle_return_manual_and_micro_breaks(self):
         now = datetime(2026, 12, 22, 15, 0, 0)
@@ -219,7 +219,7 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         self.assertLess(load_seconds(m.u, c), before_load)
         # Tier 3: Manual "我刚休息过" (120s) -> resets round and logs natural rest!
         note = m.mark_rested(120)
-        self.assertIn("自然休息", note)
+        self.assertIn("重新开始计算", note)
         self.assertEqual(m.u.streak, 0)
         self.assertEqual(m.archive.today["natural_rests"], 1)
 

@@ -14,6 +14,9 @@ const NEEDLE = { near: -50, glare: 20, dynamic: 85, interaction: 155, cumulative
 const TIDE_TOP = 112;
 const TIDE_SPAN = 118;
 
+const PAUSE = "M207.500 276.500h3.600v12h-3.600zM214.900 276.500h3.600v12h-3.600z";
+const PLAY = "M209 275.800L219.500 282.500L209 289.200Z";
+
 const clampPct = (v) => Math.max(0, Math.min(100, Number(v) || 0));
 const shortName = (task) => String(task || "常规").replace("编程编辑", "编程").replace("其他", "常规");
 const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
@@ -93,8 +96,8 @@ function cabin(id, { timeStr, pct, task, paused, resting }) {
     <path d="M52 108q10 -14 24 -14q-2 9 -13 17zM232 76q12 3 20 14q-9 1 -20 -8z" fill="#7da65b"/>
 
     <text data-slot="time" x="160" y="166" text-anchor="middle" fill="#fffdf2" font-size="47" font-weight="700" font-family="Segoe UI, sans-serif" letter-spacing="-1.5">${timeStr}</text>
-    <rect x="82" y="174" width="156" height="23" rx="11.5" fill="#140c07" opacity=".62"/>
-    <text data-slot="meta" x="160" y="190" text-anchor="middle" fill="#f3ffe9" font-size="13.5" font-weight="600">${metaText(0, task, pct, paused)}</text>
+    <rect class="w-meta" x="82" y="174" width="156" height="23" rx="11.5" fill="#140c07" opacity=".62"/>
+    <text class="w-meta" data-slot="meta" x="160" y="190" text-anchor="middle" fill="#f3ffe9" font-size="13.5" font-weight="600">${metaText(0, task, pct, paused)}</text>
     <rect x="78" y="203" width="164" height="7" rx="3.5" fill="#fff" opacity=".2"/>
     <rect data-slot="bar" x="78" y="203" width="${(1.64 * pct).toFixed(1)}" height="7" rx="3.5" fill="url(#${id}bar)"/>
 
@@ -170,8 +173,8 @@ function balloon(id, { timeStr, pct, task, domDim, paused, resting }) {
       <g class="flag"><path d="M150 14V3" stroke="#6b2b18" stroke-width="2"/><path d="M150 3q8 -3 15 1q-7 4 -15 4z" fill="#ffe188"/></g>
 
       <text data-slot="time" x="150" y="139" text-anchor="middle" fill="#fffaf0" font-size="44" font-weight="700" font-family="Georgia, serif" letter-spacing="-.5">${timeStr}</text>
-      <rect x="77" y="160" width="146" height="23" rx="11.500" fill="#451408" opacity=".86"/>
-      <text data-slot="meta" x="150" y="176" text-anchor="middle" fill="#fff4dc" font-size="13.500" font-weight="600">${metaText(1, task, pct, paused)}</text>
+      <rect class="w-meta" x="77" y="160" width="146" height="23" rx="11.500" fill="#451408" opacity=".86"/>
+      <text class="w-meta" data-slot="meta" x="150" y="176" text-anchor="middle" fill="#fff4dc" font-size="13.500" font-weight="600">${metaText(1, task, pct, paused)}</text>
       <path d="M103 192Q150 207 197 192" fill="none" stroke="#451408" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/>
       <path data-slot="bar" d="M103 192Q150 207 197 192" fill="none" stroke="#ffe188" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="${pct} 200"/>
 
@@ -259,13 +262,15 @@ function globe(id, { timeStr, pct, task, paused, resting }) {
       <g fill="none" stroke="#d9f6ff" stroke-width="1.200"><circle class="bubble" cx="104" cy="232" r="2.600"/><circle class="bubble p2" cx="206" cy="236" r="3.200"/><circle class="bubble p3" cx="180" cy="238" r="2"/></g>
     </g>
 
+    <g pointer-events="none">
     <circle cx="160" cy="154" r="100" fill="url(#${id}glass)" stroke="url(#${id}rim)" stroke-width="4"/>
     <path d="M78 134A86 86 0 0 1 126 76" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".55"/><circle cx="138" cy="70" r="3.200" fill="#fff" opacity=".55"/>
     <path d="M236 196A88 88 0 0 1 206 228" fill="none" stroke="#c9f1ff" stroke-width="4" stroke-linecap="round" opacity=".4"/>
 
     <text data-slot="time" x="156" y="170" text-anchor="middle" fill="#fff" stroke="#0a1730" stroke-opacity=".5" stroke-width="5" paint-order="stroke" stroke-linejoin="round" font-size="47" font-weight="600" font-family="Segoe UI, sans-serif">${timeStr}</text>
-    <rect x="84" y="182" width="152" height="24" rx="12" fill="#0a1730" opacity=".8" stroke="#9be0fa" stroke-opacity=".4"/>
-    <text data-slot="meta" x="160" y="198.500" text-anchor="middle" fill="#e6f7ff" font-size="13.500" font-weight="600">${metaText(2, task, pct, paused)}</text>
+    <rect class="w-meta" x="84" y="182" width="152" height="24" rx="12" fill="#0a1730" opacity=".8" stroke="#9be0fa" stroke-opacity=".4"/>
+    <text class="w-meta" data-slot="meta" x="160" y="198.500" text-anchor="middle" fill="#e6f7ff" font-size="13.500" font-weight="600">${metaText(2, task, pct, paused)}</text>
+    </g>
 
     <path d="M88 240Q160 268 232 240L250 292Q252 304 240 304H80Q68 304 70 292Z" fill="url(#${id}base)" stroke="#7fc7e6" stroke-width="1.500"/>
     <path d="M88 240Q160 268 232 240L235 249Q160 278 85 249Z" fill="#e0be7e"/>
@@ -273,8 +278,13 @@ function globe(id, { timeStr, pct, task, paused, resting }) {
     <g fill="none" stroke="#7fc7e6" stroke-width="1.500" opacity=".5"><path d="M78 296q5 -6 10 0t10 0M222 296q5 -6 10 0t10 0"/></g>
     <g class="widget-action" data-wact="start_rest">
       <title>开始休息</title>
-      <rect x="107" y="268" width="106" height="29" rx="14.500" fill="#9bdcf2" stroke="#fff" stroke-opacity=".7" stroke-width="1.300"/>
-      <text data-slot="rest" x="160" y="287.500" text-anchor="middle" fill="#0b1a30" font-size="14" font-weight="700">${resting ? "休息中" : "开始休息"}</text>
+      <rect x="90" y="268" width="100" height="29" rx="14.500" fill="#9bdcf2" stroke="#fff" stroke-opacity=".7" stroke-width="1.300"/>
+      <text data-slot="rest" x="140" y="287.500" text-anchor="middle" fill="#0b1a30" font-size="14" font-weight="700">${resting ? "休息中" : "开始休息"}</text>
+    </g>
+    <g class="widget-action" data-wact="toggle_pause">
+      <title data-slot="ptitle">${paused ? "继续提醒" : "暂停提醒"}</title>
+      <circle cx="213" cy="282.500" r="14.500" fill="#16294b" stroke="#9bdcf2" stroke-width="1.600"/>
+      <path data-slot="picon" d="${paused ? PLAY : PAUSE}" fill="#d9f6ff"/>
     </g>
   </svg>`;
 }
@@ -346,8 +356,8 @@ function turntable(id, { timeStr, pct, task, paused, resting }) {
       <circle data-slot="led" cx="-28" cy="-22" r="3.200" fill="${paused ? "#6b4c3c" : "#ffb347"}"/>
     </g>
 
-    <rect x="214" y="174" width="104" height="24" rx="9" fill="#170c08" opacity=".85" stroke="#e0ad66" stroke-opacity=".4"/>
-    <text data-slot="meta" x="266" y="190.500" text-anchor="middle" fill="#fdeccf" font-size="13.500" font-weight="600">${metaText(3, task, pct, paused)}</text>
+    <rect class="w-meta" x="214" y="174" width="104" height="24" rx="9" fill="#170c08" opacity=".85" stroke="#e0ad66" stroke-opacity=".4"/>
+    <text class="w-meta" data-slot="meta" x="266" y="190.500" text-anchor="middle" fill="#fdeccf" font-size="13.500" font-weight="600">${metaText(3, task, pct, paused)}</text>
     <g class="widget-action" data-wact="start_rest">
       <title>开始休息</title>
       <rect x="214" y="204" width="104" height="33" rx="11" fill="#2a150c"/><rect x="214" y="203" width="104" height="31" rx="11" fill="url(#${id}btn)" stroke="#ffe5b5" stroke-width="1.300"/>
@@ -407,6 +417,8 @@ export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task,
     set("lbody", "fill", paused ? "#607794" : "#ffe69e");
     set("lglow", "opacity", paused ? 0 : 1);
     set("ray", "opacity", paused ? 0 : 1);
+    set("picon", "d", paused ? PLAY : PAUSE);
+    text("ptitle", paused ? "继续提醒" : "暂停提醒");
   } else {
     const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
     set("disc-rim", "fill", disc.rim);

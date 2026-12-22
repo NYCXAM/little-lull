@@ -83,7 +83,7 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
             ts.record("code_pause", "accept")
         hold, reason = ts.should_wait_for_better("code", 1.02, 10, 180)
         self.assertTrue(hold)
-        self.assertIn("编程或编辑停手后", reason)
+        self.assertIn("写代码停手后", reason)
         # Past grace cap (60s) -> never holds forever!
         hold_late, _ = ts.should_wait_for_better("code", 1.02, 65, 180)
         self.assertFalse(hold_late)
@@ -119,7 +119,7 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         # Enabled -> 22:00 gets tightened gently with explicit explanation
         m.c["hourly_adapt"] = True
         self.assertLess(m.policy_config()["adaptive_s"], 1200)
-        self.assertIn("22:00", m.hourly_note)
+        self.assertIn("提醒会早一些", m.hourly_note)
 
     def test_daily_and_weekly_intelligent_recap(self):
         now = datetime(2026, 12, 22, 22, 30, 0)
@@ -158,8 +158,8 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         w_lines = weekly_recap(a, ts)
         joined = "\n".join(w_lines)
         self.assertIn("减少", joined)
-        self.assertIn("晚间高亮", joined)
-        self.assertIn("游戏退出后", joined)
+        self.assertIn("晚上看偏亮画面", joined)
+        self.assertIn("游戏结束后", joined)
         d_lines = daily_recap(a, ts)
         self.assertTrue(1 <= len(d_lines) <= 4)
 

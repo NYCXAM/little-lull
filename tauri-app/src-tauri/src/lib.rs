@@ -20,6 +20,15 @@ struct BridgeInfo {
 struct AppState {
     bridge: Arc<Mutex<BridgeInfo>>,
     child: Arc<Mutex<Option<Child>>>,
+    widget_home: Mutex<Option<WidgetHome>>,
+}
+
+/// Where the user left the widget: its centre line and top edge, plus the corner we last set.
+#[derive(Clone, Copy)]
+struct WidgetHome {
+    centre: i32,
+    top: i32,
+    placed: PhysicalPosition<i32>,
 }
 
 fn find_repo_root() -> PathBuf {
@@ -160,23 +169,34 @@ fn page_size(width: f64, height: f64, ratio: f64) -> (u32, u32) {
     ((width * r).ceil() as u32, (height * r).ceil() as u32)
 }
 
+/// Resize around the widget's centre line, keep it on screen, and return the height available
+/// there in window pixels. The remembered home lets it return after a taller card pushed it up.
 #[tauri::command]
-fn resize_widget(app: tauri::AppHandle, width: f64, height: f64, ratio: f64) {
-    if let Some(win) = app.get_webview_window("widget") {
-        let (w, h) = page_size(width.clamp(200.0, 520.0), height.clamp(180.0, 1200.0), ratio);
-        let _ = win.set_size(PhysicalSize::new(w, h));
-        // Growing keeps the top-left corner, so pull the widget back if it now leaves the screen.
-        if let (Ok(Some(mon)), Ok(pos)) = (win.current_monitor(), win.outer_position()) {
-            let area = mon.work_area();
-            let right = area.position.x + area.size.width as i32 - w as i32;
-            let bottom = area.position.y + area.size.height as i32 - h as i32;
-            let x = pos.x.min(right).max(area.position.x);
-            let y = pos.y.min(bottom).max(area.position.y);
-            if x != pos.x || y != pos.y {
-                let _ = win.set_position(PhysicalPosition::new(x, y));
-            }
-        }
+fn resize_widget(app: tauri::AppHandle, state: State<AppState>, width: f64, height: f64, ratio: f64) -> Option<u32> {
+    let win = app.get_webview_window("widget")?;
+    let (w, h) = page_size(width.clamp(120.0, 560.0), height.clamp(80.0, 4000.0), ratio);
+    let mon = win.current_monitor().ok()??;
+    let pos = win.outer_position().ok()?;
+    let old = win.outer_size().ok()?;
+    let area = mon.work_area();
+    let h = h.min(area.size.height);
+    let mut home = state.widget_home.lock().unwrap();
+    let at = match *home {
+        Some(at) if at.placed == pos => at,
+        _ => WidgetHome { centre: pos.x + old.width as i32 / 2, top: pos.y, placed: pos }, // the user moved it
+    };
+    let right = area.position.x + area.size.width as i32 - w as i32;
+    let bottom = area.position.y + area.size.height as i32 - h as i32;
+    let placed = PhysicalPosition::new(
+        (at.centre - w as i32 / 2).min(right).max(area.position.x),
+        at.top.min(bottom).max(area.position.y),
+    );
+    let _ = win.set_size(PhysicalSize::new(w, h));
+    if placed != pos {
+        let _ = win.set_position(placed);
     }
+    *home = Some(WidgetHome { placed, ..at });
+    Some(area.size.height)
 }
 
 /// Enlarge the default main window by the same text-size factor, within the current screen.
@@ -260,6 +280,26 @@ fn place_cue(win: &WebviewWindow, width: f64, height: f64, ratio: f64) {
     }
 }
 
+/// Show or hide the reminder without activating it. The toolkit's own show() makes the window
+/// active, which would take the keyboard away from whatever the user is doing.
+#[cfg(target_os = "windows")]
+fn set_cue_visible(win: &WebviewWindow, show: bool) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+    }
+    const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
+    if let Ok(hwnd) = win.hwnd() {
+        unsafe { ShowWindow(hwnd.0, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_cue_visible(win: &WebviewWindow, show: bool) {
+    let _ = if show { win.show() } else { win.hide() };
+}
+
 #[tauri::command]
 fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Option<f64>, ratio: Option<f64>) {
     if let Some(win) = app.get_webview_window("cue") {
@@ -268,10 +308,8 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
                 let r = ratio.unwrap_or_else(|| win.scale_factor().unwrap_or(1.0));
                 place_cue(&win, w, h, r);
             }
-            let _ = win.show();
-        } else {
-            let _ = win.hide();
         }
+        set_cue_visible(&win, show);
     }
 }
 
@@ -309,7 +347,7 @@ pub fn run() {
     let child_for_exit = child.clone();
 
     let app = tauri::Builder::default()
-        .manage(AppState { bridge, child })
+        .manage(AppState { bridge, child, widget_home: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             open_main,

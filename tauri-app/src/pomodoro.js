@@ -1,13 +1,21 @@
 /**
- * Draggable Circular Pomodoro Dial (5..90 min) with crisp non-overflowing typography
- * and reliable pointer capture inside both the Main Workspace and Floating Desktop Widget.
+ * Draggable round timer, 5 to 180 minutes. One turn is one hour, as on a kitchen timer:
+ * dragging past twelve o'clock starts another turn, and while running the arc unwinds
+ * on the same scale. Used by the main window and by the desktop widget.
  */
 import { playDialTick } from "./audio.js";
+import { fmtClock } from "./format.js";
+
+export const MIN_MINUTES = 5;
+export const MAX_MINUTES = 180;
+const TURN = 60;
+const clamp = (m) => Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, m));
 
 export function mountPomodoroDial(container, { onSetMinutes, compact = false } = {}) {
   let state = { theme: 0, minutes: 25, left: 1500, running: false };
   let dragging = false;
-  let lastMinute = 25;
+  let lastDeg = 0;
+  let wound = 25; // unrounded minutes while dragging
 
   const size = compact ? 138 : 158;
   const cx = size / 2;
@@ -18,9 +26,11 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
   container.classList.add("pom-dial-host");
   container.classList.toggle("is-compact", compact);
   container.innerHTML = `
-    <svg class="pom-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="slider" aria-label="拖动圆环设置番茄钟时长">
+    <svg class="pom-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="slider" tabindex="0"
+         aria-label="番茄钟时长（分钟）" aria-valuemin="${MIN_MINUTES}" aria-valuemax="${MAX_MINUTES}">
       <g class="pom-deco"></g>
       <circle class="pom-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${compact ? 7.5 : 9}"/>
+      <circle class="pom-laps" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${compact ? 7.5 : 9}" opacity="0"/>
       <circle class="pom-arc" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${compact ? 7.5 : 9}"
               stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}"
               transform="rotate(-90 ${cx} ${cy})"/>
@@ -31,13 +41,14 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     </svg>
     <div class="pom-center">
       <div class="pom-digits">25:00</div>
-      <div class="pom-sub">拖动调时</div>
+      <div class="pom-sub">拖动调整</div>
     </div>
   `;
 
   const svg = container.querySelector(".pom-svg");
   const deco = container.querySelector(".pom-deco");
   const arc = container.querySelector(".pom-arc");
+  const laps = container.querySelector(".pom-laps");
   const knobWrap = container.querySelector(".pom-knob-wrap");
   const digits = container.querySelector(".pom-digits");
   const sub = container.querySelector(".pom-sub");
@@ -82,63 +93,66 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
       renderedTheme = state.theme;
       drawDeco(state.theme);
     }
-    const ratio = state.running
-      ? Math.max(0, Math.min(1, state.left / Math.max(60, state.minutes * 60)))
-      : Math.max(5 / 90, Math.min(1, state.minutes / 90));
-    const angleDeg = ratio * 360;
-    arc.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
-    knobWrap.setAttribute("transform", `rotate(${angleDeg.toFixed(1)} ${cx} ${cy})`);
     const shownSec = dragging ? state.minutes * 60 : state.left;
-    const mm = String(Math.floor(shownSec / 60)).padStart(2, "0");
-    const ss = String(shownSec % 60).padStart(2, "0");
-    digits.textContent = `${mm}:${ss}`;
-    sub.textContent = dragging ? `${state.minutes} 分钟` : state.running ? "专注中" : "拖动调时";
+    const turns = shownSec / 60 / TURN;
+    const full = Math.max(0, Math.ceil(turns) - 1); // whole turns under the current one
+    const ratio = turns - full;
+    arc.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
+    laps.setAttribute("opacity", full ? 0.28 + 0.16 * (full - 1) : 0);
+    knobWrap.setAttribute("transform", `rotate(${(ratio * 360).toFixed(1)} ${cx} ${cy})`);
+    digits.textContent = fmtClock(shownSec);
+    sub.textContent = dragging ? `${state.minutes} 分钟` : state.running ? "专注中" : shownSec < state.minutes * 60 ? "已暂停" : "拖动调整";
+    svg.setAttribute("aria-valuenow", state.minutes);
     container.classList.toggle("is-dragging", dragging);
     container.classList.toggle("is-running", state.running);
     container.classList.toggle("is-urgent", state.running && state.left > 0 && state.left <= 5);
   }
 
-  function pointerToMinutes(ev) {
+  function pointerDeg(ev) {
     const rect = svg.getBoundingClientRect();
     const x = ev.clientX - (rect.left + rect.width / 2);
     const y = ev.clientY - (rect.top + rect.height / 2);
-    let deg = (Math.atan2(y, x) * 180) / Math.PI + 90;
-    if (deg < 0) deg += 360;
-    const raw = Math.round((deg / 360) * 90);
-    return Math.max(5, Math.min(90, raw));
+    return ((Math.atan2(y, x) * 180) / Math.PI + 450) % 360;
+  }
+
+  function wind(minutes) {
+    wound = clamp(minutes);
+    const m = Math.round(wound);
+    if (m === state.minutes) return;
+    state.minutes = m;
+    playDialTick(state.theme, m);
   }
 
   svg.addEventListener("pointerdown", (ev) => {
+    if (state.running) return; // a stray click must not throw away a running round
     ev.stopPropagation();
     ev.preventDefault();
     dragging = true;
     try { svg.setPointerCapture(ev.pointerId); } catch {}
-    const m = pointerToMinutes(ev);
-    state.minutes = m;
-    state.left = m * 60;
     state.running = false;
-    lastMinute = m;
-    playDialTick(state.theme, m);
+    lastDeg = pointerDeg(ev);
+    // Of the hours this angle could mean, take the one nearest to the current setting.
+    const base = (lastDeg / 360) * TURN;
+    const options = [0, 1, 2, 3].map((k) => base + k * TURN).filter((m) => m <= MAX_MINUTES + 0.5);
+    wind(options.reduce((a, b) => (Math.abs(b - state.minutes) < Math.abs(a - state.minutes) ? b : a)));
     render();
   });
 
   svg.addEventListener("pointermove", (ev) => {
     if (!dragging) return;
     ev.stopPropagation();
-    const m = pointerToMinutes(ev);
-    if (m !== lastMinute) {
-      lastMinute = m;
-      state.minutes = m;
-      state.left = m * 60;
-      playDialTick(state.theme, m);
-      render();
-    }
+    const deg = pointerDeg(ev);
+    const turn = ((deg - lastDeg + 540) % 360) - 180;
+    lastDeg = deg;
+    wind(wound + (turn / 360) * TURN);
+    render();
   });
 
   function endDrag(ev) {
     if (!dragging) return;
     ev.stopPropagation();
     dragging = false;
+    state.left = state.minutes * 60;
     try { svg.releasePointerCapture(ev.pointerId); } catch {}
     render();
     if (onSetMinutes) onSetMinutes(state.minutes);
@@ -146,6 +160,15 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
 
   svg.addEventListener("pointerup", endDrag);
   svg.addEventListener("pointercancel", endDrag);
+  svg.addEventListener("keydown", (ev) => {
+    const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[ev.key];
+    if (!step || state.running) return;
+    ev.preventDefault();
+    wind(state.minutes + step);
+    state.left = state.minutes * 60;
+    render();
+    if (onSetMinutes) onSetMinutes(state.minutes);
+  });
 
   render();
 

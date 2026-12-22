@@ -640,8 +640,8 @@ class NotificationTests(unittest.TestCase):
             for _ in range(2):
                 w.sample((w.live.u.now+timedelta(seconds=1),"chrome.exe","chrome.exe",Summary(0,0,0,1,1),-1,-1))
         self.assertTrue(w.live.prompt)
-        self.assertIn("提前约",w.live.pre_due_note)
-        self.assertIn("提前约",w.cue.details.text())
+        self.assertIn("还差约",w.live.pre_due_note)
+        self.assertIn("还差约",w.cue.details.text())
 
     def test_auto_complete_rest_after_milestone_on_sustained_return(self):
         from eyecare.core.live import defaults

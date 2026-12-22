@@ -32,11 +32,14 @@ function fitWindow() {
   tauriCall("fit_cue", { width: CUE_WIDTH, height, ratio: window.devicePixelRatio });
 }
 
+/** Fading out unanswered counts as "ignore"; otherwise the offer would stay pending with no card. */
 function resetDismissTimer(ms) {
   clearTimeout(dismissTimer);
   if (!ms || hoverPaused) return;
-  dismissTimer = setTimeout(() => {
-    if (!hoverPaused && inTauri) tauriCall("show_cue", { show: false });
+  dismissTimer = setTimeout(async () => {
+    if (hoverPaused || !inTauri) return;
+    if (currentState?.live.prompt) await performAction("ignore");
+    await tauriCall("show_cue", { show: false });
   }, ms);
 }
 
@@ -93,12 +96,16 @@ function render(state) {
   lastRenderKey = key;
 
   if (prompt) {
-    const badge = prompt.pre_due_note ? "刚好有空档" : prompt.debrief ? "游戏结束" : "休息提醒";
+    const badge =
+      prompt.trigger === "pomodoro_end" ? "番茄钟完成"
+      : prompt.debrief ? "游戏结束"
+      : prompt.pre_due_note ? "现在正好有空"
+      : "该休息了";
     root.innerHTML = `
       <div class="cue-card" id="cue-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <span style="font-size:12px;font-weight:700;color:var(--accent);">${badge}</span>
-          <span style="font-size:11.5px;color:var(--muted);">悬停停留</span>
+          <span style="font-size:11.5px;color:var(--muted);">鼠标移上来就不会消失</span>
         </div>
         <div style="font-size:17px;font-weight:750;margin-bottom:4px;">${esc(prompt.activity)} · ${prompt.seconds} 秒</div>
         <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:13px;">${esc(prompt.reason)}</div>
@@ -116,7 +123,7 @@ function render(state) {
       <div class="cue-card" id="cue-card">
         <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">回到电脑</div>
         <div style="font-size:15px;font-weight:700;margin-bottom:4px;">刚才约 ${mins} 分钟没操作，是去休息了吗？</div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">如果当时在看手机，请选「在看手机」，以免误清零用眼时间。</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">看手机也算用眼，选「在看手机」会接着计时。</div>
         <div style="display:flex;gap:8px;">
           <button class="btn-primary" data-cact="ret_yes" style="flex:1;padding:8px 12px;font-size:12.5px;">刚休息过</button>
           <button class="btn-ghost" data-cact="ret_no" style="padding:8px 12px;font-size:12.5px;">在看手机</button>

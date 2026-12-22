@@ -32,7 +32,7 @@ def defaults():
     c=read(ROOT/"settings.json")
     c.update(startup=False,hotkeys=dict(rest="Ctrl+Alt+Shift+R",focus="Ctrl+Alt+Shift+F",pause="Ctrl+Alt+Shift+P"),
              game_keys_off=True,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
-             pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,
+             pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
@@ -165,6 +165,7 @@ class Live:
             self.rest_bonus=self.snooze=0
             self.recovery=False
         self.still_wait=False
+        self.pom_hold=False  # set by the host while a focus round keeps reminders back
         self.delivery="off"
         self.escalation=0
         self.prompt_prior=None
@@ -375,7 +376,7 @@ class Live:
                 else:
                     relieved=self._record_micro_break(prev_away)
                     if relieved>0:
-                        self.last_natural_note=f"短暂离机 {prev_away} 秒，已缓解部分眼部负荷。"
+                        self.last_natural_note=f"离开了 {prev_away} 秒，眼睛稍微歇了一下。"
         visual_context=ctx in ELIGIBLE|{"video","immersive","busy"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
@@ -437,7 +438,7 @@ class Live:
             self.cancel()
             self.snooze=0
             self.away_run_s=0
-            self.timeline.add_event(now,"natural_rest","离机重置","检测到长时间锁屏或息屏，已重置本轮用眼负荷。")
+            self.timeline.add_event(now,"natural_rest","离开电脑","锁屏或息屏较久，用眼时间已重新计算。")
             self.timeline.start_new_round()
             if self.u.debt<60:self.debt_note=""
         if self.prompt and ctx in UNSAFE_PROMPT:
@@ -478,7 +479,8 @@ class Live:
             load_ratio=score_now/max(1.0,config["adaptive_s"])
             bound_trigger={"switch":"window_switch","pause":"code_pause" if ctx=="code" else "work_pause",
                            "code_pause":"code_pause","work_pause":"work_pause",
-                           "video_pause":"video_pause","exit_immersive":"exit_immersive"}.get(boundary) if boundary else None
+                           "video_pause":"video_pause","exit_immersive":"exit_immersive",
+                           "pomodoro_end":"pomodoro_end"}.get(boundary) if boundary else None
             pre_gate=self.timing.pre_due_threshold(bound_trigger) if bound_trigger else 0.85
             if active and bound_trigger and self.c.get("ml_assist",False) and self.ml.accept.ready:
                 ax_cand=extract_accept_features(load_ratio=load_ratio,streak_s=self.u.streak,daily_s=self.u.daily,
@@ -487,9 +489,11 @@ class Live:
                 p_cand=self.ml.accept.predict(ax_cand)
                 if p_cand>=0.60:pre_gate=min(pre_gate,0.82)
                 elif p_cand<0.30:pre_gate=1.01
+            # A finished focus round is a natural break, so half a load is enough to suggest one.
+            if bound_trigger=="pomodoro_end" and pre_gate<=1:pre_gate=.5
             pre_due=(active and self.active and config.get("pre_due",True) and bool(bound_trigger)
                      and not busy and not self.still_wait and not debrief and not pending
-                     and not self.was_focused and ctx in ELIGIBLE
+                     and not self.was_focused and not self.pom_hold and ctx in ELIGIBLE
                      and self.t>=max(self.block,p.until,self.snooze)
                      and pre_gate<=load_ratio<1.0)
             if pre_due:
@@ -499,7 +503,8 @@ class Live:
             wait_better=False
             wait_better_reason=""
             if (active and self.active and not pre_due and not debrief and not pending
-                    and not busy and not self.still_wait and ctx in ELIGIBLE and score_now>=config["adaptive_s"]
+                    and not busy and not self.still_wait and not self.pom_hold and bound_trigger!="pomodoro_end"
+                    and ctx in ELIGIBLE and score_now>=config["adaptive_s"]
                     and self.t>=max(self.block,p.until,self.snooze)):
                 wait_better,wait_better_reason=self.timing.should_wait_for_better(ctx,load_ratio,wait,config["max_defer_s"])
                 if not wait_better and self.c.get("ml_assist",False) and self.ml.accept.ready and wait<min(45,config["max_defer_s"]//2) and load_ratio<1.06:
@@ -508,7 +513,7 @@ class Live:
                                                   quiet_s=quiet_s,hour_accept_prior=hour_prior)
                     if self.ml.accept.predict(ax_th)<0.28:
                         wait_better=True
-                        wait_better_reason="本地模型判断当前直弹接受率偏低，短暂等待操作空档"
+                        wait_better_reason="现在提醒你多半不想休息，先等你停一停"
                 if wait_better:
                     if p.due is None:p.due=self.t
                     self.timeline.add_note(now,wait_better_reason)
@@ -519,13 +524,14 @@ class Live:
             elif busy or wait_better:
                 config=config | {"typing_wait":True}
             if self.still_wait:config=config | {"still_wait":True}
+            if self.pom_hold:config=config | {"pom_wait":True}
             if not can_show:config=config | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
             r=p.decide(self.t,self.u,"other" if fallback and ctx=="video" else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
             if active:
                 self.result=r
                 if r["state"].startswith("推迟") and r["wait"] in (10,60):
-                    self.timeline.add_note(now,f"已到建议负荷，因「{r['timing']}」推迟提醒（已等 {r['wait']} 秒）")
+                    self.timeline.add_note(now,f"该休息了，因为「{r['timing']}」先没提醒（已等 {r['wait']} 秒）")
                 if ctx in ELIGIBLE or ctx in GAMES|{"busy","video"}:
                     self.longest(key,r["wait"])
             if p.counts["shown"]==prior[2]:
@@ -569,7 +575,7 @@ class Live:
                 if plan["debt_add"]>0:
                     cap=config["adaptive_s"]*0.55
                     self.u.debt=round(min(cap,max(self.u.debt,plan["debt_add"])),1)
-                    self.u.debt_reason=f"上场约 {plan['mins']} 分钟游戏高负荷"
+                    self.u.debt_reason=f"刚玩了约 {plan['mins']} 分钟游戏"
                 self.escalation=0
                 self.game_session.reset()
                 trigger="post_game"
@@ -577,11 +583,14 @@ class Live:
                 early_s=max(1,round(config["adaptive_s"]-score_now))
                 span=f"{early_s//60} 分 {early_s%60} 秒" if early_s>=60 else f"{early_s} 秒"
                 trigger=bound_trigger
-                label={"window_switch":"趁刚切换窗口的空档","code_pause":"趁刚停止编码输入的空档",
-                       "work_pause":"趁刚停手的工作空档","video_pause":"趁刚暂停视频的空档",
-                       "exit_immersive":"趁刚结束全屏或动态画面的空档"}.get(trigger,"趁当前任务空档")
-                self.pre_due_note=f"{label}，提前约 {span} 温和提醒。"
+                label={"window_switch":"你刚切换了窗口","code_pause":"你刚停下打字",
+                       "work_pause":"你刚停下操作","video_pause":"视频刚暂停",
+                       "exit_immersive":"你刚退出全屏","pomodoro_end":"番茄钟刚结束"}.get(trigger,"现在正好有空")
+                self.pre_due_note=f"{label}，离该休息还差约 {span}，不如现在歇一会儿。"
                 self.add(key,"pre_due")
+            elif bound_trigger=="pomodoro_end":
+                trigger=bound_trigger
+                self.pre_due_note="番茄钟刚结束，正好歇一会儿。"
             else:
                 trigger="threshold"
             self.prompt_trigger=trigger
@@ -597,10 +606,10 @@ class Live:
             self.prompt_load_ratio=load_ratio
             self.timing.record(trigger,"shown")
             self.archive.record_prompt(now,trigger,"shown")
-            ev_detail=(self.debrief or self.pre_due_note or f"负荷达 {load_ratio:.0%}（{TRIGGERS.get(trigger,trigger)}）")
-            if r["wait"]>=10:ev_detail+=f" · 已推迟等待 {r['wait']} 秒"
+            ev_detail=(self.debrief or self.pre_due_note or f"用眼负荷达到目标的 {load_ratio:.0%}。")
+            if r["wait"]>=10:ev_detail+=f"为了不打扰你，晚了 {r['wait']} 秒才提醒。"
             self.timeline.add_note(now,ev_detail)
-            self.timeline.add_event(now,"prompt",f"建议休息 · {offer['name']} {seconds}s",ev_detail,
+            self.timeline.add_event(now,"prompt",f"建议{offer['name']} {seconds} 秒",ev_detail,
                                     meta=dict(trigger=trigger,load_pct=round(load_ratio*100),wait_s=r["wait"]))
             self.prompt=self.feedback=key
             self.offer_seconds=seconds
@@ -633,7 +642,7 @@ class Live:
                     ml_mult=self.ml.last_threshold_mult
                     if abs(ml_mult-1.0)>=0.03:
                         sens/=ml_mult
-                        self.ml_note=f"本地行为模型微调目标区间 ×{ml_mult:.2f}。"
+                        self.ml_note=f"根据你的习惯，这轮会{'早' if ml_mult<1 else '晚'}一些提醒。"
                 sens=max(.75,min(1.35,sens))
                 base=max(min(base,c["minimum_s"]),round(base/sens))
                 if self.u.debt>=60:
@@ -749,7 +758,7 @@ class Live:
             if self.u.debt>=60:
                 base=max(min(self.c["adaptive_s"],self.c["minimum_s"]),round(self.c["adaptive_s"]/self.habits.sensitivity))
                 pen=min(max(0,base-self.c["minimum_s"]),round(self.u.debt))
-                self.debt_note=f"{prev_reason or '此前高负荷连续用眼'}后自然休息约 {seconds} 秒，仍有残余疲劳，下轮将提前约 {max(1,round(pen/60))} 分钟提醒以分段恢复。"
+                self.debt_note=f"{prev_reason or '之前用眼较久'}，休息 {seconds} 秒还没完全缓过来，下一轮会提前约 {max(1,round(pen/60))} 分钟提醒。"
                 self.rest_bonus=0
             else:
                 self.debt_note=""
@@ -758,13 +767,13 @@ class Live:
                 p.due=None
                 p.user_pending=False
                 p.snoozed_until=0
-            note=f"已记录自然休息 {seconds} 秒，本轮用眼负荷已重置。"
+            note=f"已记下你休息了 {seconds} 秒，用眼时间重新开始计算。"
             self.timeline.add_event(self.u.now,"natural_rest",f"自然休息 {seconds} 秒",note,duration_s=seconds,meta=dict(proactive=True,effective=True))
             self.timeline.start_new_round()
         else:
             self._record_micro_break(seconds)
-            note=f"已记录短暂休息 {seconds} 秒，已缓解部分眼部负荷。"
-            self.timeline.add_event(self.u.now,"natural_rest",f"短暂离屏 {seconds} 秒",note,duration_s=seconds,meta=dict(effective=False))
+            note=f"已记下你歇了 {seconds} 秒，时间较短，用眼时间会接着算。"
+            self.timeline.add_event(self.u.now,"natural_rest",f"短暂离开 {seconds} 秒",note,duration_s=seconds,meta=dict(effective=False))
         self.last_natural_note=note
         return note
 
@@ -775,7 +784,7 @@ class Live:
         if rested:
             return self.mark_rested(pending["seconds"],source="idle_return")
         self.add("idle_return","not_rested")
-        self.last_natural_note="已保留本轮用眼计时（未将无操作计为休息）。"
+        self.last_natural_note="好的，用眼时间接着算。"
         return self.last_natural_note
 
     def action(self,what,elapsed=None):
@@ -783,7 +792,7 @@ class Live:
             self.milestone=False
             self.rest_was_post_game=bool(self.debrief or self.prompt_trigger=="post_game")
             self.rest_dim=self.u.dominant_dimension()
-            was_pre_due=bool(self.pre_due_note)
+            was_pre_due=bool(self.pre_due_note) and self.prompt_load_ratio<1.0
             target_now=max(1.0,self.policy_config()["adaptive_s"])
             ratio_now=load_seconds(self.u,self.c)/target_now
             tx_now=extract_threshold_features(dimensions=self.u.dimensions(),
@@ -836,11 +845,11 @@ class Live:
             self.archive.finish(self.u.now,seconds,what,effective,a["name"])
             self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
             if what=="complete":
-                ev_note="有效休息，已重置本轮负荷。" if effective else "短暂休息，已部分缓解负荷。"
+                ev_note="休息充分，用眼时间重新开始计算。" if effective else "休息较短，用眼时间接着算。"
                 self.timeline.add_event(self.u.now,"rest",f"{a['name']} {seconds} 秒",ev_note,
                                         duration_s=seconds,meta=dict(proactive=self.rest_proactive,effective=effective))
             else:
-                self.timeline.add_event(self.u.now,"rest",f"中断 {a['name']}（{seconds} 秒）","未完成休息，保留本轮负荷。",
+                self.timeline.add_event(self.u.now,"rest",f"{a['name']}中断（{seconds} 秒）","休息没做完，用眼时间接着算。",
                                         duration_s=seconds,meta=dict(effective=False))
             if effective:
                 if self.rest_was_post_game:
@@ -853,8 +862,8 @@ class Live:
                     self.rest_bonus=0
                     base=max(min(self.c["adaptive_s"],self.c["minimum_s"]),round(self.c["adaptive_s"]/self.habits.sensitivity))
                     pen=min(max(0,base-self.c["minimum_s"]),round(self.u.debt))
-                    self.debt_note=(f"{prev_reason or '此前连续高负荷用眼'}后本次休息 {seconds} 秒，仍有残余疲劳，"
-                                    f"下轮将提前约 {max(1,round(pen/60))} 分钟提醒以分段恢复。")
+                    self.debt_note=(f"{prev_reason or '之前用眼较久'}，休息 {seconds} 秒还没完全缓过来，"
+                                    f"下一轮会提前约 {max(1,round(pen/60))} 分钟提醒。")
                 else:
                     self.debt_note=""
                     self.recovery=self.after_long and seconds<90 and prev_debt<60

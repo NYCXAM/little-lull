@@ -1,0 +1,180 @@
+"""Desk controls added with the resizable widget: long rounds, bulk edits, reset and reminder holds."""
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from eyecare.bridge import OWN_EXE, THEME_SOUNDS, HeadlessController, _secs
+from eyecare.core.archive import Archive
+from eyecare.core.workspace import SCALE_RANGE, Desk
+
+
+def task(text, done=False):
+    return dict(text=text, done=done, rounds=0)
+
+
+def signal(**extra):
+    base = dict(session=1, valid=1, releases=0, clicks=0, moving=0, scroll=0, turns=0, idle=0,
+                other_active=0, session_slots=0, pad_active=0, no_pad=False)
+    return SimpleNamespace(**(base | extra))
+
+
+class DeskFileTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "desk.json"
+
+    def test_widget_choices_survive_a_restart(self):
+        d = Desk(self.path)
+        d.set_scale(.6)
+        d.data.update(widget_modules=["todo", "today"], widget_layouts={"today": "stack"}, note_height=180, widget_open=True)
+        d.write()
+        again = Desk(self.path).data
+        self.assertEqual(again["widget_scale"], .6)
+        self.assertEqual(again["widget_modules"], ["todo", "today"])
+        self.assertEqual(again["widget_layouts"], {"today": "stack"})
+        self.assertEqual(again["note_height"], 180)
+        self.assertTrue(again["widget_open"])
+
+    def test_old_three_step_size_becomes_a_scale(self):
+        for size, scale in enumerate((.84, 1., 1.16)):
+            self.path.write_text(json.dumps(dict(size=size)), encoding="utf-8")
+            self.assertEqual(Desk(self.path).data["widget_scale"], scale)
+
+    def test_scale_stays_within_half_of_small_and_large(self):
+        d = Desk()
+        d.set_scale(.1)
+        self.assertEqual(d.data["widget_scale"], SCALE_RANGE[0])
+        self.assertAlmostEqual(SCALE_RANGE[0], .84 / 2)
+        d.set_scale(9)
+        self.assertEqual(d.data["widget_scale"], 1.16)
+
+    def test_clearing_done_tasks_keeps_the_star_and_can_be_undone(self):
+        d = Desk()
+        d.data["tasks"] = [task("a", True), task("b"), task("c", True), task("d")]
+        d.data["active_task"] = 3
+        before = list(d.data["tasks"])
+        gone = d.drop_tasks(lambda i, t: t["done"])
+        self.assertEqual([t["text"] for t in d.data["tasks"]], ["b", "d"])
+        self.assertEqual(d.task["text"], "d")
+        d.data["tasks"].append(task("e"))
+        d.restore_tasks(gone)
+        self.assertEqual(d.data["tasks"][:4], before)
+        self.assertEqual(d.task["text"], "d")
+
+
+class ControllerTest(unittest.TestCase):
+    def setUp(self):
+        self.c = HeadlessController(testing=True)
+        self.c.backend = None
+        self.now = datetime(2026, 3, 2, 14, 0)
+        self.c.live.u.now = self.now
+
+    def tick(self, exe="code.exe", n=1, **signals):
+        for _ in range(n):
+            self.now += timedelta(seconds=1)
+            self.c.sample((self.now, exe, exe, signal(**signals), -1, -1))
+
+    def test_rounds_may_run_up_to_three_hours(self):
+        for asked, kept in ((90, 90), (180, 180), (400, 180), (1, 5)):
+            self.c.perform("desk_pom_set", dict(minutes=asked))
+            self.assertEqual(self.c.state_snapshot()["desk"]["minutes"], kept)
+
+    def test_smart_hold_waits_but_not_forever(self):
+        c, m = self.c, self.c.live
+        c.perform("desk_pom_set", dict(minutes=120))
+        self.assertFalse(c._pomodoro_hold())
+        c.perform("desk_pom_toggle")
+        target = m.stamina_state()["effective_target"]
+        real = m.stamina_state
+        load = [1.5]
+        m.stamina_state = lambda: real() | dict(load=load[0] * target, effective_target=target)
+        self.assertTrue(c._pomodoro_hold())
+        load[0] = 2.1
+        self.assertFalse(c._pomodoro_hold())
+        c.desk.left = 600  # nearly done, so a little more patience
+        self.assertTrue(c._pomodoro_hold())
+        m.c["pom_remind"] = "always"
+        self.assertFalse(c._pomodoro_hold())
+        m.c["pom_remind"], load[0] = "never", 9
+        self.assertTrue(c._pomodoro_hold())
+
+    def test_reset_keeps_habits_exclusions_and_the_desk(self):
+        c, m = self.c, self.c.live
+        c.perform("save_config", dict(config=dict(adaptive_s=3000, pom_remind="never", capture=True, volume=5)))
+        c.perform("desk_set_theme", dict(theme=2))
+        c.perform("desk_set_sound", dict(preset="wood"))
+        c.perform("desk_task_add", dict(text="keep me"))
+        m.c["exclude"] = ["secret.exe"]
+        m.habits.delay["code"] = 7
+        c.perform("reset_config", {})
+        self.assertNotEqual(m.c["adaptive_s"], 3000)
+        self.assertEqual(m.c["pom_remind"], "smart")
+        self.assertTrue(m.c["capture"])
+        self.assertEqual(m.c["exclude"], ["secret.exe"])
+        self.assertEqual(m.habits.delay["code"], 7)
+        self.assertEqual(c.desk.data["theme"], 2)
+        self.assertEqual(c.desk.data["tasks"][-1]["text"], "keep me")
+        self.assertEqual(m.c["sound_preset"], THEME_SOUNDS[2])
+
+    def test_bulk_clear_and_undo_actions(self):
+        c = self.c
+        c.desk.data["tasks"] = [task("a", True), task("b"), task("c", True)]
+        self.assertEqual(c.perform("desk_tasks_clear_done", {})["removed"], 2)
+        self.assertEqual(len(c.desk.data["tasks"]), 1)
+        c.perform("desk_tasks_undo_clear", {})
+        self.assertEqual([t["text"] for t in c.desk.data["tasks"]], ["a", "b", "c"])
+
+    def test_widget_options_are_cleaned(self):
+        c = self.c
+        c.perform("desk_widget_config", dict(widget_modules=["hours", "nope", "hours", "note"], layout=dict(note="x", nope="y"), note_height=9999))
+        d = c.state_snapshot()["desk"]
+        self.assertEqual(d["widget_modules"], ["hours", "note"])
+        self.assertEqual(d["widget_layouts"], {"note": "x"})
+        self.assertEqual(d["note_height"], 600)
+
+    def test_card_stays_while_moving_between_ordinary_apps(self):
+        c, m = self.c, self.c.live
+        c.can_deliver = lambda exe: True
+        m.c["adaptive_s"] = m.c["fixed_s"] = 60
+        for i in range(400):
+            self.tick(("code.exe", "explorer.exe")[i // 5 % 2])
+            if m.prompt:
+                break
+        self.assertTrue(m.prompt)
+        first = m.prompt
+        for i in range(30):
+            self.tick(("chrome.exe", "code.exe")[i // 3 % 2])
+        self.assertIs(m.prompt, first)
+
+    def test_own_window_does_not_replace_the_last_app(self):
+        self.tick("code.exe", 5)
+        card = self.c.last_scene_card
+        self.tick(OWN_EXE, 5)
+        self.assertEqual(self.c.last_app, "code.exe")
+        self.assertIs(self.c.last_scene_card, card)
+
+    def test_returning_reports_how_long_the_user_was_away(self):
+        self.c.live.pending_return = dict(seconds=420)
+        self.assertEqual(self.c.state_snapshot()["live"]["pending_return"]["away_s"], 420)
+
+    def test_durations_read_naturally(self):
+        self.assertEqual([_secs(v) for v in (45, 1200, 90, 3700)], ["45 秒", "20 分钟", "1 分 30 秒", "1 小时 1 分"])
+
+
+class ExtraLoadTest(unittest.TestCase):
+    def test_extra_is_load_beyond_the_time_spent(self):
+        a = Archive({}, datetime(2026, 3, 2, 14, 0))
+        a.today.update(hours=[0.] * 24, hour_use_s=[0.] * 24)
+        a.today["hours"][10], a.today["hour_use_s"][10] = 1800., 1200.
+        a.today["hours"][11] = 900.  # an older record without a duration
+        p = a.peak_profile()
+        self.assertAlmostEqual(p["avg_extra_s"][10], 600.)
+        self.assertEqual(p["avg_extra_s"][11], 0.)
+
+
+if __name__ == "__main__":
+    unittest.main()

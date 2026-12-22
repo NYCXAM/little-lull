@@ -21,6 +21,7 @@ def validate(c):
     if not all(0 <= c[k] <= 1 for k in ("daily_bonus", "input_bonus")):
         raise ValueError("bonus must be in [0,1]")
     if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
+    if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
@@ -38,6 +39,8 @@ def timing_reason(ctx, intensity, adaptive, c):
                   else "游戏静默 · 无法确认回合结束")
     elif ctx not in SAFE:
         return "场景未确认"
+    elif c.get("pom_wait"):
+        return "番茄钟进行中"
     elif c.get("typing_wait"):
         return "等待操作间隙"
     elif c.get("still_wait"):
@@ -143,7 +146,7 @@ class Usage:
                     cap = c["adaptive_s"] * 0.55
                     self.debt = min(cap, self.debt + debt_rate)
                     if self.debt >= 60 and not self.debt_reason:
-                        self.debt_reason = "此前连续超时高负荷用眼"
+                        self.debt_reason = "之前超时用眼较久"
         before = self.now.date()
         self.now += timedelta(seconds=1)
         if before != self.now.date():

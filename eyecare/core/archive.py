@@ -154,6 +154,7 @@ class Archive:
     def peak_profile(self,n=7):
         """Read-only hourly fatigue recap & preview sensitivity. Never alters reminder timing."""
         totals=[0.]*24
+        known_totals=[0.]*24  # load in hours whose real duration was also recorded
         use_totals=[0]*24
         high_totals=[0]*24
         proactive_totals=[0]*24
@@ -177,6 +178,7 @@ class Archive:
                 active_days+=1
                 for h in range(24):
                     totals[h]+=hours[h]
+                    if h_use[h]:known_totals[h]+=hours[h]
                     use_totals[h]+=h_use[h]
                     high_totals[h]+=h_high[h]
                     proactive_totals[h]+=h_pro[h]
@@ -203,7 +205,8 @@ class Archive:
         denom=max(1,active_days)
         avg=[v/denom for v in totals]
         avg_use_s=[v/denom for v in use_totals]
-        intensity=[totals[h]/use_totals[h] if use_totals[h]>=60 else None for h in range(24)]
+        extra=[max(0.,known_totals[h]-use_totals[h])/denom for h in range(24)]
+        intensity=[known_totals[h]/use_totals[h] if use_totals[h]>=60 else None for h in range(24)]
         accept_rate=[accept_totals[h]/prompt_totals[h] if prompt_totals[h]>0 else None for h in range(24)]
         proactive_rate=[proactive_totals[h]/max(1,proactive_totals[h]+prompt_totals[h])
                         if (proactive_totals[h]+prompt_totals[h])>0 else None for h in range(24)]
@@ -241,7 +244,7 @@ class Archive:
                 ranges.append([h,h+1])
         peak_text="、".join(f"{a:02d}:00–{b:02d}:00" for a,b in ranges)
         max_preview=max((preview[h] for h in peaks),default=1.0)
-        return dict(avg_hours=avg,avg_use_s=avg_use_s,intensity=intensity,
+        return dict(avg_hours=avg,avg_use_s=avg_use_s,avg_extra_s=extra,intensity=intensity,
                     accept_rate=accept_rate,proactive_rate=proactive_rate,
                     tired_rate=tired_rate,preview=preview,
                     normalized_preview=normalized_preview,
@@ -260,5 +263,5 @@ class Archive:
         scale=prof["normalized_preview"][hour]
         if abs(scale-1.0)<.03:
             return 1.0,""
-        direction="偏高" if scale>1.0 else "偏轻"
-        return scale,f"当前 {hour:02d}:00 时段历史单位负荷{direction}，时段灵敏度微调 ×{scale:.2f}。"
+        return scale,("这个时段你通常更费眼，提醒会早一些。" if scale>1.0
+                      else "这个时段你通常比较轻松，提醒会晚一些。")

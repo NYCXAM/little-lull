@@ -47,28 +47,28 @@ def motion_label(frames,scroll):
 
 def recognize(frames,typing,scroll,high):
     if not frames:
-        return ("交互密集","中","持续高输入") if high else ("未知","不足","缺少有效画面")
+        return ("交互密集","中","一直在密集操作") if high else ("未知","不足","还没有看到画面")
     f=frames[-1]
     moving=sustained_motion(frames)
     if scroll and not typing and f.text>=.12 and f.height>0 and len(frames)>=2:
         prev=frames[-2]
         if prev.text>=.12 and prev.height>0 and abs(prev.height-f.height)<=max(3,f.height*.25):
-            return "疑似阅读","中","滚动前后均有相近大小的成行文字"
+            return "疑似阅读","中","一边滚动一边看成行的文字"
     if moving and not scroll and not high and (not typing or f.text<.08):
-        return "疑似视频","中","连续大范围变化，输入较少"
+        return "疑似视频","中","画面一直在变，操作很少"
     if not (scroll or high or typing) and local_motion(frames):
-        return "疑似视频","弱","同一区域连续变化，文字少，可能是动画"
+        return "疑似视频","弱","有一块画面一直在变，可能是视频或动画"
     # Narrow editor panes on ultrawide displays can fill just one patch column.
     if typing and f.height>0 and f.text>=.08 and not moving:
-        return "疑似编辑","较强" if f.text>=.12 else "中","局部成行文字与连续键入"
+        return "疑似编辑","较强" if f.text>=.12 else "中","看着文字，一直在打字"
     if f.text>=.12 and f.height>0:
-        if high and not scroll:return "交互密集","中","成行文字与高输入"
+        if high and not scroll:return "交互密集","中","有文字，操作很密集"
         if not typing and not moving and f.change<0 and not scroll:
-            return "疑似阅读","弱","成行文字，尚无连续画面"
+            return "疑似阅读","弱","画面上是成行的文字，还在继续观察"
         if not moving and (scroll and f.change<.35 or 0<=f.change<.15):
-            return "疑似阅读","中","成行文字，"+("近期滚动" if scroll else "画面稳定")
-    if high:return "交互密集","中","持续高输入"
-    return "未知","不足","文字或动态证据不足"
+            return "疑似阅读","中","画面上是成行的文字，"+("刚滚动过" if scroll else "没怎么变化")
+    if high:return "交互密集","中","一直在密集操作"
+    return "未知","不足","暂时看不出在做什么"
 
 
 def unit(x):

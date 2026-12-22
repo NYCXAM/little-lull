@@ -83,11 +83,11 @@ class TestLocalBridge(unittest.TestCase):
             "/api/action",
             {
                 "action": "desk_widget_config",
-                "payload": {"size": 2, "show_charts": False, "widget_modules": ["pomodoro", "todo", "stamina"]},
+                "payload": {"scale": 1.16, "show_charts": False, "widget_modules": ["pomodoro", "todo", "stamina"]},
             },
             token=self.token,
         )
-        self.assertEqual(res["state"]["desk"]["size"], 2)
+        self.assertAlmostEqual(res["state"]["desk"]["scale"], 1.16)
         self.assertFalse(res["state"]["desk"]["show_charts"])
         self.assertEqual(res["state"]["desk"]["widget_modules"], ["pomodoro", "todo", "stamina"])
 

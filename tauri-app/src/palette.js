@@ -28,3 +28,13 @@ export function taskColor(theme, task) {
 export function sparkColors(theme) {
   return SLOTS[theme % 4].slice(2, 6);
 }
+
+/** Screen time and the extra load on top of it, validated as a pair on each card surface. */
+const PAIRS = [["#0f7d58", "#d9801a"], ["#d96524", "#1f7fa8"], ["#3f9fd6", "#dd6a58"], ["#cc8c38", "#22998a"]];
+const PIER_PAIR = ["#3fb083", "#dd8636"]; // the dark cards under the cabin widget
+export function pairColors(theme, onWidget = false) {
+  return onWidget && theme % 4 === 0 ? PIER_PAIR : PAIRS[theme % 4];
+}
+
+/** The pier cards are dark although that theme is light, so its category colours are lifted. */
+export const liftForPier = (theme, color) => (theme % 4 === 0 ? `color-mix(in srgb, ${color} 58%, white)` : color);

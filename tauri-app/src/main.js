@@ -4,7 +4,7 @@
  * theme picker tucked cleanly inside Settings, Pomodoro & Todo/Note side-by-side,
  * and drag-or-click organic desktop widget customization.
  */
-import { initBridge, fetchState, fetchOpenApps, performAction, tauriCall, isTauri } from "./api.js";
+import { initBridge, fetchState, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
 import {
   setAudioEnabled,
   playThemeWarp,
@@ -17,16 +17,19 @@ import {
 import { mountPomodoroDial } from "./pomodoro.js";
 import { WORLDS, renderHeroWorld, renderOrnament } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
-import { loadColor, sparkColors, taskColor } from "./palette.js";
+import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
+import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML } from "./format.js";
+import { MODULES, attachedModules } from "./modules.js";
+import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
 
 const TASK_CHOICES = ["编程编辑", "阅读", "视频", "游戏", "其他"];
-const ATTACH_OPTIONS = [
-  { key: "pomodoro", label: "番茄钟" },
-  { key: "todo", label: "待办" },
-  { key: "note", label: "随手记" },
-  { key: "charts", label: "监测曲线" },
-];
+const POM_REMIND = [["smart", "智能"], ["always", "照常"], ["never", "不提醒"]];
+const POM_REMIND_HELP = {
+  smart: "先不打扰，太累时才提醒",
+  always: "到时间就提醒",
+  never: "直到这轮结束",
+};
 
 const PLAIN_DOM = {
   near: "小字阅读",
@@ -36,52 +39,12 @@ const PLAIN_DOM = {
   cumulative: "连续用眼",
 };
 
-const PLAIN_TRIGGER = {
-  post_game: "游戏结束后",
-  video_pause: "视频暂停时",
-  code_pause: "停下输入时",
-  window_switch: "切换窗口时",
-  threshold: "计时到点",
-  work_pause: "操作停顿",
-  exit_immersive: "退出全屏时",
-};
-
-const esc = (s) =>
-  String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-
-/** Replace markup only when it changed, so scroll position, hover and animations survive the 1 s refresh. */
-const htmlCache = new WeakMap();
-function setHTML(el, html) {
-  if (htmlCache.get(el) === html) return false;
-  htmlCache.set(el, html);
-  const scroll = [...el.querySelectorAll("[data-keep-scroll]")].map((n) => n.scrollTop);
-  el.innerHTML = html;
-  el.querySelectorAll("[data-keep-scroll]").forEach((n, i) => (n.scrollTop = scroll[i] || 0));
-  return true;
-}
-
 /** Replay an entry animation by toggling its class. */
 function replay(el, cls) {
   if (!el) return;
   el.classList.remove(cls);
   void el.offsetWidth;
   el.classList.add(cls);
-}
-
-function fmtClock(sec) {
-  const s = Math.max(0, Math.round(Number(sec) || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function fmtDur(sec) {
-  const s = Math.max(0, Math.round(Number(sec) || 0));
-  if (s >= 3600) return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
-  if (s >= 60) return `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
-  return `${s} 秒`;
 }
 
 function taskIcon(task) {
@@ -146,6 +109,12 @@ const ui = {
   noteSaveTimer: null,
   pomDial: null,
   settingsSavedMsg: "",
+  armed: "", // the reset button waiting for a second click
+  cleared: 0, // to-dos just removed in bulk, while undo is offered
+  clearedTimer: null,
+  noteFit: "",
+  scaling: false,
+  chipSorter: null,
   inTauri: false,
 };
 
@@ -199,19 +168,19 @@ function buildShell() {
                     <div class="hero-kicker" id="hero-kicker">距离下次休息</div>
                     <div class="hero-digits" id="hero-digits">16:05</div>
                     <div class="hero-sub">
-                      <span id="hero-mode-tag">自适应计时</span>
+                      <span id="hero-mode-tag">按用眼负荷计时</span>
                       <span class="focus-task-tag hidden" id="hero-focus-task"></span>
                     </div>
                   </div>
                   <div class="hero-actions">
                     <button class="glass-btn icon-only" id="btn-pause" title="暂停 / 继续">❚❚</button>
                     <div class="menu-wrap">
-                      <button class="glass-btn" id="btn-focus">临时专注</button>
+                      <button class="glass-btn" id="btn-focus">免打扰</button>
                       <div class="popover hidden" id="focus-popover" style="top:calc(100% + 8px);bottom:auto;">
                         <button data-focus-min="15">15 分钟内不提醒</button>
                         <button data-focus-min="30">30 分钟内不提醒</button>
                         <button data-focus-min="60">60 分钟内不提醒</button>
-                        <button data-focus-min="0">取消临时专注</button>
+                        <button data-focus-min="0">恢复提醒</button>
                       </div>
                     </div>
                   </div>
@@ -238,19 +207,19 @@ function buildShell() {
                   <div class="scene-tile" id="scene-tile">&lt;/&gt;</div>
                   <div>
                     <div class="scene-title" id="scene-title">编程编辑</div>
-                    <div class="scene-sub" id="scene-sub">根据当前应用与输入估算</div>
+                    <div class="scene-sub" id="scene-sub">根据当前应用和操作判断</div>
                   </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;">
-                  <button class="btn-ghost" id="btn-toggle-capture" style="padding:5px 10px;font-size:12px;">屏幕采样</button>
+                  <button class="btn-ghost" id="btn-toggle-capture" style="padding:5px 10px;font-size:12px;">屏幕分析</button>
                   <button class="btn-ghost" id="btn-toggle-charts" style="padding:5px 10px;font-size:12px;">收起曲线</button>
                 </div>
               </div>
 
               <div class="signals-grid" id="signals-grid">
-                <div class="metric-box"><div class="metric-lbl">输入强度</div><div class="metric-val" id="m-val-0">适中</div><div id="m-spark-0"></div></div>
-                <div class="metric-box"><div class="metric-lbl">屏幕亮区</div><div class="metric-val" id="m-val-1">34%</div><div id="m-spark-1"></div></div>
-                <div class="metric-box"><div class="metric-lbl">文字密集度</div><div class="metric-val" id="m-val-2">54%</div><div id="m-spark-2"></div></div>
+                <div class="metric-box"><div class="metric-lbl">操作强度</div><div class="metric-val" id="m-val-0">适中</div><div id="m-spark-0"></div></div>
+                <div class="metric-box"><div class="metric-lbl">高亮面积</div><div class="metric-val" id="m-val-1">34%</div><div id="m-spark-1"></div></div>
+                <div class="metric-box"><div class="metric-lbl">文字多少</div><div class="metric-val" id="m-val-2">54%</div><div id="m-spark-2"></div></div>
                 <div class="metric-box"><div class="metric-lbl">画面变化</div><div class="metric-val" id="m-val-3">8%</div><div id="m-spark-3"></div></div>
               </div>
 
@@ -316,10 +285,17 @@ function buildShell() {
               </div>
               <div class="pom-layout">
                 <div id="pom-dial-container"></div>
+                <div class="chip-row pom-presets" id="pom-presets">
+                  ${[25, 45, 60, 90, 120].map((m) => `<button class="chip-toggle" data-pom-min="${m}">${m}</button>`).join("")}
+                </div>
                 <div class="pom-controls">
                   <button class="btn-primary" id="btn-pom-toggle" style="padding:7px 16px;font-size:12.5px;">开始</button>
                   <button class="btn-ghost" id="btn-pom-reset">重置</button>
                 </div>
+                <label class="pom-remind">期间休息提醒
+                  <select id="pom-remind">${POM_REMIND.map(([v, name]) => `<option value="${v}">${name}</option>`).join("")}</select>
+                </label>
+                <div class="scene-sub pom-remind-help" id="pom-remind-help"></div>
               </div>
             </section>
 
@@ -333,36 +309,30 @@ function buildShell() {
                 <button class="btn-ghost" id="btn-todo-add">添加</button>
               </div>
               <div class="todo-list" id="todo-list"></div>
+              <div class="todo-foot" id="todo-foot"></div>
 
               <div class="desk-head" style="margin-top:10px;margin-bottom:6px;">
                 <h3 style="font-size:13.5px;">随手记</h3>
                 <small id="note-status">仅存本机</small>
               </div>
-              <textarea class="quick-note" id="quick-note" placeholder="临时备忘，自动保存在本地..."></textarea>
+              <textarea class="quick-note" id="quick-note" placeholder="记点什么，会自动保存…"></textarea>
             </section>
           </div>
 
-          <!-- Compact Interactive Desktop Widget Card (Drag or Click modules onto the widget!) -->
+          <!-- Desktop widget: contents, order and size -->
           <section class="desk-card widget-studio-card">
             <div class="desk-head" style="margin-bottom:8px;">
               <h3>桌面摆件</h3>
-              <small id="widget-attach-hint">拖进左侧预览或点击，直接挂到摆件上</small>
+              <small id="widget-attach-hint">点一下添加或移除，拖动调整顺序</small>
             </div>
             <div class="widget-studio-row">
-              <div class="widget-preview-stage" id="widget-preview-stage" title="将右侧标签拖到这里，直接挂载到桌面摆件"></div>
+              <div class="widget-preview-stage" id="widget-preview-stage" title="也可以把右侧的标签拖到这里"></div>
               <div class="widget-studio-controls">
-                <div class="chip-row" id="widget-attach-chips">
-                  ${ATTACH_OPTIONS.map(
-                    (o) => `<button class="chip-toggle" draggable="true" data-attach-chip="${o.key}">+ ${o.label}</button>`
-                  ).join("")}
-                </div>
-                <div style="display:flex;gap:8px;align-items:center;">
-                  <div class="seg-picker" id="widget-size-picker">
-                    <button data-wsize="0">小</button>
-                    <button data-wsize="1" class="active">标准</button>
-                    <button data-wsize="2">大</button>
-                  </div>
-                  <button class="btn-primary" id="btn-open-widget-desk" style="flex:1;padding:7px 14px;font-size:12.5px;">显示桌面摆件</button>
+                <div class="chip-row" id="widget-attach-chips"></div>
+                <div class="studio-foot">
+                  <label class="w-size"><span>大小</span>
+                    <input type="range" id="widget-scale" min="42" max="116" step="1" aria-label="摆件大小" /><b id="widget-scale-val"></b></label>
+                  <button class="btn-primary" id="btn-open-widget-desk" style="padding:7px 14px;font-size:12.5px;">显示 / 隐藏</button>
                 </div>
               </div>
             </div>
@@ -515,6 +485,31 @@ function wireStaticEvents() {
     playSnap(ui.state?.desk?.theme || 0);
     dispatch("desk_pom_reset");
   });
+  document.getElementById("pom-presets").addEventListener("click", (ev) => {
+    const minutes = Number(ev.target.closest("[data-pom-min]")?.dataset.pomMin);
+    if (!minutes || ui.state?.desk?.running) return;
+    playSnap(ui.state?.desk?.theme || 0);
+    dispatch("desk_pom_set", { minutes });
+  });
+  document.getElementById("pom-remind").addEventListener("change", (ev) => {
+    dispatch("save_config", { config: { pom_remind: ev.target.value } });
+  });
+  document.getElementById("todo-foot").addEventListener("click", async (ev) => {
+    clearTimeout(ui.clearedTimer);
+    playSnap(ui.state?.desk?.theme || 0);
+    if (ev.target.closest("[data-todo='clear']")) {
+      const res = await performAction("desk_tasks_clear_done");
+      ui.cleared = res?.removed || 0;
+      ui.clearedTimer = setTimeout(() => {
+        ui.cleared = 0;
+        if (ui.state) updateDesk(ui.state);
+      }, 8000);
+      applyState(res?.state || (await fetchState()));
+    } else if (ev.target.closest("[data-todo='undo']")) {
+      ui.cleared = 0;
+      await dispatch("desk_tasks_undo_clear");
+    }
+  });
 
   // Todo list
   const todoInput = document.getElementById("todo-input");
@@ -559,6 +554,7 @@ function wireStaticEvents() {
   const noteEl = document.getElementById("quick-note");
   noteEl.addEventListener("input", () => {
     ui.noteDirty = true;
+    fitNote();
     document.getElementById("note-status").textContent = "保存中...";
     clearTimeout(ui.noteSaveTimer);
     ui.noteSaveTimer = setTimeout(async () => {
@@ -569,49 +565,48 @@ function wireStaticEvents() {
     }, 550);
   });
 
-  // Drag OR Click info chips directly onto the Desktop Widget preview!
-  const toggleWidgetAttach = async (key) => {
-    const cur = (ui.state?.desk?.widget_modules || []).filter((k) => ["pomodoro", "todo", "note", "charts"].includes(k));
-    const idx = cur.indexOf(key);
-    if (idx >= 0) cur.splice(idx, 1);
-    else cur.push(key);
-    playSnap(ui.state?.desk?.theme || 0);
-    await dispatch("desk_widget_config", { widget_modules: cur });
+  // Widget contents: click to add or remove, drag to reorder or onto the preview
+  const chips = document.getElementById("widget-attach-chips");
+  const stage = document.getElementById("widget-preview-stage");
+  const overStage = (ev) => {
+    const r = stage.getBoundingClientRect();
+    return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
   };
-
-  document.getElementById("widget-attach-chips").addEventListener("click", (ev) => {
-    const chip = ev.target.closest("[data-attach-chip]");
-    if (chip) toggleWidgetAttach(chip.dataset.attachChip);
-  });
-  document.getElementById("widget-attach-chips").addEventListener("dragstart", (ev) => {
-    const chip = ev.target.closest("[data-attach-chip]");
-    if (chip) ev.dataTransfer.setData("text/plain", chip.dataset.attachChip);
-  });
-  const dropStage = document.getElementById("widget-preview-stage");
-  dropStage.addEventListener("dragover", (ev) => {
-    ev.preventDefault();
-    dropStage.classList.add("drop-active");
-  });
-  dropStage.addEventListener("dragleave", () => dropStage.classList.remove("drop-active"));
-  dropStage.addEventListener("drop", async (ev) => {
-    ev.preventDefault();
-    dropStage.classList.remove("drop-active");
-    const key = ev.dataTransfer.getData("text/plain");
-    if (["pomodoro", "todo", "note", "charts"].includes(key)) {
-      const cur = (ui.state?.desk?.widget_modules || []).filter((k) => ["pomodoro", "todo", "note", "charts"].includes(k));
-      if (!cur.includes(key)) {
-        cur.push(key);
-        playSnap(ui.state?.desk?.theme || 0);
-        await dispatch("desk_widget_config", { widget_modules: cur });
-      }
-    }
-  });
-
-  document.getElementById("widget-size-picker").addEventListener("click", (ev) => {
-    const btn = ev.target.closest("[data-wsize]");
-    if (!btn) return;
+  const setModules = (keys) => {
     playSnap(ui.state?.desk?.theme || 0);
-    dispatch("desk_widget_config", { size: Number(btn.dataset.wsize) });
+    return dispatch("desk_widget_config", { widget_modules: keys });
+  };
+  chips.addEventListener("click", (ev) => {
+    const key = ev.target.closest("[data-attach-chip]")?.dataset.attachChip;
+    if (!key) return;
+    const cur = attachedModules(ui.state.desk);
+    setModules(cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]);
+  });
+  ui.chipSorter = makeSortable(chips, {
+    item: "[data-attach-chip]",
+    onMove: (_el, ev) => stage.classList.toggle("drop-active", overStage(ev)),
+    onDrop: (el, ev) => {
+      stage.classList.remove("drop-active");
+      const key = el.dataset.attachChip;
+      const cur = attachedModules(ui.state.desk);
+      const shown = [...chips.children].map((n) => n.dataset.attachChip);
+      const next = shown.filter((k) => cur.includes(k) || k === key);
+      // An unused chip joins when dropped on the preview or in among the used ones.
+      if (ev && (cur.includes(key) || shown.indexOf(key) < cur.length)) setModules(next);
+      else if (ev && overStage(ev)) setModules([...cur, key]);
+      else updateChips(ui.state.desk);
+    },
+  });
+
+  const scale = document.getElementById("widget-scale");
+  scale.addEventListener("input", () => {
+    ui.scaling = true;
+    showScale(Number(scale.value) / 100);
+    tellPeers({ type: "scale", value: Number(scale.value) / 100 });
+  });
+  scale.addEventListener("change", async () => {
+    ui.scaling = false;
+    await dispatch("desk_widget_config", { scale: Number(scale.value) / 100 });
   });
   document.getElementById("btn-open-widget-desk").addEventListener("click", openWidgetWindow);
 
@@ -661,8 +656,7 @@ async function openWidgetWindow() {
     await dispatch("desk_widget_config", { widget_open: Boolean(open) });
   } else {
     const theme = ui.state?.desk?.theme ?? 0;
-    const size = ui.state?.desk?.size ?? 1;
-    window.open(`/widget.html?theme=${theme}&size=${size}`, "_blank", "width=380,height=620");
+    window.open(`/widget.html?theme=${theme}`, "_blank", "width=400,height=720");
   }
 }
 
@@ -687,12 +681,14 @@ function updateHero(state) {
   document.getElementById("hero-kicker").textContent = live.paused
     ? "提醒已暂停"
     : live.focus_left > 0
-    ? `临时专注剩余 ${fmtClock(live.focus_left)}`
+    ? `免打扰还剩 ${fmtClock(live.focus_left)}`
     : live.idle_paused
-    ? "无操作，已暂停计时"
+    ? "你没有在操作，计时已暂停"
+    : state.desk.holding
+    ? "距离下次休息 · 番茄钟期间先不打扰"
     : "距离下次休息";
   document.getElementById("hero-digits").textContent = fmtClock(live.estimate);
-  document.getElementById("hero-mode-tag").textContent = state.config.strategy === "fixed" ? "固定计时" : "自适应计时";
+  document.getElementById("hero-mode-tag").textContent = state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时";
 
   const tasks = state.desk.tasks || [];
   const activeTask = state.desk.active_task >= 0 ? tasks[state.desk.active_task] : null;
@@ -746,7 +742,7 @@ function updateMainBody(state) {
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
       <div style="font-size:12px;opacity:0.7;">
-        ${live.rest.milestone ? "已达建议休息时长，恢复操作后会自动结束" : `已休息 ${live.rest.elapsed} 秒 / 目标 ${live.rest.target} 秒`}
+        ${live.rest.milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`}
       </div>
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="complete">${live.rest.milestone ? "结束休息" : "提前结束"}</button>
@@ -763,9 +759,9 @@ function updateMainBody(state) {
   document.getElementById("scene-tile").textContent = taskIcon(live.coarse_task);
   document.getElementById("scene-title").textContent = sig.scene?.title || live.coarse_task;
   const subParts = [sig.scene?.evidence, sig.scene?.detail].filter(Boolean);
-  document.getElementById("scene-sub").textContent = subParts.join(" · ") || "按当前应用与输入估算";
+  document.getElementById("scene-sub").textContent = subParts.join(" · ") || "根据当前应用和操作判断";
 
-  document.getElementById("btn-toggle-capture").textContent = sig.capture_requested ? `采样中` : "开启屏幕采样";
+  document.getElementById("btn-toggle-capture").textContent = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
   const showCharts = state.desk.show_charts !== false;
   document.getElementById("btn-toggle-charts").textContent = showCharts ? "收起曲线" : "显示曲线";
   document.getElementById("signals-grid").classList.toggle("hidden", !showCharts);
@@ -803,9 +799,9 @@ function updateMainBody(state) {
 
   updateLoadShares(theme, (live.shares || []).filter((s) => s.ratio > 0.005));
 
-  document.getElementById("reason-box").textContent = live.reason || "按本地画面与输入节奏持续估算。";
+  document.getElementById("reason-box").textContent = live.reason || "正在根据画面和操作估算。";
   const debtBanner = document.getElementById("debt-banner");
-  if (st.debt_note) {
+  if (st.debt_note && !(live.reason || "").includes(st.debt_note)) {
     debtBanner.textContent = st.debt_note;
     debtBanner.classList.remove("hidden");
   } else {
@@ -840,12 +836,12 @@ function updateLoadShares(theme, shares) {
     }
     seg.style.flexGrow = s.ratio;
     seg.style.background = loadColor(theme, s.name);
-    seg.title = `${s.name} ${Math.round(s.ratio * 100)}%`;
+    seg.title = `${loadName(s.name)} ${Math.round(s.ratio * 100)}%`;
   });
   setHTML(
     document.getElementById("load-legend"),
     shares
-      .map((s) => `<span><i style="background:${loadColor(theme, s.name)}"></i>${esc(s.name)} <b>${Math.round(s.ratio * 100)}%</b></span>`)
+      .map((s) => `<span><i style="background:${loadColor(theme, s.name)}"></i>${esc(loadName(s.name))} <b>${Math.round(s.ratio * 100)}%</b></span>`)
       .join("")
   );
 }
@@ -894,6 +890,44 @@ function updateBanners(state) {
   }
 }
 
+/** Used modules first and in their order on the widget; the rest follow. */
+function updateChips(desk) {
+  if (ui.chipSorter?.active) return;
+  const cur = attachedModules(desk);
+  const keys = [...cur, ...Object.keys(MODULES).filter((k) => !cur.includes(k))];
+  const box = document.getElementById("widget-attach-chips");
+  const html = keys
+    .map((k) => `<button class="chip-toggle ${cur.includes(k) ? "on" : ""}" data-attach-chip="${k}">${cur.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
+    .join("");
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+function showScale(scale) {
+  const pct = Math.round(scale * 100);
+  document.getElementById("widget-scale").value = pct;
+  document.getElementById("widget-scale-val").textContent = `${pct}%`;
+}
+
+/** The note grows with its text inside a card of fixed height, but always leaves room for the to-dos. */
+function fitNote() {
+  const note = document.getElementById("quick-note");
+  const list = document.getElementById("todo-list");
+  if (!list.offsetParent) return;
+  if (matchMedia("(max-width: 1019px)").matches) {
+    note.style.maxHeight = ui.noteFit = "";
+    return;
+  }
+  const card = note.parentElement;
+  const key = [note.value, list.innerHTML, card.clientWidth, card.clientHeight].join("|");
+  if (key === ui.noteFit) return;
+  ui.noteFit = key;
+  note.style.maxHeight = "68px"; // measured at its smallest, the pair cannot overflow the card
+  const room = list.offsetHeight + note.offsetHeight;
+  const rows = [...list.children];
+  const need = rows.length ? rows.at(-1).offsetTop + rows.at(-1).offsetHeight - rows[0].offsetTop : 0;
+  note.style.maxHeight = `${Math.round(Math.max(68, room * 0.45, room - Math.max(90, need + 6)))}px`;
+}
+
 function updateDesk(state) {
   const desk = state.desk;
   const theme = desk.theme % 4;
@@ -908,7 +942,16 @@ function updateDesk(state) {
   } else if (!desk.running || desk.left > 5) {
     ui.lastPomTick = -1;
   }
-  document.getElementById("btn-pom-toggle").textContent = desk.running ? "暂停" : "开始";
+  const fresh = !desk.running && desk.left >= desk.minutes * 60;
+  document.getElementById("btn-pom-toggle").textContent = desk.running ? "暂停" : fresh ? "开始" : "继续";
+  document.querySelectorAll("[data-pom-min]").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.pomMin) === desk.minutes);
+    b.disabled = desk.running;
+  });
+  const remind = document.getElementById("pom-remind");
+  const mode = state.config.pom_remind || "smart";
+  if (document.activeElement !== remind) remind.value = mode;
+  document.getElementById("pom-remind-help").textContent = POM_REMIND_HELP[mode];
 
   const tasks = desk.tasks || [];
   const doneCount = tasks.filter((t) => t.done).length;
@@ -927,6 +970,11 @@ function updateDesk(state) {
         .join("")
     : `<div class="scene-sub" style="text-align:center;padding:14px 4px;">暂无待办</div>`;
   setHTML(document.getElementById("todo-list"), todoHTML);
+  setHTML(
+    document.getElementById("todo-foot"),
+    ui.cleared ? `<span>已清除 ${ui.cleared} 条</span><button class="link-btn" data-todo="undo">撤销</button>`
+      : doneCount ? `<button class="link-btn" data-todo="clear">清除已完成（${doneCount}）</button>` : ""
+  );
   ui.popTodo = -1;
 
   const noteEl = document.getElementById("quick-note");
@@ -934,17 +982,9 @@ function updateDesk(state) {
     noteEl.value = desk.note || "";
   }
 
-  // Update attach chips & zero-flicker sculptural preview in Widget Studio
-  const attached = new Set((desk.widget_modules || []).filter((k) => ["pomodoro", "todo", "note", "charts"].includes(k)));
-  document.querySelectorAll("[data-attach-chip]").forEach((btn) => {
-    const on = attached.has(btn.dataset.attachChip);
-    btn.classList.toggle("on", on);
-    const lbl = ATTACH_OPTIONS.find((o) => o.key === btn.dataset.attachChip)?.label || "";
-    btn.textContent = on ? `✓ ${lbl}` : `+ ${lbl}`;
-  });
-  document.querySelectorAll("#widget-size-picker [data-wsize]").forEach((b) => {
-    b.classList.toggle("active", Number(b.dataset.wsize) === desk.size);
-  });
+  fitNote();
+  updateChips(desk);
+  if (!ui.scaling) showScale(desk.scale ?? 1);
 
   const stage = document.getElementById("widget-preview-stage");
   const wData = {
@@ -978,30 +1018,87 @@ function recapCard(state) {
     </ul>`;
 }
 
+const HOUR_VIEWS = {
+  load: { name: "用眼量", help: "额外负担：看小字、画面偏亮、操作密集等让眼睛更累，折算成时间叠在上面。" },
+  intensity: { name: "费眼程度", help: "柱子越高越费眼。1.4 倍表示用 1 分钟，相当于平常看 1.4 分钟。" },
+  accept: { name: "休息意愿", help: "这个时段提醒你时，你愿意去休息的比例。" },
+};
+
+/** Column heights are fractions of the plot; `parts` stack from the baseline up. */
+function hourColumns(prof, metric, today) {
+  const at = (list, h) => Number(list?.[h]) || 0;
+  if (metric !== "load") {
+    const list = metric === "accept" ? prof.accept_rate : prof.intensity;
+    // Load is never below the time itself, so 1× is the floor and only the excess is drawn.
+    const top = metric === "accept" ? 1 : Math.max(1.5, ...(list || []).map((v) => Number(v) || 0));
+    return {
+      top: metric === "accept" ? "100%" : `${top.toFixed(1)} 倍`,
+      cols: Array.from({ length: 24 }, (_, h) => {
+        const v = list?.[h];
+        if (v == null) return { parts: [], tip: "记录还不够" };
+        return metric === "accept"
+          ? { parts: [v], tip: `${Math.round(v * 100)}% 愿意休息` }
+          : { parts: [(v - 1) / (top - 1)], tip: `费眼程度 ${v.toFixed(2)} 倍` };
+      }),
+    };
+  }
+  const load = prof.avg_hours || today || [];
+  const rows = Array.from({ length: 24 }, (_, h) => {
+    const use = at(prof.avg_use_s, h);
+    return use ? { use, extra: at(prof.avg_extra_s, h) } : { use: at(load, h), extra: 0, old: true };
+  });
+  const top = Math.max(900, Math.ceil(Math.max(...rows.map((r) => r.use + r.extra)) / 900) * 900);
+  return {
+    top: fmtMins(top),
+    cols: rows.map((r) => {
+      if (!r.use) return { parts: [], tip: "没有记录" };
+      const tip = r.old ? `总负荷 ${fmtDur(r.use)}` : `用眼 ${fmtDur(r.use)} · 额外负担 +${fmtDur(r.extra)}`;
+      return { parts: [r.use / top, r.extra / top], tip };
+    }),
+  };
+}
+
 function hoursCard(state) {
   const an = state.analytics;
   const prof = (ui.profileRange === 30 ? an.peak_30 : an.peak_7) || an.peak_7 || {};
   const metric = ui.profileMetric;
-  const series = (metric === "intensity" ? prof.intensity : metric === "accept" ? prof.accept_rate : prof.avg_hours || an.today_hours) || [];
-  const max = metric === "accept" ? 1 : Math.max(1e-6, ...series.map((v) => Number(v) || 0));
+  const view = HOUR_VIEWS[metric];
+  const [base, over] = pairColors(state.desk.theme);
+  const { cols, top } = hourColumns(prof, metric, an.today_hours);
   const peaks = new Set(prof.peaks || []);
-  const label = (v) => (metric === "accept" ? `${Math.round(v * 100)}%` : metric === "intensity" ? `${v.toFixed(2)}×` : fmtDur(v));
   const hh = (h) => String(h).padStart(2, "0");
-  const bars = Array.from({ length: 24 }, (_, h) => {
-    const v = Number(series[h]) || 0;
-    const tip = `${hh(h)}:00–${hh(h + 1)}:00 · ${v > 0 ? label(v) : "暂无记录"}`;
-    return `<div class="bar24-col ${peaks.has(h) ? "peak" : ""}" data-tip="${tip}" style="--i:${h}">
-      <div class="bar24-plot"><div class="bar24-fill ${v > 0 ? "" : "empty"}" style="height:${v > 0 ? Math.max(4, (v / max) * 100).toFixed(1) : 0}%"></div></div>
-      <span class="bar24-lbl">${h % 4 === 0 ? hh(h) : ""}</span>
-    </div>`;
-  }).join("");
+  const bars = cols
+    .map(({ parts, tip }, h) => {
+      const fills = parts
+        .map((v, i) => (v > 0.004 ? `<i style="height:${Math.max(1.5, v * 100).toFixed(1)}%;background:${i ? over : base}"></i>` : ""))
+        .reverse()
+        .join("");
+      return `<div class="bar24-col ${peaks.has(h) ? "peak" : ""}" data-tip="${hh(h)}:00–${hh(h + 1)}:00 · ${tip}" style="--i:${h}">
+        <div class="bar24-plot"><div class="bar24-fill">${fills}</div></div>
+        <span class="bar24-lbl">${h % 4 === 0 || peaks.has(h) ? hh(h) : ""}</span>
+      </div>`;
+    })
+    .join("");
+  const legend = metric === "load"
+    ? `<span><i style="background:${base}"></i>用眼时长</span><span><i style="background:${over}"></i>额外负担</span>`
+    : "";
   return `
     <div class="desk-head"><h3>分时用眼统计</h3>${seg("prange", [[7, "近 7 天"], [30, "近 30 天"]], ui.profileRange)}</div>
     <div class="hours-sub">
-      <span class="scene-sub"><i class="peak-key"></i>用眼高峰时段：<b>${esc(prof.peak_text || "统计中")}</b></span>
-      ${seg("pmetric", [["load", "累计负荷"], ["intensity", "单位强度"], ["accept", "接受率"]], metric)}
+      <span class="scene-sub">最费眼的时段：<b>${esc(prof.peak_text || "统计中")}</b></span>
+      ${seg("pmetric", Object.entries(HOUR_VIEWS).map(([k, v]) => [k, v.name]), metric)}
     </div>
-    <div class="bar24">${bars}</div>`;
+    <div class="bar24" data-top="${top}">${bars}</div>
+    <div class="load-legend hours-legend">${legend}<span class="scene-sub">${metric === "load" ? "每小时平均。" : ""}${view.help}</span></div>`;
+}
+
+/** What a stretch of work cost beyond its length, in words. */
+function extraLoad(delta = {}) {
+  const parts = ["near", "glare", "dynamic", "interaction"]
+    .filter((k) => delta[k] >= 5)
+    .sort((a, b) => delta[b] - delta[a])
+    .map((k) => `${PLAIN_DOM[k]} +${fmtDur(delta[k])}`);
+  return parts.length ? `额外负担：${parts.join("，")}` : "没有明显的额外负担";
 }
 
 function timelineCard(state) {
@@ -1051,7 +1148,7 @@ function timelineCard(state) {
                     selected.kind === "segment"
                       ? `<div><b>${esc(selected.start_label)} · ${esc(selected.task)}</b>（${fmtDur(selected.duration_s)}）</div>
                          <div style="margin-top:4px;color:var(--muted);">
-                           小字阅读 +${Math.round(selected.load_delta?.near || 0)}s · 亮区 +${Math.round(selected.load_delta?.glare || 0)}s · 画面变化 +${Math.round(selected.load_delta?.dynamic || 0)}s · 操作 +${Math.round(selected.load_delta?.interaction || 0)}s
+                           ${extraLoad(selected.load_delta)}
                          </div>
                          ${(selected.notes || []).length ? `<div style="margin-top:4px;">${selected.notes.map((n) => `<div>• ${esc(n)}</div>`).join("")}</div>` : ""}
                          <div class="tl-fb-row">
@@ -1073,13 +1170,13 @@ function habitsCard(state) {
   const rows = (state.analytics.timing_rows || [])
     .map((r) => {
       const pct = Math.round((r.posterior ?? 0) * 100);
-      return `<div class="accept-row"><span>${esc(PLAIN_TRIGGER[r.trigger] || r.label)}</span>
+      return `<div class="accept-row"><span>${esc(r.label)}</span>
         <div class="tl-bar-track"><div class="tl-bar-fill" style="width:${pct}%;background:var(--accent)"></div></div>
         <b>${pct}%</b><span class="tl-time">${r.resolved || 0} 次</span></div>`;
     })
     .join("");
   return `${recapCard(state)}
-    <div class="desk-head" style="margin-top:18px;"><h3>不同时机的休息接受率</h3></div>
+    <div class="desk-head" style="margin-top:18px;"><h3>什么时候提醒，你更愿意休息</h3></div>
     <div class="accept-rows">${rows || '<span class="scene-sub">有提醒记录后显示。</span>'}</div>`;
 }
 
@@ -1122,6 +1219,8 @@ function growBars(on) {
   if (on) document.querySelectorAll(".bar24").forEach((el) => replay(el, "grow"));
 }
 
+const progress = (m, min, unit) => `已有 ${m?.samples || 0} ${unit}${(m?.samples || 0) < (m?.min_samples || min) ? `，到 ${m?.min_samples || min} 次后启用` : ""}`;
+
 function renderAnalyticsView(state) {
   const host = document.getElementById("view-analytics");
   if (!host.querySelector(".analytics-grid")) {
@@ -1142,19 +1241,19 @@ function renderAnalyticsView(state) {
   setHTML(document.getElementById("analytics-more"), `
         <section class="desk-card">
           <div class="desk-head">
-            <h3>不同时机的休息接受率</h3>
-            <small>优先在更容易接受的时机提醒</small>
+            <h3>什么时候提醒，你更愿意休息</h3>
+            <small>以后会优先选这些时候</small>
           </div>
           <table class="data-table">
-            <thead><tr><th>时机</th><th>接受率</th><th>次数</th><th>提前触发</th></tr></thead>
+            <thead><tr><th>时机</th><th>愿意休息</th><th>提醒过</th><th>最早什么时候提醒</th></tr></thead>
             <tbody>
               ${(an.timing_rows || [])
                 .map(
                   (r) => `<tr>
-                    <td>${esc(PLAIN_TRIGGER[r.trigger] || r.label)}</td>
+                    <td>${esc(r.label)}</td>
                     <td><b>${Math.round((r.posterior ?? 0) * 100)}%</b></td>
                     <td>${r.resolved || 0} 次</td>
-                    <td>${Math.round((r.pre_due_gate ?? 0.85) * 100)}%</td>
+                    <td>${r.trigger === "threshold" || r.pre_due_gate > 1 ? "到时间再提醒" : `负荷到 ${Math.round((r.pre_due_gate ?? 0.85) * 100)}%`}</td>
                   </tr>`
                 )
                 .join("")}
@@ -1164,20 +1263,20 @@ function renderAnalyticsView(state) {
 
         <section class="desk-card">
           <div class="desk-head">
-            <h3>习惯学习状态</h3>
-            <small>${esc(ml.mode || "仅记录")}</small>
+            <h3>软件学到了什么</h3>
+            <small>${esc(ml.mode || "只学习，不改变提醒")}</small>
           </div>
           <div class="ml-card-item">
-            <b>提醒接受预测</b> · 已收集 ${ml.accept?.samples || 0} / ${ml.accept?.min_samples || 20} 次
-            <div class="scene-sub">准确度 ${ml.accept?.accuracy != null ? `${Math.round(ml.accept.accuracy * 100)}%` : "积累中"}</div>
+            <b>你会不会接受提醒</b> · ${progress(ml.accept, 20, "次回应")}
+            <div class="scene-sub">${ml.accept?.accuracy != null ? `猜对了 ${Math.round(ml.accept.accuracy * 100)}%` : "记录够了才会开始判断"}</div>
           </div>
           <div class="ml-card-item">
-            <b>休息节奏偏好</b> · 已收集 ${ml.threshold?.samples || 0} / ${ml.threshold?.min_samples || 15} 次
-            <div class="scene-sub">当前建议倍率 ${ml.last_threshold_mult != null ? `${Number(ml.last_threshold_mult).toFixed(2)}×` : "1.00×"}</div>
+            <b>你适合多久休息一次</b> · ${progress(ml.threshold, 15, "次休息")}
+            <div class="scene-sub">建议间隔为你设定时间的 ${Math.round((ml.last_threshold_mult ?? 1) * 100)}%</div>
           </div>
           <div class="ml-card-item">
-            <b>场景识别修正</b> · 已修正 ${ml.task?.samples || 0} 段
-            <div class="scene-sub">点选左侧时间线记录可修正识别结果</div>
+            <b>你在做什么</b> · 你确认或改过 ${ml.task?.samples || 0} 段
+            <div class="scene-sub">认错时，在使用时间线里点那一段就能改</div>
           </div>
         </section>`);
 }
@@ -1229,36 +1328,42 @@ function renderSettingsView(state) {
 
     <div class="settings-grid">
       <section class="desk-card">
-        <div class="desk-head"><h3>计时与休息</h3><small>默认最长休息 2 分钟</small></div>
+        <div class="desk-head"><h3>计时与休息</h3></div>
         <div class="form-row">
           <span>计时方式</span>
           <select id="cfg-strategy">
-            <option value="adaptive" ${c.strategy !== "fixed" ? "selected" : ""}>自适应负荷</option>
-            <option value="fixed" ${c.strategy === "fixed" ? "selected" : ""}>固定间隔</option>
+            <option value="adaptive" ${c.strategy !== "fixed" ? "selected" : ""}>按用眼负荷调整</option>
+            <option value="fixed" ${c.strategy === "fixed" ? "selected" : ""}>固定时间</option>
           </select>
         </div>
-        ${stepField("adaptive_min", "基准用眼时长", Math.round((c.adaptive_s || 1800) / 60), 10, 90, 5, "分")}
-        ${stepField("max_break_s", "最大休息时长", c.max_break_s ?? 120, 45, 300, 15, "秒")}
-        ${stepField("effective_break_s", "有效休息门槛", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
-        ${stepField("return_prompt_min", "离开多久回来询问是否休息", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
-        ${stepField("visual_percent", "画面分析权重", c.visual_percent ?? 100, 0, 150, 10, "%")}
-      </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>提醒时机与习惯</h3><small>数据仅保存在本地</small></div>
-        ${checkField("pre_due", "临近休息时趁操作空档提醒", c.pre_due !== false, "切窗口、停手或暂停视频时顺便提醒")}
-        ${checkField("auto_end_rest", "休息够时长后恢复操作自动结束", c.auto_end_rest !== false)}
-        ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
-        ${checkField("game_cue", "游戏中停手空当轻提醒", c.game_cue !== false)}
-        ${checkField("hourly_adapt", "按高峰时段微调提醒灵敏度", Boolean(c.hourly_adapt), "默认关闭，仅展示统计")}
-        ${checkField("ml_assist", "启用本地习惯预测辅助提醒", Boolean(c.ml_assist), "默认仅观察，不直接改动提醒")}
-      </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>声音与画面采样</h3></div>
-        ${checkField("sound", "启用提示音", c.sound !== false)}
+        ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分")}
+        ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒")}
+        ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
+        ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
+        ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
         <div class="form-row">
-          <div><div>提示音色</div><div class="scene-sub">为「${WORLDS[curTheme].name}」单独记住，切换主题后仍保留</div></div>
+          <div><div>番茄钟期间的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒；番茄钟结束时会建议休息</div></div>
+          <select id="cfg-pom_remind">
+            ${POM_REMIND.map(([v, name]) => `<option value="${v}" ${(c.pom_remind || "smart") === v ? "selected" : ""}>${name}</option>`).join("")}
+          </select>
+        </div>
+      </section>
+
+      <section class="desk-card">
+        <div class="desk-head"><h3>什么时候提醒</h3><small>习惯数据只存在这台电脑上</small></div>
+        ${checkField("pre_due", "快到时间时，趁你停手提醒", c.pre_due !== false, "比如刚切换窗口、停下打字或暂停视频")}
+        ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
+        ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
+        ${checkField("game_cue", "游戏中停手时，用提示音提醒", Boolean(c.game_cue), "连续 10 秒没操作才响一次，不弹窗，也不影响全屏")}
+        ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
+        ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
+      </section>
+
+      <section class="desk-card">
+        <div class="desk-head"><h3>声音与画面</h3></div>
+        ${checkField("sound", "播放提示音", c.sound !== false)}
+        <div class="form-row">
+          <div><div>提示音色</div><div class="scene-sub">每个主题各记一种，当前是「${WORLDS[curTheme].name}」</div></div>
           <div style="display:flex;gap:6px;align-items:center;">
             <select id="cfg-sound_preset">
               ${presets.map((p) => `<option value="${p.code}" ${c.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
@@ -1268,26 +1373,30 @@ function renderSettingsView(state) {
         </div>
         ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
         ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
-        ${checkField("motion", "界面与背景动效", c.motion !== false, "关闭后背景、摆件和切换动画都会静止")}
-        ${checkField("visual_trial", "启用本地画面亮度与文字分析", c.visual_trial !== false, "不保存任何截图")}
-        ${checkField("capture_games", "游戏窗口参与低频亮度分析", c.capture_games !== false)}
+        ${checkField("motion", "播放动画", c.motion !== false, "关闭后背景、摆件和切换效果都会静止")}
+        ${checkField("visual_trial", "把画面内容计入负荷", c.visual_trial !== false, "看小字、画面偏亮时会早些提醒；不保存截图")}
+        ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
       </section>
 
       <section class="desk-card">
-        <div class="desk-head"><h3>不提醒的应用</h3><small>无需联网 · 不用摄像头</small></div>
-        <div class="scene-sub" style="margin-bottom:7px;">输入进程名（逗号分隔），这些应用前台时不弹窗：</div>
+        <div class="desk-head"><h3>不提醒的应用</h3></div>
+        <div class="scene-sub" style="margin-bottom:7px;">使用这些应用时不提醒，也不分析画面。填程序名，用逗号隔开：</div>
         <input type="text" class="field-input" id="cfg-exclude" style="width:100%;margin-bottom:10px;" value="${esc((c.exclude || []).join(", "))}" placeholder="例如：obs64.exe, zoom.exe" />
         ${
           ui.apps.length
-            ? `<div class="scene-sub" style="margin-bottom:6px;">点击快速加入：</div>
+            ? `<div class="scene-sub" style="margin-bottom:6px;">正在运行，点一下加入：</div>
                <div class="chip-row" style="margin-bottom:12px;">
                  ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-add-excl="${esc(a)}">+ ${esc(a)}</button>`).join("")}
                </div>`
             : ""
         }
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:auto;padding-top:10px;border-top:1px solid var(--line);">
-          <button type="button" class="btn-ghost" id="btn-reset-learning">重置习惯记录</button>
-          <div style="display:flex;align-items:center;gap:10px;">
+        <div class="scene-sub reset-note" id="reset-note"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 10px;">
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn-ghost" data-reset="reset_config">恢复默认设置</button>
+            <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
             <span class="scene-sub" id="settings-save-msg">${esc(ui.settingsSavedMsg)}</span>
             <button type="button" class="btn-primary" id="btn-save-settings" style="padding:8px 18px;">保存设置</button>
           </div>
@@ -1350,17 +1459,25 @@ function renderSettingsView(state) {
       previewSound();
       return;
     }
-    if (ev.target.closest("#btn-reset-learning")) {
-      await dispatch("reset_learning");
-      ui.settingsSavedMsg = "已重置习惯记录";
-      document.getElementById("settings-save-msg").textContent = ui.settingsSavedMsg;
+    const reset = ev.target.closest("[data-reset]");
+    if (reset) {
+      const kind = reset.dataset.reset;
+      const confirmed = ui.armed === kind;
+      armReset(confirmed ? "" : kind);
+      if (!confirmed) return;
+      const res = await dispatch(kind);
+      ui.settingsSavedMsg = RESETS[kind].done;
+      renderSettingsView(res?.state || ui.state);
       return;
     }
+    if (ui.armed) armReset("");
     if (ev.target.closest("#btn-save-settings")) {
       const excl = document.getElementById("cfg-exclude").value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
       const patch = {
         strategy: document.getElementById("cfg-strategy").value,
         adaptive_s: Number(document.getElementById("cfg-adaptive_min").value) * 60,
+        fixed_s: Number(document.getElementById("cfg-adaptive_min").value) * 60,
+        pom_remind: document.getElementById("cfg-pom_remind").value,
         max_break_s: Number(document.getElementById("cfg-max_break_s").value),
         effective_break_s: Number(document.getElementById("cfg-effective_break_s").value),
         return_prompt_s: Number(document.getElementById("cfg-return_prompt_min").value) * 60,
@@ -1386,6 +1503,30 @@ function renderSettingsView(state) {
       document.getElementById("settings-save-msg").textContent = ui.settingsSavedMsg;
     }
   };
+}
+
+const RESETS = {
+  reset_config: {
+    label: "恢复默认设置",
+    ask: "计时、提醒、声音和动画会回到默认值。习惯记录、统计、待办、便签、主题、不提醒的应用和屏幕分析授权都会保留。",
+    done: "已恢复默认设置",
+  },
+  reset_learning: {
+    label: "重置习惯记录",
+    ask: "软件学到的提醒偏好和活动偏好会清空，无法撤销。设置不变。",
+    done: "已重置习惯记录",
+  },
+};
+
+/** Both resets need a second click on the same button; what it does is spelled out meanwhile. */
+function armReset(kind) {
+  ui.armed = kind;
+  document.querySelectorAll("[data-reset]").forEach((b) => {
+    const on = b.dataset.reset === kind;
+    b.classList.toggle("is-danger", on);
+    b.textContent = on ? "确定，继续" : RESETS[b.dataset.reset].label;
+  });
+  document.getElementById("reset-note").textContent = RESETS[kind]?.ask || "";
 }
 
 /** Swap themes with a circle that opens from the pointer. */
@@ -1449,6 +1590,7 @@ async function boot() {
   ui.inTauri = await isTauri();
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
+  new ResizeObserver(fitNote).observe(document.getElementById("quick-note").parentElement);
   document.addEventListener("visibilitychange", () => document.body.classList.toggle("asleep", document.hidden));
   await initBridge();
 
@@ -1465,9 +1607,9 @@ async function boot() {
     if (btn) btn.click();
   }
 
-  setInterval(async () => {
-    applyState(await fetchState());
-  }, 1000);
+  const refresh = async () => applyState(await fetchState());
+  onPeer((msg) => msg.type === "changed" && refresh());
+  setInterval(refresh, 1000);
 }
 
 boot();

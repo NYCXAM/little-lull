@@ -1,444 +1,387 @@
 /**
- * Floating Transparent Organic Desktop Widget Controller (widget.html).
- * - True alpha-transparent frameless window (ZERO solid rectangle background)
- * - In-place SVG patching every second -> 60fps continuous Vinyl rotation with ZERO flicker!
- * - Organic World-Integrated Attachments (NO ugly generic rectangle menu!):
- *     0 松间湖: wooden lake-pier planks beneath cabin
- *     1 赤砂谷: stitched sandstone cargo cards hanging by twin ropes below hot-air balloon!
- *     2 月潮湾: luminous frosted glass cards tethered by moonlight chains below tidal orb
- *     3 黑胶茶室: walnut record-sleeve drawers nestled below turntable
- * - ZERO HTML5 draggable on interactive cards -> every button & circular Pomodoro dial works smoothly!
+ * Floating desktop widget (widget.html): a drawn sculpture with information cards hanging
+ * under it. The sculpture, the card list and each card body are built separately and then
+ * patched every second, so resizing or reordering never restarts the animations.
  */
-import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
 import { setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
-import { mountPomodoroDial } from "./pomodoro.js";
+import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
+import { fmtClock } from "./format.js";
+import { makeSortable } from "./sortable.js";
 import { WORLDS } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
-import { sparkColors } from "./palette.js";
 
-const ATTACH_KEYS = ["pomodoro", "todo", "note", "charts"];
-const ATTACH_LABELS = { pomodoro: "番茄钟", todo: "待办", note: "随手记", charts: "监测曲线" };
-
-const esc = (s) =>
-  String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-
-function fmtClock(sec) {
-  const s = Math.max(0, Math.round(Number(sec) || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
-function miniSpark(history, idx, color) {
-  const pts = (history || []).slice(-30).map((row) => (Array.isArray(row) && row[idx] != null ? Math.max(0, Math.min(1, Number(row[idx]))) : 0));
-  const W = 72;
-  const H = 18;
-  if (!pts.length) return `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}"></svg>`;
-  const step = W / Math.max(1, pts.length - 1);
-  const coords = pts.map((v, i) => `${(i * step).toFixed(1)},${(H - 2 - v * (H - 4)).toFixed(1)}`).join(" ");
-  return `<svg width="100%" height="${H}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;margin-top:2px;">
-    <polygon points="0,${H} ${coords} ${W},${H}" fill="${color}" fill-opacity="0.2"/>
-    <polyline points="${coords}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
-  </svg>`;
-}
+const MIN_PCT = 42; // half of the old small size; the same range as SCALE_RANGE in workspace.py
+const MAX_PCT = 116; // the old large size
+const ART = 316; // sculpture width at 100%
+const CARDS = 304; // card row width before zoom; matches .widget-attachments
+const PAD = 8; // matches .widget-root padding
+const EDIT_WIDTH = Math.ceil((ART * MAX_PCT) / 100) + 6;
 
 const st = {
   state: null,
   inTauri: false,
-  mountedTheme: -1,
-  mountedAttachSig: "",
+  theme: -1,
+  cardSig: "",
   lastDims: "",
-  pickerOpen: false,
-  pomDial: null,
-  noteDirty: false,
-  noteTimer: null,
+  maxHeight: Infinity,
+  editing: false,
+  scale: null, // while the slider is moving, ahead of the saved value
+  patches: {},
+  sorter: null,
+  undo: null,
   lastPomTick: -1,
 };
-
-function getAttachedKeys(desk) {
-  return (desk.widget_modules || []).filter((k) => ATTACH_KEYS.includes(k));
-}
-
-const SCALES = [0.84, 1, 1.16];
-const PAD = 8; // matches .widget-root padding in styles.css
+const $ = (id) => document.getElementById(id);
+const cardZoom = (scale) => 0.5 + 0.5 * scale; // text shrinks more slowly than the drawing
+const currentScale = () => st.scale ?? st.state?.desk?.scale ?? 1;
 
 /** Fit the window to what is actually laid out, in the page's own pixels, so nothing is cut off. */
-function syncWindowSize() {
-  const stage = document.getElementById("widget-stage");
+async function syncWindowSize() {
+  const stage = $("widget-stage");
+  const cards = $("w-attachments");
   if (!stage || !st.inTauri) return;
-  let height = stage.offsetHeight;
-  if (st.pickerOpen) {
-    const pop = document.getElementById("w-picker-pop");
-    height = Math.max(height, pop.offsetTop + pop.offsetHeight + 12);
-  }
+  // Only when the cards would run off the screen do they scroll.
+  const room = st.maxHeight - 2 * PAD - (stage.offsetHeight - cards.getBoundingClientRect().height);
+  const wanted = cards.scrollHeight * cardZoom(currentScale());
+  cards.classList.toggle("is-capped", wanted > room + 1);
+  cards.style.maxHeight = wanted > room + 1 ? `${Math.max(120, room) / cardZoom(currentScale())}px` : "";
+
   const width = Math.ceil(stage.offsetWidth + 2 * PAD);
-  height = Math.ceil(height + 2 * PAD);
+  const height = Math.ceil(stage.offsetHeight + 2 * PAD);
   // Windows text size enlarges the page but not the window, so the page reports its real scale.
   const ratio = window.devicePixelRatio || 1;
   const key = `${width}x${height}@${ratio}`;
   if (key === st.lastDims) return;
   st.lastDims = key;
-  tauriCall("resize_widget", { width, height, ratio });
+  const limit = await tauriCall("resize_widget", { width, height, ratio });
+  const max = limit ? limit / ratio : Infinity;
+  if (Math.abs(max - st.maxHeight) > 1) {
+    st.maxHeight = max;
+    syncWindowSize();
+  }
 }
 
 async function dispatch(action, payload = {}) {
   const res = await performAction(action, payload);
-  if (res?.state) render(res.state);
-  else render(await fetchState());
+  render(res?.state || (await fetchState()));
   return res;
 }
 
-function buildSkeleton(theme, size, attached, state) {
-  const root = document.getElementById("widget-root");
-  const world = WORLDS[theme];
-  const wData = {
-    timeStr: fmtClock(state.live.estimate),
-    staminaPct: state.live.stamina.stamina_pct,
-    task: state.live.coarse_task,
-    domDim: state.live.stamina.dominant_dim,
-    paused: state.live.paused,
-    resting: Boolean(state.live.rest),
-  };
-
-  st.pomDial = null;
-  root.innerHTML = `
-    <div class="widget-stage ${state.live.paused ? "paused" : ""}" id="widget-stage" style="width:${Math.max(Math.round(316 * SCALES[size]), attached.length ? 320 : 0)}px">
-      <div class="widget-hover-bar ${st.pickerOpen ? "is-open" : ""}" id="w-hover-bar">
-        <button type="button" class="wh-btn" data-hact="toggle_picker" title="挂载信息到摆件">+</button>
-        <button type="button" class="wh-btn" data-hact="cycle_size" title="切换大小">${size === 0 ? "中" : size === 1 ? "大" : "小"}</button>
+function buildStage() {
+  $("widget-root").innerHTML = `
+    <div class="widget-stage" id="widget-stage">
+      <div class="widget-hover-bar" id="w-hover-bar">
+        <button type="button" class="wh-btn" data-hact="edit" title="编辑摆件：大小、内容和顺序">✎</button>
         <button type="button" class="wh-btn" data-hact="open_main" title="打开主界面">⌂</button>
         <button type="button" class="wh-btn" data-hact="hide" title="隐藏摆件">×</button>
       </div>
+      <div class="w-edit hidden" id="w-edit">
+        <label class="w-size"><span>大小</span>
+          <input type="range" id="w-scale" min="${MIN_PCT}" max="${MAX_PCT}" step="1" aria-label="摆件大小" />
+          <b id="w-scale-val"></b></label>
+        <div class="chip-row" id="w-chips"></div>
+        <div class="w-edit-foot"><span id="w-hint"></span><button type="button" class="btn-primary" data-hact="edit">完成</button></div>
+      </div>
+      <div id="w-sculpt-wrap"></div>
+      <div class="widget-attachments" id="w-attachments"></div>
+    </div>`;
+  new ResizeObserver(() => {
+    drawTies();
+    syncWindowSize();
+  }).observe($("widget-stage"));
+  st.sorter = makeSortable($("w-attachments"), {
+    item: ".attach-card",
+    enabled: (ev) => st.editing && !ev.target.closest("button"),
+    onMove: drawTies,
+    onDrop: async () => {
+      const order = [...$("w-attachments").querySelectorAll(".attach-card")].map((n) => n.dataset.key);
+      playSnap(st.theme);
+      st.cardSig = cardSignature(st.theme, order, st.state.desk); // already in this order on screen
+      drawTies();
+      await dispatch("desk_widget_config", { widget_modules: order });
+    },
+  });
+  const slider = $("w-scale");
+  slider.addEventListener("input", () => {
+    st.scale = Number(slider.value) / 100;
+    applyScale();
+  });
+  slider.addEventListener("change", async () => {
+    await performAction("desk_widget_config", { scale: st.scale });
+    st.scale = null;
+    render(await fetchState());
+  });
+}
 
-      <div class="widget-picker-pop ${st.pickerOpen ? "" : "hidden"}" id="w-picker-pop">
-        <div style="font-size:11.5px;font-weight:700;color:var(--muted);">挂到摆件上的信息</div>
-        <div class="chip-row" style="flex-direction:column;gap:5px;">
-          ${ATTACH_KEYS.map((k) => {
-            const on = attached.includes(k);
-            return `<button type="button" class="chip-toggle ${on ? "on" : ""}" style="width:100%;justify-content:space-between;" data-att-toggle="${k}">
-              <span>${ATTACH_LABELS[k]}</span><span>${on ? "✓" : "+"}</span>
-            </button>`;
-          }).join("")}
+function applyScale() {
+  const scale = currentScale();
+  const zoom = cardZoom(scale);
+  const stage = $("widget-stage");
+  const cards = $("w-attachments");
+  const hasCards = cards.childElementCount > 0;
+  $("w-sculpt-wrap").style.width = `${Math.round(ART * scale)}px`;
+  cards.style.zoom = zoom;
+  cards.style.marginTop = hasCards ? `${(-18 * scale) / zoom}px` : "0";
+  stage.classList.toggle("is-tiny", scale < 0.62);
+  stage.style.width = `${st.editing ? EDIT_WIDTH : Math.ceil(Math.max(ART * scale, hasCards ? CARDS * zoom : 0))}px`;
+  if (document.activeElement !== $("w-scale") || st.scale == null) $("w-scale").value = Math.round(scale * 100);
+  $("w-scale-val").textContent = `${Math.round(scale * 100)}%`;
+  drawTies();
+}
+
+const cardSignature = (theme, keys, desk) => `${theme}|${keys.map((k) => `${k}:${layoutOf(desk, k).id}`).join(",")}`;
+
+function buildCards(theme, keys, desk) {
+  const box = $("w-attachments");
+  box.className = `widget-attachments ${WORLDS[theme].attachClass}`;
+  box.innerHTML = keys
+    .map((k) => {
+      const { layouts, label } = MODULES[k];
+      const kind = layoutOf(desk, k);
+      const next = layouts[(layouts.indexOf(kind) + 1) % layouts.length];
+      return `<div class="attach-card ${kind.half ? "is-half" : ""}" data-key="${k}">
+        <div class="att-head">
+          <span class="att-grip" aria-hidden="true">⠿</span><span class="att-name">${label}</span><small class="att-note"></small>
+          ${layouts.length > 1 ? `<button type="button" class="att-tool" data-att-layout="${next.id}" title="换成「${next.name}」">⇄</button>` : ""}
+          <button type="button" class="att-tool" data-att-remove title="移除">×</button>
         </div>
-      </div>
-
-      <div id="w-sculpt-wrap" style="width:${Math.round(316 * SCALES[size])}px;">
-        ${renderSculpturalWidget(theme, wData)}
-      </div>
-
-      <div class="widget-attachments ${world.attachClass}" id="w-attachments">
-        ${attached
-          .map(
-            (k) => `
-          <div class="attach-card" data-att-card="${k}">
-            <div class="att-head">
-              <span>${ATTACH_LABELS[k]}</span>
-              <button type="button" class="todo-act" data-att-remove="${k}" title="移出摆件">×</button>
-            </div>
-            <div data-att-body="${k}"></div>
-          </div>`
-          )
-          .join("")}
-      </div>
-    </div>
-  `;
-
-  // Mount interactive sub-widgets ONCE inside their organic world cards!
-  if (attached.includes("pomodoro")) {
-    const body = root.querySelector('[data-att-body="pomodoro"]');
-    body.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-around;gap:8px;">
-        <div id="w-pom-dial"></div>
-        <div style="display:flex;flex-direction:column;gap:7px;">
-          <button type="button" class="btn-primary" data-wmod="pom_toggle" style="padding:7px 14px;font-size:12px;">开始</button>
-          <button type="button" class="btn-ghost" data-wmod="pom_reset" style="padding:6px 12px;font-size:12px;">重置</button>
-          <div style="font-size:11px;opacity:0.75;text-align:center;" id="w-pom-rounds">今日 0 轮</div>
-        </div>
+        <div class="att-body"></div>
       </div>`;
-    st.pomDial = mountPomodoroDial(body.querySelector("#w-pom-dial"), {
-      compact: true,
-      onSetMinutes: (mins) => dispatch("desk_pom_set", { minutes: mins }),
-    });
-  }
-
-  if (attached.includes("todo")) {
-    const body = root.querySelector('[data-att-body="todo"]');
-    body.innerHTML = `
-      <div class="todo-input-row" style="margin-bottom:6px;">
-        <input type="text" class="field-input" id="w-todo-inp" placeholder="添一条待办..." style="padding:5px 8px;font-size:12px;" />
-        <button type="button" class="btn-ghost" data-wmod="todo_add" style="padding:5px 9px;font-size:12px;">+</button>
-      </div>
-      <div id="w-todo-items" style="display:flex;flex-direction:column;gap:4px;max-height:84px;overflow-y:auto;"></div>`;
-  }
-
-  if (attached.includes("note")) {
-    const body = root.querySelector('[data-att-body="note"]');
-    body.innerHTML = `<textarea class="quick-note" id="w-note" style="min-height:52px;padding:6px 8px;font-size:12px;" placeholder="随手记点什么..."></textarea>`;
-    const area = body.querySelector("#w-note");
-    area.addEventListener("input", () => {
-      st.noteDirty = true;
-      clearTimeout(st.noteTimer);
-      st.noteTimer = setTimeout(async () => {
-        await dispatch("desk_note_save", { text: area.value });
-        st.noteDirty = false;
-      }, 550);
+    })
+    .join("");
+  st.patches = {};
+  for (const card of box.children) {
+    const key = card.dataset.key;
+    const noteEl = card.querySelector(".att-note");
+    st.patches[key] = mountModule(key, card.querySelector(".att-body"), layoutOf(desk, key).id, {
+      dispatch,
+      note: (text) => {
+        if (noteEl.textContent !== text) noteEl.textContent = text;
+      },
     });
   }
 }
 
-function patchInPlace(state, theme, attached) {
-  const desk = state.desk;
-  const live = state.live;
+const TIES = {
+  "attach-pier": `stroke="#b5844e" stroke-width="5" stroke-linecap="round"`,
+  "attach-ropes": `stroke="#b07a3e" stroke-width="2.5" stroke-dasharray="4 2.5"`,
+  "attach-chains": `stroke="#a0e0f8" stroke-opacity=".8" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round"`,
+};
 
-  // 1. Patch sculptural SVG in-place (ZERO innerHTML reset -> silky nonstop vinyl spin!)
-  document.getElementById("widget-stage")?.classList.toggle("paused", live.paused);
-  patchSculpturalWidget(document.querySelector("#w-sculpt-wrap svg"), theme, {
+/** Hang every card from whatever is above it: the sculpture's base, or one or two cards. */
+function drawTies() {
+  const box = $("w-attachments");
+  box.querySelector(".w-ties")?.remove();
+  const theme = Math.max(0, st.theme);
+  const style = TIES[WORLDS[theme].attachClass];
+  const cards = [...box.querySelectorAll(".attach-card:not(.is-held)")];
+  if (!style || !cards.length) return;
+  const mid = CARDS / 2;
+  const base = ([110, 46, 60][theme] * currentScale()) / cardZoom(currentScale());
+  const pos = cards.map((c) => ({ l: c.offsetLeft, r: c.offsetLeft + c.offsetWidth, t: c.offsetTop, b: c.offsetTop + c.offsetHeight }));
+  const top = Math.min(...pos.map((p) => p.t));
+  const lines = [];
+  for (const p of pos) {
+    const c = (p.l + p.r) / 2;
+    if (p.t < top + 4) {
+      const paired = Math.abs(c - mid) > 20;
+      const reach = Math.min(base, (p.r - p.l) / 2 - 18);
+      for (const side of paired ? [Math.sign(c - mid)] : [-1, 1]) {
+        const from = mid + side * (paired ? Math.min(base, Math.abs(c - mid)) : reach);
+        const to = Math.max(p.l + 16, Math.min(p.r - 16, from + (theme === 1 ? side * 14 : 0)));
+        lines.push([from, -8, to, p.t + 3]);
+      }
+      continue;
+    }
+    const above = pos.filter((q) => q.b <= p.t + 2);
+    const row = Math.max(...above.map((q) => q.t));
+    for (const q of above.filter((x) => x.t > row - 4)) {
+      const a = Math.max(p.l, q.l);
+      const b = Math.min(p.r, q.r);
+      if (b - a < 24) continue;
+      for (const x of b - a > 100 ? [a + 32, b - 32] : [(a + b) / 2]) lines.push([x, q.b - 3, x, p.t + 3]);
+    }
+  }
+  box.insertAdjacentHTML("beforeend", `<svg class="w-ties" ${style}>${lines
+    .map((l) => l.map((v) => v.toFixed(1)))
+    .map(([x1, y1, x2, y2]) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`)
+    .join("")}</svg>`);
+}
+
+function patchEditor(desk, attached) {
+  $("w-edit").classList.toggle("hidden", !st.editing);
+  $("widget-stage").classList.toggle("is-editing", st.editing);
+  $("w-hover-bar").classList.toggle("hidden", st.editing);
+  if (!st.editing) return;
+  const chips = Object.keys(MODULES)
+    .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
+    .join("");
+  if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;
+  $("w-hint").textContent = attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容";
+}
+
+function render(state) {
+  if (!state) return;
+  st.state = state;
+  const { desk, live } = state;
+  const theme = desk.theme % 4;
+  const attached = attachedModules(desk);
+  document.body.dataset.theme = String(theme);
+  document.body.classList.toggle("no-motion", state.config?.motion === false);
+  setAudioEnabled(desk.sound !== false);
+  $("widget-stage").classList.toggle("paused", live.paused);
+
+  const art = {
     timeStr: fmtClock(live.estimate),
     staminaPct: live.stamina.stamina_pct,
     task: live.coarse_task,
     domDim: live.stamina.dominant_dim,
     paused: live.paused,
     resting: Boolean(live.rest),
-  });
-
-  // 2. Patch picker popover visibility & active chips
-  document.getElementById("w-hover-bar")?.classList.toggle("is-open", st.pickerOpen);
-  document.getElementById("w-picker-pop")?.classList.toggle("hidden", !st.pickerOpen);
-  document.querySelectorAll("[data-att-toggle]").forEach((b) => {
-    const on = attached.includes(b.dataset.attToggle);
-    b.classList.toggle("on", on);
-    b.lastElementChild.textContent = on ? "✓" : "+";
-  });
-
-  // 3. Patch attached Pomodoro
-  if (attached.includes("pomodoro") && st.pomDial) {
-    st.pomDial.update({ theme, minutes: desk.minutes, left: desk.left, running: desk.running });
-    const tBtn = document.querySelector('[data-wmod="pom_toggle"]');
-    if (tBtn) tBtn.textContent = desk.running ? "暂停" : "开始";
-    const rLbl = document.getElementById("w-pom-rounds");
-    if (rLbl) rLbl.textContent = `今日 ${desk.rounds || 0} 轮`;
-    if (desk.running && desk.left > 0 && desk.left <= 5 && desk.left !== st.lastPomTick) {
-      st.lastPomTick = desk.left;
-      playApproachingEnd(theme, desk.left);
-    } else if (!desk.running || desk.left > 5) {
-      st.lastPomTick = -1;
-    }
+  };
+  if (st.theme !== theme) {
+    st.theme = theme;
+    $("w-sculpt-wrap").innerHTML = renderSculpturalWidget(theme, art);
+  } else {
+    patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art);
   }
 
-  // 4. Patch attached Todo list
-  if (attached.includes("todo")) {
-    const box = document.getElementById("w-todo-items");
-    if (box) {
-      const items = desk.tasks || [];
-      box.innerHTML = items.length
-        ? items
-            .map(
-              (t, i) => `
-            <div class="todo-item ${t.done ? "is-done" : ""}" style="padding:4px 7px;font-size:12px;" data-wtidx="${i}">
-              <button type="button" class="todo-check" data-wmod="todo_toggle" style="width:15px;height:15px;font-size:10px;">${t.done ? "✓" : ""}</button>
-              <span class="todo-text">${esc(t.text)}</span>
-            </div>`
-            )
-            .join("")
-        : `<div class="scene-sub">暂无待办</div>`;
-    }
+  const sig = cardSignature(theme, attached, desk);
+  if (sig !== st.cardSig && !st.sorter.active) {
+    st.cardSig = sig;
+    buildCards(theme, attached, desk);
   }
+  const undo = st.undo && Date.now() < st.undo.until ? st.undo.count : 0;
+  for (const patch of Object.values(st.patches)) patch(state, { undo });
+  patchEditor(desk, attached);
+  applyScale();
 
-  // 5. Patch attached Note
-  if (attached.includes("note")) {
-    const area = document.getElementById("w-note");
-    if (area && !st.noteDirty && document.activeElement !== area && area.value !== (desk.note || "")) {
-      area.value = desk.note || "";
-    }
-  }
-
-  // 6. Patch attached live Monitoring Charts
-  if (attached.includes("charts")) {
-    const body = document.querySelector('[data-att-body="charts"]');
-    if (body) {
-      const vals = state.signals?.values || [null, null, null, null];
-      // The pier cards are dark even though that theme is light, so lift its colours.
-      const cols = sparkColors(theme).map((c) => (theme === 0 ? `color-mix(in srgb, ${c} 58%, white)` : c));
-      const pct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-      const colsData = [
-        ["输入", live.level_label || "适中"],
-        ["亮区", pct(vals[1])],
-        ["文字", pct(vals[2])],
-        ["变化", pct(vals[3])],
-      ];
-      body.innerHTML = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;">
-        ${colsData
-          .map(
-            ([lb, vl], i) => `<div style="background:rgba(128,128,128,0.12);border-radius:8px;padding:5px 5px 2px;">
-              <div style="font-size:10px;opacity:0.78;">${lb}</div>
-              <div style="font-size:12.5px;font-weight:700;font-family:var(--font-num);">${esc(vl)}</div>
-              ${miniSpark(state.signals?.history, i, cols[i])}
-            </div>`
-          )
-          .join("")}
-      </div>`;
-    }
-  }
+  if (desk.running && desk.left > 0 && desk.left <= 5) {
+    if (desk.left !== st.lastPomTick && attached.includes("pomodoro")) playApproachingEnd(theme, desk.left);
+    st.lastPomTick = desk.left;
+  } else st.lastPomTick = -1;
+  syncWindowSize();
 }
 
-function wireEvents() {
-  const root = document.getElementById("widget-root");
+const setModules = (widget_modules) => {
+  playSnap(st.theme);
+  return dispatch("desk_widget_config", { widget_modules });
+};
 
-  // Only start native window drag on non-interactive sculptural surfaces!
+async function addTodo() {
+  const input = $("w-todo-inp");
+  const text = input?.value.trim();
+  if (!text) return;
+  input.value = "";
+  playSnap(st.theme);
+  await dispatch("desk_task_add", { text });
+}
+
+const HOVER = {
+  edit() {
+    st.editing = !st.editing;
+    playSnap(st.theme);
+    render(st.state);
+  },
+  open_main: () => tauriCall("open_main"),
+  async hide() {
+    tauriCall("toggle_widget", { open: false });
+    await dispatch("desk_widget_config", { widget_open: false });
+  },
+};
+
+const CARD_ACTIONS = {
+  pom_toggle: () => dispatch("desk_pom_toggle"),
+  pom_reset: () => dispatch("desk_pom_reset"),
+  replace: () => dispatch("replace_activity"),
+  async todo_clear() {
+    const res = await performAction("desk_tasks_clear_done");
+    st.undo = { count: res?.removed || 0, until: Date.now() + 8000 };
+    render(res?.state || (await fetchState()));
+  },
+  async todo_undo() {
+    st.undo = null;
+    await dispatch("desk_tasks_undo_clear");
+  },
+};
+
+function wireEvents() {
+  const root = $("widget-root");
+  // The drawing itself moves the window; anything you can press does not.
   root.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0) return;
-    if (ev.target.closest("button, input, textarea, [data-wact], .pom-svg, .widget-picker-pop, .attach-card")) {
-      return;
-    }
+    if (ev.button !== 0 || ev.target.closest("button, input, textarea, [data-wact], .attach-card, .w-edit")) return;
     if (st.inTauri) tauriCall("widget_start_drag");
   });
 
   root.addEventListener("click", async (ev) => {
-    const theme = st.state?.desk?.theme ?? 0;
-
-    const hact = ev.target.closest("[data-hact]");
-    if (hact) {
-      const a = hact.dataset.hact;
-      if (a === "toggle_picker") {
-        st.pickerOpen = !st.pickerOpen;
-        playSnap(theme);
-        if (st.state) render(st.state);
-      } else if (a === "cycle_size") {
-        const next = ((st.state?.desk?.size ?? 1) + 1) % 3;
-        playSnap(theme);
-        await dispatch("desk_widget_config", { size: next });
-      } else if (a === "open_main") {
-        if (st.inTauri) tauriCall("open_main");
-      } else if (a === "hide") {
-        if (st.inTauri) tauriCall("toggle_widget", { open: false });
-        await dispatch("desk_widget_config", { widget_open: false });
+    const hit = (name) => ev.target.closest(`[data-${name}]`);
+    const cardKey = ev.target.closest(".attach-card")?.dataset.key;
+    const attached = attachedModules(st.state?.desk || {});
+    if (hit("hact")) return HOVER[hit("hact").dataset.hact]();
+    if (hit("att-toggle")) {
+      const k = hit("att-toggle").dataset.attToggle;
+      return setModules(attached.includes(k) ? attached.filter((x) => x !== k) : [...attached, k]);
+    }
+    if (hit("att-remove")) return setModules(attached.filter((k) => k !== cardKey));
+    if (hit("att-layout")) {
+      playSnap(st.theme);
+      return dispatch("desk_widget_config", { layout: { [cardKey]: hit("att-layout").dataset.attLayout } });
+    }
+    if (hit("wact")) {
+      if (hit("wact").dataset.wact === "toggle_pause") {
+        playPropSound(st.theme, ["lantern", "burner", "lighthouse", "tonearm"][st.theme]);
+        return dispatch("toggle_pause");
       }
-      return;
+      playCueMelody(st.state?.config, "start");
+      await dispatch("start_rest");
+      return tauriCall("open_main");
     }
-
-    const attToggle = ev.target.closest("[data-att-toggle]");
-    if (attToggle) {
-      const k = attToggle.dataset.attToggle;
-      const cur = getAttachedKeys(st.state?.desk || {});
-      const idx = cur.indexOf(k);
-      if (idx >= 0) cur.splice(idx, 1);
-      else cur.push(k);
-      playSnap(theme);
-      await dispatch("desk_widget_config", { widget_modules: cur });
-      return;
+    const wmod = hit("wmod")?.dataset.wmod;
+    if (wmod === "todo_add") return addTodo();
+    if (wmod === "todo_toggle") {
+      const index = Number(hit("wtidx").dataset.wtidx);
+      playTodoCheck(st.theme, !st.state.desk.tasks[index]?.done);
+      return dispatch("desk_task_toggle", { index });
     }
-
-    const attRem = ev.target.closest("[data-att-remove]");
-    if (attRem) {
-      const cur = getAttachedKeys(st.state?.desk || {}).filter((k) => k !== attRem.dataset.attRemove);
-      playSnap(theme);
-      await dispatch("desk_widget_config", { widget_modules: cur });
-      return;
-    }
-
-    const wact = ev.target.closest("[data-wact]");
-    if (wact) {
-      const a = wact.dataset.wact;
-      const prop = ["lantern", "burner", "lighthouse", "tonearm"][theme % 4];
-      if (a === "toggle_pause") {
-        playPropSound(theme, prop);
-        await dispatch("toggle_pause");
-      } else if (a === "start_rest") {
-        playCueMelody(st.state?.config, "start");
-        await dispatch("start_rest");
-        if (st.inTauri) tauriCall("open_main");
-      }
-      return;
-    }
-
-    const wmod = ev.target.closest("[data-wmod]");
-    if (wmod) {
-      const a = wmod.dataset.wmod;
-      if (a === "pom_toggle") {
-        playSnap(theme);
-        await dispatch("desk_pom_toggle");
-      } else if (a === "pom_reset") {
-        playSnap(theme);
-        await dispatch("desk_pom_reset");
-      } else if (a === "todo_add") {
-        const inp = document.getElementById("w-todo-inp");
-        const txt = inp?.value.trim();
-        if (txt) {
-          inp.value = "";
-          playSnap(theme);
-          await dispatch("desk_task_add", { text: txt });
-        }
-      } else if (a === "todo_toggle") {
-        const row = ev.target.closest("[data-wtidx]");
-        if (row) {
-          playTodoCheck(theme, true);
-          await dispatch("desk_task_toggle", { index: Number(row.dataset.wtidx) });
-        }
-      }
+    if (CARD_ACTIONS[wmod]) {
+      playSnap(st.theme);
+      return CARD_ACTIONS[wmod]();
     }
   });
 
-  root.addEventListener("keydown", async (ev) => {
-    if (ev.key === "Enter" && ev.target.id === "w-todo-inp") {
-      const txt = ev.target.value.trim();
-      if (txt) {
-        ev.target.value = "";
-        playSnap(st.state?.desk?.theme ?? 0);
-        await dispatch("desk_task_add", { text: txt });
-      }
-    }
+  root.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && ev.target.id === "w-todo-inp") addTodo();
+    if (ev.key === "Escape" && st.editing) HOVER.edit();
   });
-}
-
-function render(state) {
-  if (!state) return;
-  st.state = state;
-  const theme = state.desk.theme % 4;
-  const size = state.desk.size % 3;
-  const attached = getAttachedKeys(state.desk);
-
-  document.body.dataset.theme = String(theme);
-  setAudioEnabled(state.desk.sound !== false);
-  document.body.classList.toggle("no-motion", state.config?.motion === false);
-
-  const sig = `${theme}|${size}|${attached.join(",")}`;
-  if (sig !== st.mountedAttachSig) {
-    st.mountedAttachSig = sig;
-    st.mountedTheme = theme;
-    buildSkeleton(theme, size, attached, state);
-  }
-  patchInPlace(state, theme, attached);
-  syncWindowSize();
 }
 
 async function boot() {
+  buildStage();
   wireEvents();
   st.inTauri = await isTauri();
   await initBridge();
 
+  // Preview parameters for a plain browser, e.g. ?theme=2&scale=0.6&attach=todo,hours&edit=1
   const params = new URLSearchParams(window.location.search);
-  let state = await fetchState();
-  if (params.has("theme")) {
-    const res = await performAction("desk_set_theme", { theme: Number(params.get("theme")) % 4 });
-    if (res?.state) state = res.state;
-  }
-  if (params.has("size")) {
-    const res = await performAction("desk_widget_config", { size: Number(params.get("size")) % 3 });
-    if (res?.state) state = res.state;
-  }
-  if (params.has("attach")) {
-    const list = params.get("attach").split(",").filter(Boolean);
-    const res = await performAction("desk_widget_config", { widget_modules: list });
-    if (res?.state) state = res.state;
-  }
-  render(state);
-  window.addEventListener("resize", syncWindowSize);
+  if (params.has("theme")) await performAction("desk_set_theme", { theme: Number(params.get("theme")) % 4 });
+  if (params.has("scale")) await performAction("desk_widget_config", { scale: Number(params.get("scale")) });
+  if (params.has("attach")) await performAction("desk_widget_config", { widget_modules: params.get("attach").split(",") });
+  st.editing = params.has("edit");
+  render(await fetchState());
 
-  setInterval(async () => {
-    render(await fetchState());
-  }, 1000);
+  const refresh = async () => render(await fetchState());
+  onPeer((msg) => {
+    if (msg.type === "scale" && st.state) {
+      st.scale = msg.value;
+      applyScale();
+    } else if (msg.type === "changed") {
+      st.scale = null;
+      refresh();
+    }
+  });
+  window.addEventListener("resize", syncWindowSize);
+  setInterval(refresh, 1000);
 }
 
 boot();

@@ -1,12 +1,13 @@
 /**
  * Unified local IPC client connecting Tauri 2 webviews to eyecare.bridge (127.0.0.1).
- * Automatically falls back to URL query params (?bridge=...&token=...) or an interactive
- * local preview state when opened outside Tauri for rapid UI inspection.
+ * A plain browser may pass ?bridge=...&token=..., or gets an interactive preview state.
+ * The desktop app never shows preview data: while the bridge is away it keeps the last state.
  */
 
 let _tauriInvoke = null;
 let _bridge = { port: 0, token: "", ready: false, baseUrl: "" };
 let _demoState = null;
+let _lastState = null;
 
 async function getTauriInvoke() {
   if (_tauriInvoke !== null) return _tauriInvoke;
@@ -52,7 +53,7 @@ export async function initBridge(timeoutMs = 6000) {
     return _bridge;
   }
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  while (true) {
     const info = await tauriCall("get_bridge");
     if (info && info.ready && info.port > 0) {
       _bridge = {
@@ -63,9 +64,9 @@ export async function initBridge(timeoutMs = 6000) {
       };
       return _bridge;
     }
+    if (Date.now() >= deadline) return _bridge;
     await new Promise((r) => setTimeout(r, 140));
   }
-  return _bridge;
 }
 
 function headers() {
@@ -75,15 +76,19 @@ function headers() {
 }
 
 export async function fetchState() {
+  const live = await isTauri();
   if (!_bridge.ready || !_bridge.baseUrl) {
-    return getDemoState();
+    if (!live) return getDemoState();
+    await initBridge(0);
+    if (!_bridge.ready) return _lastState;
   }
   try {
     const res = await fetch(`${_bridge.baseUrl}/api/state`, { headers: headers() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    _lastState = await res.json();
+    return _lastState;
   } catch {
-    return getDemoState();
+    return live ? _lastState : getDemoState();
   }
 }
 
@@ -99,9 +104,15 @@ export async function fetchOpenApps() {
   }
 }
 
+/** The windows tell each other about changes, so none has to wait for its next poll. */
+const bus = new BroadcastChannel("eyecare");
+export const tellPeers = (msg) => bus.postMessage(msg);
+export const onPeer = (fn) => bus.addEventListener("message", (ev) => fn(ev.data));
+
 export async function performAction(action, payload = {}) {
+  const live = await isTauri();
   if (!_bridge.ready || !_bridge.baseUrl) {
-    return applyDemoAction(action, payload);
+    return live ? { ok: false, state: _lastState } : applyDemoAction(action, payload);
   }
   const res = await fetch(`${_bridge.baseUrl}/api/action`, {
     method: "POST",
@@ -109,7 +120,10 @@ export async function performAction(action, payload = {}) {
     body: JSON.stringify({ action, payload }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
+  const data = await res.json();
+  if (data?.state) _lastState = data.state;
+  tellPeers({ type: "changed" });
+  return data;
 }
 
 // ---- Rich interactive fallback state for standalone Vite preview & visual testing ----
@@ -123,6 +137,7 @@ function buildDemoState() {
   const hours = Array.from({ length: 24 }, (_, h) =>
     h < 9 ? 0 : h === 21 ? 2600 : h === 22 ? 3100 : h >= 10 && h <= 23 ? 600 + ((h * 317) % 1400) : 0
   );
+  const use = hours.map((v, h) => Math.round(v / (1.08 + ((h * 7) % 5) * 0.11)));
   const nowStr = new Date().toTimeString().slice(0, 8);
   return {
     ts: Date.now() / 1000,
@@ -148,7 +163,7 @@ function buildDemoState() {
         cap_ratio: 1.0,
         stamina_pct: 45,
         dominant_dim: "near",
-        dominant_label: "近距文字",
+        dominant_label: "看小字",
         micro_break_s: 35,
         debt_note: "",
         dimensions: { near: 98, glare: 56, dynamic: 14, interaction: 112, cumulative: 835 },
@@ -163,7 +178,7 @@ function buildDemoState() {
         { name: "颜色", ratio: 0.01 },
       ],
       contributions: { base_s: 835, daily_s: 0, input_s: 112, visual_bright_s: 56, visual_detail_s: 98, visual_motion_s: 14, visual_color_s: 6 },
-      reason: "连续用眼 13 分 55 秒，文字或小字较密集、键鼠操作频繁，预计提前约 2 分 30 秒。",
+      reason: "连续用眼 13 分 55 秒，小字比较密集、键鼠操作频繁，提醒会早约 2 分 30 秒。",
       hourly_note: "",
       ml_note: "",
       ctx: "code",
@@ -180,7 +195,7 @@ function buildDemoState() {
       pending_return: null,
       feeling: false,
       feedback: false,
-      choice: { name: "室内远眺", seconds: 70, guide: "看向房间远端的真实物体，放松睫状肌。" },
+      choice: { name: "室内远眺", seconds: 70, guide: "看向房间里最远的东西，让眼睛放松。" },
       activities: ["室内远眺", "室内闭眼静坐", "放松肩颈", "离屏走动", "轻柔完整眨眼", "短暂闭眼"],
       last_break: { seconds: 96, effective: true, after_long: false },
       last_effective: "12-22 02:15:00",
@@ -198,7 +213,7 @@ function buildDemoState() {
       result_timing: "可提示",
     },
     signals: {
-      scene: { title: "编程编辑", evidence: "连续键入 · 类文字块密集 · 画面稳定", source: "有效 · 主屏 SDR", detail: "行高约 13 px（常态 15 px）" },
+      scene: { title: "编程编辑", evidence: "看着文字，一直在打字", source: "有效 · 主屏 SDR", detail: "文字行高约 13 像素（你平时约 15）" },
       status: "有效",
       capture_requested: true,
       values: [0.46, 0.34, 0.54, 0.08],
@@ -210,9 +225,12 @@ function buildDemoState() {
     },
     desk: {
       theme: 0,
-      size: 1,
+      scale: 1,
       show_charts: true,
       widget_modules: [],
+      widget_layouts: {},
+      note_height: 0,
+      holding: false,
       widget_open: false,
       tasks: [
         { text: "梳理 Tauri 2 四主题交互地图细节", done: false, rounds: 1 },
@@ -229,10 +247,12 @@ function buildDemoState() {
     },
     analytics: {
       today_hours: hours,
+      today_use: use,
       peak_7: {
         avg_hours: hours,
-        avg_use_s: hours.map((v) => Math.round(v * 0.78)),
-        intensity: hours.map((v) => (v > 0 ? +(1.05 + (v / 3100) * 0.35).toFixed(2) : null)),
+        avg_use_s: use,
+        avg_extra_s: hours.map((v, h) => v - use[h]),
+        intensity: hours.map((v, h) => (v > 0 ? +(v / use[h]).toFixed(2) : null)),
         accept_rate: hours.map((v, i) => (v > 0 ? (i >= 20 ? 0.62 : 0.78) : null)),
         proactive_rate: hours.map((v) => (v > 0 ? 0.35 : null)),
         preview: hours.map((v) => (v > 2200 ? 1.15 : 1.0)),
@@ -252,14 +272,14 @@ function buildDemoState() {
       peak_30: null,
       recap_daily: [
         "今日平均连续用眼 23 分钟，比近 7 天均值减少 5 分钟。",
-        "今日密集文字占比达 42%，更适合穿插室内远眺放松睫状肌。",
-        "目前「游戏退出后」的休息接受率最高（82%，11 次）。",
+        "今天看小字较多（占 42%），休息时更适合看看远处。",
+        "「游戏结束后」提醒你，你最愿意休息（82%，11 次）。",
       ],
       recap_weekly: [
         "本周平均连续使用时间比上周减少 7 分钟（31 分 → 24 分）。",
-        "晚间高亮画面占比比上周降低 9%（当前 34%）。",
-        "「游戏退出后」的休息接受率最高（82%），「持续使用达到阈值」最低（31%）。",
-        "本周有效休息完成率 94%（较上周 +8%）。",
+        "晚上看偏亮画面的时间比上周减少 9%（现在占 34%）。",
+        "「游戏结束后」提醒你最愿意休息（82%），「到时间直接提醒」最不愿意（31%）。",
+        "本周 94% 的休息都休息够了（比上周 +8%）。",
       ],
       timeline_round: [
         {
@@ -268,7 +288,7 @@ function buildDemoState() {
           load_delta: { near: 185, glare: 62, dynamic: 8, interaction: 35, cumulative: 1080 },
           visual: { frames: 900, bright: 520, contrast: 480, text: 410, local_density: 390, height_sum: 11700, height_n: 900, change: 27, cluster: 0, night: 900, small: 420 },
           inputs: { ticks: 1080, low: 620, normal: 410, elevated: 40, high: 10, effort: 240, active: 460, typing: 20, wheel: 290, pad: 0 },
-          notes: ["21:16 检测到行高 13 px 低于个人常态 15 px，计入近距小字负荷"],
+          notes: ["21:16 文字行高 13 像素，比你平时的 15 小"],
         },
         {
           kind: "segment", id: 2, round_id: 1, start_label: "21:18", duration_s: 720, task: "编程编辑", original_task: "编程编辑",
@@ -276,24 +296,24 @@ function buildDemoState() {
           load_delta: { near: 92, glare: 38, dynamic: 12, interaction: 128, cumulative: 720 },
           visual: { frames: 680, bright: 210, contrast: 360, text: 290, local_density: 265, height_sum: 9520, height_n: 680, change: 24, cluster: 0, night: 680, small: 80 },
           inputs: { ticks: 720, low: 110, normal: 380, elevated: 190, high: 40, effort: 410, active: 610, typing: 480, wheel: 85, pad: 0 },
-          notes: ["21:29 负荷达 89%，趁停止编码输入空档提前 1 分 45 秒温和提醒"],
+          notes: [],
         },
-        { kind: "event", id: 3, round_id: 1, time_label: "21:30", event_type: "prompt", title: "建议休息 · 室内远眺 70s", duration_s: 0, detail: "趁刚停止编码输入的空档，提前约 1 分 45 秒温和提醒。" },
-        { kind: "event", id: 4, round_id: 1, time_label: "21:31", event_type: "rest", title: "室内远眺 75 秒", duration_s: 75, detail: "有效休息，已重置本轮负荷。" },
+        { kind: "event", id: 3, round_id: 1, time_label: "21:30", event_type: "prompt", title: "建议室内远眺 70 秒", duration_s: 0, detail: "你刚停下打字，离该休息还差约 2 分钟，不如现在歇一会儿。" },
+        { kind: "event", id: 4, round_id: 1, time_label: "21:31", event_type: "rest", title: "室内远眺 75 秒", duration_s: 75, detail: "休息充分，用眼时间重新开始计算。" },
       ],
       timeline_today: [],
       timing_rows: [
-        { trigger: "post_game", label: "游戏退出后", shown: 11, resolved: 11, accept: 9, snooze: 1, ignore: 1, raw_rate: 0.82, posterior: 0.76, pre_due_gate: 0.82 },
+        { trigger: "post_game", label: "游戏结束后", shown: 11, resolved: 11, accept: 9, snooze: 1, ignore: 1, raw_rate: 0.82, posterior: 0.76, pre_due_gate: 0.82 },
         { trigger: "video_pause", label: "视频暂停后", shown: 9, resolved: 9, accept: 6, snooze: 1, ignore: 2, raw_rate: 0.67, posterior: 0.63, pre_due_gate: 0.82 },
-        { trigger: "code_pause", label: "编程或编辑停手后", shown: 15, resolved: 15, accept: 9, snooze: 3, ignore: 3, raw_rate: 0.60, posterior: 0.58, pre_due_gate: 0.82 },
+        { trigger: "code_pause", label: "写代码停手后", shown: 15, resolved: 15, accept: 9, snooze: 3, ignore: 3, raw_rate: 0.60, posterior: 0.58, pre_due_gate: 0.82 },
         { trigger: "window_switch", label: "切换窗口后", shown: 14, resolved: 14, accept: 6, snooze: 3, ignore: 5, raw_rate: 0.43, posterior: 0.44, pre_due_gate: 0.88 },
-        { trigger: "threshold", label: "持续使用达到阈值", shown: 16, resolved: 16, accept: 5, snooze: 4, ignore: 7, raw_rate: 0.31, posterior: 0.34, pre_due_gate: 0.93 },
+        { trigger: "threshold", label: "到时间直接提醒", shown: 16, resolved: 16, accept: 5, snooze: 4, ignore: 7, raw_rate: 0.31, posterior: 0.34, pre_due_gate: 0.93 },
       ],
       ml: {
-        mode: "仅观察（影子评估）",
-        accept: { name: "提醒接受概率预测", samples: 28, ready: true, min_samples: 20, accuracy: 0.74, base_accuracy: 0.58, brier: 0.18, base_brier: 0.24 },
-        threshold: { name: "个人休息阈值预测", samples: 16, ready: true, min_samples: 15, mae: 0.08, base_mae: 0.13 },
-        task: { name: "持续任务场景分类", samples: 9, ready: true, min_samples: 5, accuracy: 0.89 },
+        mode: "只学习，不改变提醒",
+        accept: { name: "你会不会接受提醒", samples: 28, ready: true, min_samples: 20, accuracy: 0.74, base_accuracy: 0.58, brier: 0.18, base_brier: 0.24 },
+        threshold: { name: "你适合多久休息一次", samples: 16, ready: true, min_samples: 15, mae: 0.08, base_mae: 0.13 },
+        task: { name: "你在做什么", samples: 9, ready: true, min_samples: 5, accuracy: 0.89 },
         last_accept_pred: 0.71,
         last_accept_explain: "编程停顿(+) · 负荷占比(+)",
         last_threshold_mult: 0.96,
@@ -307,7 +327,7 @@ function buildDemoState() {
       visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
-      dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card",
+      dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
     },
     sound_presets: [
       { code: "bell", label: "晨雾轻铃" },
@@ -335,6 +355,7 @@ function getDemoState() {
   return _demoState;
 }
 
+let _demoCleared = null;
 const demoSounds = ["drop", "wood", "bell", "bowl"];
 
 function applyDemoAction(action, p = {}) {
@@ -347,7 +368,7 @@ function applyDemoAction(action, p = {}) {
     s.config.sound_preset = demoSounds[s.desk.theme] = p.preset;
   }
   else if (action === "desk_pom_set") {
-    s.desk.minutes = Math.max(5, Math.min(90, Number(p.minutes || 25)));
+    s.desk.minutes = Math.max(5, Math.min(180, Number(p.minutes || 25)));
     s.desk.left = s.desk.minutes * 60;
     s.desk.running = false;
   } else if (action === "desk_pom_toggle") s.desk.running = !s.desk.running;
@@ -366,10 +387,21 @@ function applyDemoAction(action, p = {}) {
     s.desk.active_task = Number(p.index);
   } else if (action === "desk_task_delete") {
     s.desk.tasks.splice(p.index, 1);
+  } else if (action === "desk_tasks_clear_done") {
+    _demoCleared = s.desk.tasks;
+    s.desk.tasks = s.desk.tasks.filter((t) => !t.done);
+    extra.removed = _demoCleared.length - s.desk.tasks.length;
+  } else if (action === "desk_tasks_undo_clear") {
+    if (_demoCleared) s.desk.tasks = _demoCleared;
+    _demoCleared = null;
+  } else if (action === "reset_config") {
+    Object.assign(s.config, buildDemoState().config);
   } else if (action === "desk_note_save") {
     s.desk.note = String(p.text || "");
   } else if (action === "desk_widget_config") {
-    if ("size" in p) s.desk.size = Number(p.size) % 3;
+    if ("scale" in p) s.desk.scale = Math.max(0.42, Math.min(1.16, Number(p.scale)));
+    if ("note_height" in p) s.desk.note_height = Number(p.note_height);
+    if (p.layout) Object.assign(s.desk.widget_layouts, p.layout);
     if ("show_charts" in p) s.desk.show_charts = Boolean(p.show_charts);
     if (Array.isArray(p.widget_modules)) s.desk.widget_modules = p.widget_modules;
     if ("widget_open" in p) s.desk.widget_open = Boolean(p.widget_open);
@@ -404,7 +436,7 @@ function applyDemoAction(action, p = {}) {
     s.live.streak = 0;
     s.live.stamina.stamina_pct = 100;
     s.live.stamina.remaining_ratio = 1.0;
-    extra.note = `已记录自然休息 ${p.seconds || 120} 秒，本轮用眼负荷已重置。`;
+    extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
   } else if (action === "annotate_timeline") {
     const seg = s.analytics.timeline_round.find((e) => e.id === Number(p.entry_id));
     if (seg) {

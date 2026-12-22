@@ -7,6 +7,9 @@ from .live import save
 
 PARTS = ("活动", "负荷", "监测", "图表", "番茄钟", "待办", "便签")
 DENSITIES = [[], list(PARTS[:2]), list(PARTS[:4])]
+MAX_MINUTES = 180
+SCALES = (.84, 1., 1.16)  # the earlier small / medium / large widget
+SCALE_RANGE = (.42, 1.16)  # half of small up to large
 
 
 class Desk:
@@ -16,20 +19,25 @@ class Desk:
         self.auto_paused = False
         self.error = ""
         self.data = dict(theme=0, size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
-                         tasks=[], note="", minutes=25, day="", rounds=0, sound=True, sounds=[], position=[])
+                         tasks=[], note="", minutes=25, day="", rounds=0, sound=True, sounds=[], position=[],
+                         show_charts=True, active_task=-1, widget_open=False, widget_modules=[],
+                         widget_layouts={}, widget_scale=1., note_height=0)
         if path and path.exists():
             try:
                 raw = read(path)
                 for key, default in self.data.items():
                     if type(raw.get(key)) is type(default):
                         self.data[key] = raw[key]
+                if "widget_scale" not in raw:
+                    self.data["widget_scale"] = SCALES[self.data["size"] % 3]
             except (OSError, ValueError, AttributeError):
                 self.error = "工作台数据读取失败，已保护原文件"
                 self.path = None
         d = self.data
         d["theme"] %= 4
         d["size"] %= 3
-        d["minutes"] = min(60, max(1, d["minutes"]))
+        d["minutes"] = min(MAX_MINUTES, max(1, d["minutes"]))
+        self.set_scale(d["widget_scale"])
         if len(d["parts"]) != 3 or not all(isinstance(p, list) for p in d["parts"]):
             d["parts"] = [list(p) for p in DENSITIES]
         d["parts"] = [list(dict.fromkeys(k for k in p if k in PARTS)) for p in d["parts"]]
@@ -53,12 +61,40 @@ class Desk:
 
     @property
     def task(self):
-        return next((t for t in self.data["tasks"] if not t["done"]), None)
+        """The starred task, otherwise the first unfinished one."""
+        tasks, i = self.data["tasks"], self.data["active_task"]
+        if 0 <= i < len(tasks) and not tasks[i]["done"]:
+            return tasks[i]
+        return next((t for t in tasks if not t["done"]), None)
+
+    def set_scale(self, value):
+        low, high = SCALE_RANGE
+        self.data["widget_scale"] = round(min(high, max(low, float(value))), 3)
+
+    def _replace_tasks(self, tasks):
+        """Swap the list while the star stays on the same item."""
+        old, i = self.data["tasks"], self.data["active_task"]
+        star = old[i] if 0 <= i < len(old) else None
+        self.data["tasks"] = tasks
+        self.data["active_task"] = next((k for k, t in enumerate(tasks) if t is star), -1)
+
+    def drop_tasks(self, test):
+        """Delete matching tasks and return them with their positions."""
+        gone = [(i, t) for i, t in enumerate(self.data["tasks"]) if test(i, t)]
+        out = {i for i, _ in gone}
+        self._replace_tasks([t for i, t in enumerate(self.data["tasks"]) if i not in out])
+        return gone
+
+    def restore_tasks(self, gone):
+        tasks = list(self.data["tasks"])
+        for i, t in gone:
+            tasks.insert(i, t)
+        self._replace_tasks(tasks)
 
     def reset(self, minutes):
         self.deadline = None
         self.auto_paused = False
-        self.data["minutes"] = min(60, max(1, minutes))
+        self.data["minutes"] = min(MAX_MINUTES, max(1, minutes))
         self.left = self.data["minutes"] * 60
 
     def toggle(self):

@@ -184,7 +184,7 @@ class AcceptPredictor:
         brier = (self.model_brier / self.shadow_n) if self.shadow_n else None
         base_brier = (self.base_brier / self.shadow_n) if self.shadow_n else None
         return dict(
-            name="提醒接受概率预测",
+            name="你会不会接受提醒",
             samples=self.count,
             ready=self.ready,
             min_samples=self.MIN_READY,
@@ -276,7 +276,7 @@ class BreakThresholdModel:
         mae = (self.model_ae / self.shadow_n) if self.shadow_n else None
         base_mae = (self.base_ae / self.shadow_n) if self.shadow_n else None
         return dict(
-            name="个人休息阈值预测",
+            name="你适合多久休息一次",
             samples=self.count,
             ready=self.ready,
             min_samples=self.MIN_READY,
@@ -394,7 +394,7 @@ class TaskClassifier:
     def summary(self):
         acc = (self.correct / self.labeled) if self.labeled else None
         return dict(
-            name="持续任务场景分类",
+            name="你在做什么",
             samples=self.labeled,
             ready=self.labeled >= 5,
             min_samples=5,
@@ -433,7 +433,7 @@ class BehaviorModels:
 
     def status_summary(self, assist_enabled=False):
         return dict(
-            mode="辅助决策" if assist_enabled else "仅观察（影子评估）",
+            mode="已用于调整提醒" if assist_enabled else "只学习，不改变提醒",
             accept=self.accept.summary(),
             threshold=self.threshold.summary(),
             task=self.task.summary(),
