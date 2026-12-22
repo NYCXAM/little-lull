@@ -88,7 +88,7 @@ class LoadChart(QWidget):
             cell=width/len(self.data)
             pos=cell*i
             p.fillRect(QRectF(pos,18,7,7),color)
-            p.setPen(QColor("#395850"))
+            p.setPen(self.palette().windowText().color())
             p.drawText(QRectF(pos+10,10,cell-9,23),Qt.AlignVCenter,name)
             p.drawText(QRectF(pos+10,31,cell-9,23),Qt.AlignVCenter,f"{ratio:.0%}")
         p.end()
@@ -212,7 +212,7 @@ class Bars(QWidget):
         w,h=self.width(),self.height()
         known=[v for v in self.values if v is not None]
         upper=1 if self.unit=="%" else max(known or [0])
-        p.setPen(QColor("#244b45"))
+        p.setPen(self.palette().windowText().color())
         p.drawText(0,16,self.title)
         right=f"峰值 {upper*self.scale:.1f}{self.unit}" if known else "暂无记录"
         if self.unit=="%" and known:right="有效完成 ÷ 已结束"
@@ -224,11 +224,11 @@ class Bars(QWidget):
             height=max(2,(base-27)*(v or 0)/(upper or 1))
             if v is None:color="#d4dfdc"
             elif i in self.highlights:color="#d97a4a"
-            elif i==len(self.values)-1 and not self.highlights:color="#257460"
-            else:color="#80b7a4"
+            elif i==len(self.values)-1 and not self.highlights:color=self.palette().windowText().color()
+            else:color=self.palette().highlight().color()
             p.setBrush(QColor(color))
             p.drawRoundedRect(QRectF(i*col+2,base-height,col-4,height),2,2)
-        p.setPen(QColor("#55706a"))
+        p.setPen(self.palette().windowText().color())
         for pos,name in self.labels:
             p.drawText(int(min(w-39,pos*col)),h-4,name)
         p.end()

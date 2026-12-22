@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import winsound
 
 from eyecare.core.audio import PRESETS, synth
+from eyecare.core.tactile import gesture
 
 
 class Player:
@@ -18,7 +19,9 @@ class Player:
         try:
             if not self.cache:self.cache=TemporaryDirectory(prefix="eye-tones-",ignore_cleanup_errors=True)
             path=Path(self.cache.name)/f"{preset}-{kind}-{volume}.wav"
-            if not path.exists():path.write_bytes(synth(kind,volume,preset))
+            if not path.exists():
+                render = gesture if kind in ("tap","tick","land","lift","near") else synth
+                path.write_bytes(render(kind,volume,preset))
             winsound.PlaySound(str(path),winsound.SND_FILENAME|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
             self.active=True
         except (OSError,RuntimeError):

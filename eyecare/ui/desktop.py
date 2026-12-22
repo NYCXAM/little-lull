@@ -778,6 +778,8 @@ class Window(QWidget):
         for combo in self.findChildren(QComboBox):
             combo.setFocusPolicy(Qt.StrongFocus)
             combo.installEventFilter(self.no_wheel)
+        from .atlas import Atlas
+        self.atlas=Atlas(self,STYLE)
         self.refresh()
         if not testing:
             self.tray.show()
@@ -844,6 +846,8 @@ class Window(QWidget):
     def shutdown(self):
         if self.exiting:return
         self.exiting=True
+        self.atlas.save()
+        self.atlas.timer.stop()
         self.health_timer.stop()
         self.game_process.close()
         if self.events:self.events.release()
@@ -1483,6 +1487,8 @@ class Window(QWidget):
         self.retry_button.setVisible(bool(self.probe_down or self.capture_requested and not self.monitor and self.retry_after))
         self.footer.setText(self.problem or ("本地处理 · 不保存画面" if self.capture_requested else "屏幕检测已关闭")
                             +" · 仅估算使用迹象，不测量视线或疲劳")
+
+        self.atlas.sync()
 
     def select_activity(self,index):
         self.live.replace(self.pick.itemText(index))
