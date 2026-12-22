@@ -25,6 +25,7 @@ class WindowInfo:
     window_id: int
     full: bool
     confined: bool
+    dpi: int = 96
 
 
 class Capture(Protocol):

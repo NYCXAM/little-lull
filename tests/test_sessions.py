@@ -16,7 +16,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.run_for(1),1)
         self.assertIn("30 分钟",self.m.debrief)
         self.assertFalse(self.m.choice().get("daylight"))
-        self.assertEqual(self.m.choice()["seconds"],90)
+        self.assertEqual(self.m.choice()["seconds"],120)
     def test_focus(self):
         self.m.focus(30)
         self.run_for(900)

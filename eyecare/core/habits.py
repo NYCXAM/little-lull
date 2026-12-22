@@ -32,7 +32,29 @@ class Habits:
         if event in ("offer","start","complete"):
             self.recent=([v for v in self.recent if v!=name]+[name])[-3:]
 
-    def rank(self,c,now,seconds):
+    def rank(self,c,now,seconds,*,dominant_dim=None,night=False,long_session=False,short_burst=False,preferred=None):
+        def affinity(a):
+            name=a["name"]
+            bonus=0.
+            if preferred and name in preferred:
+                idx=preferred.index(name)
+                bonus+=max(.4,1.6-.35*idx)
+            if dominant_dim=="near" and ("远眺" in name or "窗外" in name):
+                bonus+=1.2
+            elif dominant_dim=="glare":
+                if "闭眼静坐" in name:bonus+=1.35 if night else .85
+                elif "闭眼" in name:bonus+=.45
+            elif dominant_dim in ("cumulative","dynamic") and (long_session or seconds>=90):
+                if "走动" in name:bonus+=1.35
+                elif "肩颈" in name:bonus+=1.0
+            if long_session:
+                if "走动" in name:bonus+=1.1
+                elif "肩颈" in name:bonus+=.8
+            if short_burst:
+                if "肩颈" in name:bonus+=1.1
+                elif "眨眼" in name or "短暂闭眼" in name:bonus+=.85
+            return bonus
+
         def score(a):
             name=a["name"]
             row=self.activities.get(name,{})
@@ -42,7 +64,7 @@ class Habits:
             history-=min(1.5,row.get("replace",0)/(offered+1)*2)
             penalty=(1,2,6)[self.recent.index(name)-len(self.recent)] if name in self.recent else 0
             match=abs(min(60,seconds)-a["seconds"])/20
-            return history+2*a.get("preference",0)-match-penalty
+            return history+2*a.get("preference",0)+affinity(a)-match-penalty
         return sorted(options(c,now),key=score,reverse=True)
 
     def tune(self,response,dominant):

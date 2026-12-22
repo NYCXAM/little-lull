@@ -3,9 +3,12 @@ from collections import Counter
 from PySide6.QtCore import Qt,QEvent,QObject,QRectF,QPointF
 from PySide6.QtGui import QColor,QPainter,QPainterPath,QLinearGradient,QPen
 from PySide6.QtWidgets import (QWidget,QDialog,QApplication,QVBoxLayout,QHBoxLayout,
-                               QLabel,QPushButton,QProgressBar,QComboBox,QToolTip,QAbstractSpinBox)
+                               QLabel,QPushButton,QProgressBar,QComboBox,QToolTip,QAbstractSpinBox,
+                               QTabWidget,QFrame,QTableWidget,QTableWidgetItem,QHeaderView,QAbstractItemView)
 from eyecare.core.daylight import daylight
+from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.vision import fmt
+from eyecare.ui.timeline import TimelineWidget
 
 
 class SignalChart(QWidget):
@@ -140,15 +143,115 @@ class Landscape(QWidget):
         p.end()
 
 
+class StaminaGauge(QWidget):
+    """Game-style eye stamina bar with residual fatigue cap lock and dominant-cause pill."""
+
+    def __init__(self,compact=False):
+        super().__init__()
+        self.compact=compact
+        self.setFixedHeight(16 if compact else 44)
+        self.state=None
+
+    def sync(self,state):
+        self.state=state
+        if state:
+            dims=state["dimensions"]
+            tip=(f"用眼体力 {state['stamina_pct']}% · 主因：{state['dominant_label']}\n"
+                 f"近距文字 {dims['near']:.0f}s · 亮度刺激 {dims['glare']:.0f}s · "
+                 f"动态画面 {dims['dynamic']:.0f}s · 持续交互 {dims['interaction']:.0f}s")
+            if state["debt"]>=45:
+                tip+=f"\n残余深层疲劳 {state['debt']:.0f}s（压低本轮体力上限 {state['debt_penalty']}s）"
+            if state["micro_break_s"]>0:
+                tip+=f"\n近 30 分钟累计短暂离屏 {state['micro_break_s']}s"
+            if state["debt_note"]:
+                tip+="\n"+state["debt_note"]
+            self.setToolTip(tip)
+            self.setAccessibleName(f"用眼体力 {state['stamina_pct']}% · 主因 {state['dominant_label']}")
+        self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w,h=self.width(),self.height()
+        st=self.state
+        rem_ratio=st["remaining_ratio"] if st else 1.0
+        cap_ratio=st["cap_ratio"] if st else 1.0
+        pct=st["stamina_pct"] if st else 100
+        overtime=st["overtime"] if st else 0.0
+        if not self.compact:
+            font=p.font()
+            font.setPixelSize(12)
+            font.setBold(True)
+            p.setFont(font)
+            if overtime>0:
+                left_text=f"体力已透支 +{fmt(overtime)}"
+                p.setPen(QColor("#a83838"))
+            else:
+                left_text=f"用眼体力 {pct}%"
+                if st and st["debt_penalty"]>0:
+                    cap_pct=round(cap_ratio*100)
+                    left_text+=f"（残余疲劳压低上限至 {cap_pct}%）"
+                elif st and st["micro_break_s"]>=15:
+                    left_text+=f" · 短暂离屏已缓释"
+                p.setPen(QColor("#1e5449"))
+            p.drawText(QRectF(0,0,w-110,20),Qt.AlignVCenter|Qt.AlignLeft,left_text)
+            pill=f"主因：{st['dominant_label']}" if st and st["load"]>=1 else "状态充沛"
+            font.setPixelSize(11)
+            font.setBold(False)
+            p.setFont(font)
+            p.setPen(QColor("#3c6259"))
+            p.drawText(QRectF(w-128,0,128,20),Qt.AlignVCenter|Qt.AlignRight,pill)
+        bar_y=2 if self.compact else 24
+        bar_h=12 if self.compact else 15
+        bar_rect=QRectF(0,bar_y,w,bar_h)
+        radius=bar_h/2
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#e1ece8"))
+        p.drawRoundedRect(bar_rect,radius,radius)
+        # Draw locked residual-fatigue zone on the right side (stamina cap reduction).
+        if cap_ratio<0.999:
+            lock_x=w*cap_ratio
+            lock_rect=QRectF(lock_x,bar_y,max(2.,w-lock_x),bar_h)
+            clip=QPainterPath()
+            clip.addRoundedRect(bar_rect,radius,radius)
+            p.save()
+            p.setClipPath(clip)
+            p.setBrush(QColor("#c7d1ce"))
+            p.drawRect(lock_rect)
+            p.setPen(QPen(QColor("#9aa8a4"),1.2))
+            x=lock_x-bar_h
+            while x<w+bar_h:
+                p.drawLine(QPointF(x,bar_y+bar_h),QPointF(x+bar_h,bar_y))
+                x+=7
+            p.restore()
+        # Draw active remaining stamina fill.
+        if rem_ratio>0:
+            fill_w=max(bar_h*0.7,w*min(rem_ratio,cap_ratio))
+            if pct>50:color="#268068"
+            elif pct>20:color="#c88d2c"
+            else:color="#d96b38"
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(color))
+            p.drawRoundedRect(QRectF(0,bar_y,min(w,fill_w),bar_h),radius,radius)
+        elif overtime>0:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#c24646"))
+            p.drawRoundedRect(QRectF(0,bar_y,min(w,max(10.,w*0.08)),bar_h),radius,radius)
+        # Subtle divider at the cap lock boundary.
+        if cap_ratio<0.999:
+            p.setPen(QPen(QColor("#7d8d88"),1.5))
+            p.drawLine(QPointF(w*cap_ratio,bar_y+1),QPointF(w*cap_ratio,bar_y+bar_h-1))
+        p.end()
+
+
 class Mini(QWidget):
     def __init__(self,start):
         super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedWidth(246)
+        self.setFixedWidth(252)
         box=QVBoxLayout(self)
         self.note=QLabel()
-        self.bar=QProgressBar()
-        self.bar.setTextVisible(False)
+        self.bar=StaminaGauge(compact=True)
         line=QHBoxLayout()
         line.addWidget(self.note,1)
         self.begin=QPushButton("休息")
@@ -165,10 +268,10 @@ class Mini(QWidget):
         if event.button()==Qt.LeftButton:self.windowHandle().startSystemMove()
 
     def sync(self,m,enabled):
-        self.bar.setRange(0,m.policy_config()["adaptive_s" if m.active else "fixed_s"])
-        self.bar.setValue(min(self.bar.maximum(),m.load_value()))
+        st=m.stamina_state()
+        self.bar.sync(st)
         self.note.setText("计时已暂停" if m.u.idle_paused else "提醒已暂停" if not enabled else
-                          "距休息 "+fmt(m.estimate()) if m.estimate() else "可以休息了")
+                          f"体力 {st['stamina_pct']}% · 距休息 "+fmt(m.estimate()) if m.estimate() else "可以休息了")
         self.begin.setEnabled(bool(m.choice()))
 
 
@@ -235,25 +338,136 @@ class Bars(QWidget):
 
 
 class Trends(QDialog):
-    def __init__(self,parent,archive):
+    def __init__(self,parent,archive,timing=None,timeline=None,ml=None,*,on_annotate=None,ml_assist=False,initial_tab=0):
         super().__init__(parent)
-        self.setWindowTitle("统计与趋势")
-        self.resize(700,760)
+        self.setWindowTitle("统计、复盘与时间线")
+        self.resize(760,820)
         self.archive=archive
+        self.timing=timing
+        self.timeline=timeline
+        self.ml=ml
+        self.ml_assist=ml_assist
         self.no_wheel=NoWheelFilter(self)
         box=QVBoxLayout(self)
+        self.tabs=QTabWidget()
+        box.addWidget(self.tabs)
+
+        # Tab 1: Recap & Trends
+        tab1=QWidget()
+        t1=QVBoxLayout(tab1)
+        recap_card=QFrame()
+        recap_card.setObjectName("card")
+        rbox=QVBoxLayout(recap_card)
+        rbox.setContentsMargins(14,10,14,10)
+        rbox.setSpacing(6)
+        rhead=QHBoxLayout()
+        rhead.addWidget(QLabel("本地智能复盘"))
+        rhead.addStretch()
+        self.recap_mode=QComboBox()
+        self.recap_mode.addItems(["本周复盘","今日复盘"])
+        self.recap_mode.installEventFilter(self.no_wheel)
+        self.recap_mode.currentIndexChanged.connect(self.draw_recap)
+        rhead.addWidget(self.recap_mode)
+        rbox.addLayout(rhead)
+        self.recap_label=QLabel()
+        self.recap_label.setWordWrap(True)
+        self.recap_label.setTextFormat(Qt.PlainText)
+        rbox.addWidget(self.recap_label)
+        t1.addWidget(recap_card)
+
+        ctrl=QHBoxLayout()
         self.span=QComboBox()
         self.span.addItems(["近 7 天","近 30 天"])
         self.span.installEventFilter(self.no_wheel)
-        box.addWidget(self.span)
+        self.hour_metric=QComboBox()
+        self.hour_metric.addItems(["分时累计负荷（折合分钟）","分时单位负荷强度（倍率）","分时提醒接受率（%）"])
+        self.hour_metric.installEventFilter(self.no_wheel)
+        ctrl.addWidget(self.span)
+        ctrl.addWidget(self.hour_metric,1)
+        t1.addLayout(ctrl)
+
         self.charts=[Bars() for _ in range(5)]
-        for chart in self.charts:box.addWidget(chart)
+        for chart in self.charts:t1.addWidget(chart)
         self.summary=QLabel()
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.PlainText)
-        box.addWidget(self.summary)
+        t1.addWidget(self.summary)
+        self.tabs.addTab(tab1,"复盘与趋势")
+
+        # Tab 2: Usage Timeline
+        self.timeline_widget=TimelineWidget(timeline,on_annotate=on_annotate,no_wheel=self.no_wheel)
+        self.tabs.addTab(self.timeline_widget,"使用时间线")
+
+        # Tab 3: Timing Acceptance & Local Behavioral Models
+        tab3=QWidget()
+        t3=QVBoxLayout(tab3)
+        t3.addWidget(QLabel("提醒时机接受率（系统在临近目标负荷时优先利用高接受率空档）"))
+        self.timing_table=QTableWidget(0,5)
+        self.timing_table.setHorizontalHeaderLabels(["提醒时机","展示","已回应","接受率","预备抢点门槛"])
+        self.timing_table.horizontalHeader().setSectionResizeMode(0,QHeaderView.Stretch)
+        for col in range(1,5):
+            self.timing_table.horizontalHeader().setSectionResizeMode(col,QHeaderView.ResizeToContents)
+        self.timing_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.timing_table.verticalHeader().hide()
+        self.timing_table.setMinimumHeight(190)
+        t3.addWidget(self.timing_table)
+
+        ml_card=QFrame()
+        ml_card.setObjectName("card")
+        ml_box=QVBoxLayout(ml_card)
+        ml_box.setContentsMargins(14,12,14,12)
+        self.ml_summary=QLabel()
+        self.ml_summary.setWordWrap(True)
+        self.ml_summary.setTextFormat(Qt.PlainText)
+        ml_box.addWidget(self.ml_summary)
+        t3.addWidget(ml_card)
+        t3.addStretch()
+        self.tabs.addTab(tab3,"时机与本地模型")
+
         self.span.currentIndexChanged.connect(self.draw)
+        self.hour_metric.currentIndexChanged.connect(self.draw)
         self.draw()
+        self.draw_recap()
+        self.draw_models()
+        if 0<=initial_tab<self.tabs.count():
+            self.tabs.setCurrentIndex(initial_tab)
+
+    def draw_recap(self):
+        lines=(weekly_recap(self.archive,self.timing) if self.recap_mode.currentIndex()==0
+               else daily_recap(self.archive,self.timing,self.timeline))
+        self.recap_label.setText("\n".join("• "+line for line in lines))
+
+    def draw_models(self):
+        rows=self.timing.summary_rows() if self.timing else []
+        self.timing_table.setRowCount(len(rows))
+        for i,r in enumerate(rows):
+            rate_str=f"{r['raw_rate']:.0%}" if r["raw_rate"] is not None else "—"
+            gate=r["pre_due_gate"]
+            gate_str="不提前抢点" if gate>1.0 else f"{gate:.0%} 负荷"
+            vals=[r["label"],str(r["shown"]),str(r["resolved"]),rate_str,gate_str]
+            for j,v in enumerate(vals):
+                self.timing_table.setItem(i,j,QTableWidgetItem(v))
+        if not self.ml:
+            self.ml_summary.setText("本地行为预测模型未初始化。")
+            return
+        st=self.ml.status_summary(self.ml_assist)
+        lines=[f"本地小模型运行模式：{st['mode']}（纯本地数值计算，无联网，可在「设置 → 提醒」切换）"]
+        a=st["accept"]
+        acc_txt=(f"影子准确率 {a['accuracy']:.0%}（基线 {a['base_accuracy']:.0%} · Brier {a['brier']:.2f}/{a['base_brier']:.2f}）"
+                 if a["accuracy"] is not None else "等待更多提醒回应以计算影子校准")
+        lines.append(f"1. {a['name']}：样本 {a['samples']}/{a['min_samples']} · {'已就绪' if a['ready'] else '积累中'} · {acc_txt}")
+        if st["last_accept_pred"] is not None:
+            exp=f"（主因：{st['last_accept_explain']}）" if st["last_accept_explain"] else ""
+            lines.append(f"   最近一次提醒预测接受率：{st['last_accept_pred']:.0%}{exp}")
+        th=st["threshold"]
+        mae_txt=(f"平均误差 {th['mae']:.2f}（固定基线 {th['base_mae']:.2f}）"
+                 if th["mae"] is not None else "等待主动休息与反馈样本")
+        lines.append(f"2. {th['name']}：样本 {th['samples']}/{th['min_samples']} · {'已就绪' if th['ready'] else '积累中'} · {mae_txt} · 当前参考倍率 ×{st['last_threshold_mult']:.2f}")
+        tk=st["task"]
+        tk_txt=f"标注命中 {tk['accuracy']:.0%}" if tk["accuracy"] is not None else "可在「使用时间线」点击段落纠错以微调"
+        lt=st["last_task_pred"]
+        lines.append(f"3. {tk['name']}：人工标注 {tk['samples']}/{tk['min_samples']} · {'已微调' if tk['ready'] else '先验模式'} · {tk_txt} · 当前平滑判断：{lt[0]}（{lt[2]:.0%}）")
+        self.ml_summary.setText("\n".join(lines))
 
     def draw(self):
         from datetime import timedelta
@@ -266,12 +480,37 @@ class Trends(QDialog):
         self.charts[0].captions=[f"{i:02d} 时" for i in range(24)]
         self.charts[0].series("今日每小时负荷 · 折合分钟",row["hours"],hour_labels," 分",1/60)
         self.charts[1].captions=[f"{i:02d} 时" for i in range(24)]
-        self.charts[1].series(
-            f"近 {n} 天分时平均负荷 · 高疲劳黄金时段（橙色为峰值，仅展示）",
-            prof["avg_hours"],hour_labels," 分",1/60,
-            highlights=prof["peaks"],
-            extra_tips=[f" · 参考灵敏度 ×{prof['preview'][h]:.2f}（仅展示，未改变提醒）" for h in range(24)],
-        )
+        hour_tips=[]
+        for h in range(24):
+            parts=[]
+            if prof["avg_use_s"][h]>0:
+                parts.append(f"有效在线 {prof['avg_use_s'][h]/60:.1f} 分")
+            if prof["intensity"][h] is not None:
+                parts.append(f"单位负荷 {prof['intensity'][h]:.2f}×")
+            if prof["accept_rate"][h] is not None:
+                parts.append(f"接受率 {prof['accept_rate'][h]:.0%}")
+            if prof["proactive_rate"][h] is not None:
+                parts.append(f"主动休息占比 {prof['proactive_rate'][h]:.0%}")
+            scale=prof["normalized_preview"][h] if prof["intensity"][h] is not None else prof["preview"][h]
+            parts.append(f"参考灵敏度 ×{scale:.2f}")
+            hour_tips.append(" · "+" · ".join(parts))
+        mode=self.hour_metric.currentIndex()
+        if mode==1:
+            self.charts[1].series(f"近 {n} 天分时单位负荷强度（剥离在线时长偏差）",
+                                  prof["intensity"],hour_labels,"×",1.0,
+                                  highlights={h for h,v in enumerate(prof["intensity"]) if v and v>=1.25},
+                                  extra_tips=hour_tips)
+        elif mode==2:
+            self.charts[1].series(f"近 {n} 天分时提醒接受率",
+                                  prof["accept_rate"],hour_labels,"%",100,
+                                  extra_tips=hour_tips)
+        else:
+            self.charts[1].series(
+                f"近 {n} 天分时平均负荷 · 高疲劳黄金时段（橙色为峰值）",
+                prof["avg_hours"],hour_labels," 分",1/60,
+                highlights=prof["peaks"],
+                extra_tips=hour_tips,
+            )
         for chart,(title,key,unit,scale) in zip(self.charts[2:],[
             ("每日用眼","use_s"," 小时",1/3600),("有效休息完成率","rate","%",100),
             ("平均连续用眼","average"," 分",1/60)]):
@@ -281,15 +520,25 @@ class Trends(QDialog):
         for i in range(n):
             counts.update(a.days.get(str(a.date-timedelta(days=i)),{}).get("activities",{}))
         activities=" · ".join(f"{k} {v} 次" for k,v in counts.most_common(3)) or "尚无完成记录"
-        peak_line=(f"高疲劳黄金时段：{prof['peak_text']}（参考时段灵敏度最高 ×{prof['max_preview']:.2f}，仅展示观察，暂不改变提醒）"
-                   if prof["peak_text"] else "高疲劳黄金时段：样本积累中（暂未改变提醒）")
+        peak_line=(f"高疲劳黄金时段：{prof['peak_text']}（参考时段灵敏度最高 ×{prof['max_preview']:.2f}）"
+                   if prof["peak_text"] else "高疲劳黄金时段：样本积累中")
         extras=[]
         if prof["bright_ratio"] is not None:extras.append(f"亮区占比 {prof['bright_ratio']:.0%}")
+        if prof["dense_ratio"] is not None:extras.append(f"密集文字占比 {prof['dense_ratio']:.0%}")
         if prof["better"] or prof["tired"]:extras.append(f"休息后舒服了 {prof['better']} / 仍干累 {prof['tired']}")
         if prof["complete"] or prof["interrupt"]:extras.append(f"有效休息 {prof['effective']}/{prof['complete']+prof['interrupt']} 次")
         recap=" · ".join(extras)
+        timing_line=""
+        if self.timing:
+            trows=self.timing.summary_rows()
+            if trows:
+                items=[f"{r['label']} {r['raw_rate']:.0%}({r['resolved']}次)" if r["raw_rate"] is not None
+                       else f"{r['label']} {r['shown']}次" for r in trows[:4]]
+                timing_line="\n提醒时机接受率："+" · ".join(items)
+        nat=row.get("natural_rests",0)
+        pro=row.get("proactive_rests",0)
         self.summary.setText(
-            peak_line+("\n近 "+str(n)+" 天复盘："+recap if recap else "")
-            +f"\n常完成的活动　{activities}\n今日休息 {fmt(row['rest_s'])} · 中断 {row['interrupt']} 次 · "
-            f"静止暂停 {fmt(row['idle_s'])} · 离机重置 {row['away_reset']} 次 · 最长连续 {fmt(row['longest_s'])}\n"
+            peak_line+("\n近 "+str(n)+" 天复盘："+recap if recap else "")+timing_line
+            +f"\n常完成的活动　{activities}\n今日休息 {fmt(row['rest_s'])} · 主动提前 {pro} 次 · 自然休息 {nat} 次 · "
+            f"中断 {row['interrupt']} 次 · 静止暂停 {fmt(row['idle_s'])} · 离机重置 {row['away_reset']} 次 · 最长连续 {fmt(row['longest_s'])}\n"
             "灰色表示未知或无记录。"+("今日为迁移日，除用眼总时长外仅显示升级后记录。" if row.get("legacy") else ""))

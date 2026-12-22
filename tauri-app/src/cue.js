@@ -1,0 +1,139 @@
+/**
+ * Floating Non-Focus-Stealing Reminder & Return Confirmation Window (cue.html).
+ * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
+ */
+import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
+import { setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
+
+const esc = (s) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+let inTauri = false;
+let currentState = null;
+let hoverPaused = false;
+let dismissTimer = null;
+let lastRenderKey = "";
+
+function resetDismissTimer(ms) {
+  clearTimeout(dismissTimer);
+  if (!ms || hoverPaused) return;
+  dismissTimer = setTimeout(() => {
+    if (!hoverPaused && inTauri) tauriCall("show_cue", { show: false });
+  }, ms);
+}
+
+async function act(action, payload = {}) {
+  const theme = currentState?.desk?.theme ?? 0;
+  if (action === "start_rest") {
+    playCueMelody(theme, "start");
+    await performAction("start_rest");
+    if (inTauri) {
+      await tauriCall("show_cue", { show: false });
+      await tauriCall("open_main");
+    }
+  } else if (action === "replace_activity") {
+    playSnap(theme);
+    const res = await performAction("replace_activity");
+    if (res?.state) render(res.state);
+  } else if (action === "snooze" || action === "ignore") {
+    playSnap(theme);
+    await performAction(action);
+    if (inTauri) await tauriCall("show_cue", { show: false });
+  } else if (action === "confirm_return") {
+    if (payload.rested) playTodoCheck(theme, true);
+    await performAction("confirm_return", payload);
+    if (inTauri) await tauriCall("show_cue", { show: false });
+  }
+}
+
+function render(state) {
+  if (!state) return;
+  currentState = state;
+  const theme = state.desk.theme % 4;
+  document.body.dataset.theme = String(theme);
+  setAudioEnabled(state.desk.sound !== false);
+
+  const root = document.getElementById("cue-root");
+  const prompt = state.live.prompt;
+  const pending = state.live.pending_return;
+
+  if (!prompt && !pending) {
+    lastRenderKey = "";
+    root.innerHTML = "";
+    return;
+  }
+
+  const key = prompt
+    ? `p:${prompt.key}:${prompt.activity}:${prompt.seconds}:${prompt.escalation}:${theme}`
+    : `r:${pending.away_s}:${theme}`;
+  if (key === lastRenderKey) return;
+  lastRenderKey = key;
+
+  if (prompt) {
+    const badge = prompt.pre_due_note ? "刚好有空档" : prompt.debrief ? "游戏结束" : "休息提醒";
+    root.innerHTML = `
+      <div class="cue-card" id="cue-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:12px;font-weight:700;color:var(--accent);">${badge}</span>
+          <span style="font-size:11.5px;color:var(--muted);">悬停停留</span>
+        </div>
+        <div style="font-size:17px;font-weight:750;margin-bottom:4px;">${esc(prompt.activity)} · ${prompt.seconds} 秒</div>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:13px;">${esc(prompt.reason)}</div>
+        <div style="display:flex;gap:7px;">
+          <button class="btn-primary" data-cact="start_rest" style="flex:1;padding:8px 14px;font-size:13px;">开始休息</button>
+          <button class="btn-ghost" data-cact="replace_activity" style="padding:8px 10px;font-size:12px;">换一个</button>
+          <button class="btn-ghost" data-cact="snooze" style="padding:8px 10px;font-size:12px;">稍后</button>
+          <button class="btn-ghost" data-cact="ignore" style="padding:8px 10px;font-size:12px;">忽略</button>
+        </div>
+      </div>`;
+    resetDismissTimer(14000);
+  } else if (pending) {
+    const mins = Math.max(1, Math.round(pending.away_s / 60));
+    root.innerHTML = `
+      <div class="cue-card" id="cue-card">
+        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">回到电脑</div>
+        <div style="font-size:15px;font-weight:700;margin-bottom:4px;">刚才约 ${mins} 分钟没操作，是去休息了吗？</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:12px;">如果当时在看手机，请选「在看手机」，以免误清零用眼时间。</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-primary" data-cact="ret_yes" style="flex:1;padding:8px 12px;font-size:12.5px;">刚休息过</button>
+          <button class="btn-ghost" data-cact="ret_no" style="padding:8px 12px;font-size:12.5px;">在看手机</button>
+        </div>
+      </div>`;
+    resetDismissTimer(9000);
+  }
+}
+
+function wire() {
+  const root = document.getElementById("cue-root");
+  root.addEventListener("mouseenter", () => {
+    hoverPaused = true;
+    clearTimeout(dismissTimer);
+  });
+  root.addEventListener("mouseleave", () => {
+    hoverPaused = false;
+    resetDismissTimer(7000);
+  });
+  root.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-cact]");
+    if (!btn) return;
+    const a = btn.dataset.cact;
+    if (a === "ret_yes") act("confirm_return", { rested: true });
+    else if (a === "ret_no") act("confirm_return", { rested: false });
+    else act(a);
+  });
+}
+
+async function boot() {
+  wire();
+  inTauri = await isTauri();
+  await initBridge();
+  render(await fetchState());
+  setInterval(async () => {
+    render(await fetchState());
+  }, 1000);
+}
+
+boot();

@@ -1,0 +1,343 @@
+use serde::Serialize;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    window::Color,
+    LogicalPosition, LogicalSize, Manager, RunEvent, State, WindowEvent,
+};
+
+#[derive(Clone, Serialize)]
+struct BridgeInfo {
+    port: u16,
+    token: String,
+    ready: bool,
+}
+
+struct AppState {
+    bridge: Arc<Mutex<BridgeInfo>>,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+fn find_repo_root() -> PathBuf {
+    if let Ok(env_root) = std::env::var("EYECARE_ROOT") {
+        let p = PathBuf::from(env_root);
+        if p.join("eyecare").join("bridge.py").exists() {
+            return p;
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for candidate in [
+            cwd.clone(),
+            cwd.parent().map(PathBuf::from).unwrap_or_default(),
+            cwd.parent()
+                .and_then(|p| p.parent())
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+        ] {
+            if candidate.join("eyecare").join("bridge.py").exists() {
+                return candidate;
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent().map(PathBuf::from);
+        for _ in 0..6 {
+            if let Some(dir) = cur {
+                if dir.join("eyecare").join("bridge.py").exists() {
+                    return dir;
+                }
+                cur = dir.parent().map(PathBuf::from);
+            }
+        }
+    }
+    PathBuf::from(".")
+}
+
+fn find_python(root: &PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    let venv = root.join(".venv").join("Scripts").join("python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let venv = root.join(".venv").join("bin").join("python");
+    if venv.exists() {
+        return venv;
+    }
+    #[cfg(target_os = "windows")]
+    return PathBuf::from("python");
+    #[cfg(not(target_os = "windows"))]
+    return PathBuf::from("python3");
+}
+
+fn spawn_bridge(bridge_arc: Arc<Mutex<BridgeInfo>>, child_arc: Arc<Mutex<Option<Child>>>) {
+    let root = find_repo_root();
+    let py = find_python(&root);
+    let mut cmd = Command::new(&py);
+    cmd.arg("-m")
+        .arg("eyecare.bridge")
+        .arg("--port")
+        .arg("0")
+        .current_dir(&root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+
+    if let Ok(mut child) = cmd.spawn() {
+        let stdout = child.stdout.take();
+        *child_arc.lock().unwrap() = Some(child);
+        if let Some(out) = stdout {
+            std::thread::spawn(move || {
+                let reader = BufReader::new(out);
+                for line in reader.lines().flatten() {
+                    if let Some(rest) = line.strip_prefix("READY ") {
+                        let mut parts = rest.split_whitespace();
+                        if let (Some(port_s), Some(tok)) = (parts.next(), parts.next()) {
+                            if let Ok(port) = port_s.parse::<u16>() {
+                                let mut b = bridge_arc.lock().unwrap();
+                                b.port = port;
+                                b.token = tok.to_string();
+                                b.ready = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[tauri::command]
+fn get_bridge(state: State<AppState>) -> BridgeInfo {
+    state.bridge.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn open_main(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
+    if let Some(win) = app.get_webview_window("widget") {
+        let cur = win.is_visible().unwrap_or(false);
+        let want = open.unwrap_or(!cur);
+        if want {
+            if let Ok(Some(mon)) = win.primary_monitor() {
+                let scale = mon.scale_factor();
+                let area = mon.work_area();
+                let sz = win.outer_size().unwrap_or(tauri::PhysicalSize::new(320, 276));
+                let x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32) as f64 / scale;
+                let y = (area.position.y + (36.0 * scale) as i32) as f64 / scale;
+                if !cur {
+                    let _ = win.set_position(LogicalPosition::new(x, y));
+                }
+            }
+            let _ = win.show();
+        } else {
+            let _ = win.hide();
+        }
+        return want;
+    }
+    false
+}
+
+#[tauri::command]
+fn resize_widget(app: tauri::AppHandle, width: f64, height: f64) {
+    if let Some(win) = app.get_webview_window("widget") {
+        let w = width.clamp(220.0, 480.0);
+        let h = height.clamp(200.0, 920.0);
+        let _ = win.set_size(LogicalSize::new(w, h));
+    }
+}
+
+#[tauri::command]
+fn widget_start_drag(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("widget") {
+        let _ = win.start_dragging();
+    }
+}
+
+#[tauri::command]
+fn win_start_drag(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.start_dragging();
+    }
+}
+
+#[tauri::command]
+fn win_minimize(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.minimize();
+    }
+}
+
+#[tauri::command]
+fn win_toggle_maximize(app: tauri::AppHandle) -> bool {
+    if let Some(win) = app.get_webview_window("main") {
+        let is_max = win.is_maximized().unwrap_or(false);
+        if is_max {
+            let _ = win.unmaximize();
+            return false;
+        } else {
+            let _ = win.maximize();
+            return true;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+fn win_close(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Option<f64>) {
+    if let Some(win) = app.get_webview_window("cue") {
+        if show {
+            let w = width.unwrap_or(410.0).clamp(320.0, 480.0);
+            let h = height.unwrap_or(210.0).clamp(150.0, 320.0);
+            let _ = win.set_size(LogicalSize::new(w, h));
+            if let Ok(Some(mon)) = win.primary_monitor() {
+                let scale = mon.scale_factor();
+                let area = mon.work_area();
+                let x = (area.position.x + area.size.width as i32) as f64 / scale - w - 22.0;
+                let y = (area.position.y + area.size.height as i32) as f64 / scale - h - 22.0;
+                let _ = win.set_position(LogicalPosition::new(x, y));
+            }
+            let _ = win.show();
+        } else {
+            let _ = win.hide();
+        }
+    }
+}
+
+fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
+    if let Some(mut c) = child_arc.lock().unwrap().take() {
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &c.id().to_string()])
+                .creation_flags(0x08000000)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _ = c.kill();
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle, state: State<AppState>) {
+    kill_bridge_child(&state.child);
+    app.exit(0);
+}
+
+pub fn run() {
+    let bridge = Arc::new(Mutex::new(BridgeInfo {
+        port: 0,
+        token: String::new(),
+        ready: false,
+    }));
+    let child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+    let bridge_for_setup = bridge.clone();
+    let child_for_setup = child.clone();
+    let child_for_exit = child.clone();
+
+    let app = tauri::Builder::default()
+        .manage(AppState { bridge, child })
+        .invoke_handler(tauri::generate_handler![
+            get_bridge,
+            open_main,
+            toggle_widget,
+            resize_widget,
+            widget_start_drag,
+            win_start_drag,
+            win_minimize,
+            win_toggle_maximize,
+            win_close,
+            show_cue,
+            quit_app,
+        ])
+        .setup(move |app| {
+            spawn_bridge(bridge_for_setup.clone(), child_for_setup.clone());
+
+            let open_i = MenuItem::with_id(app, "open", "打开主界面", true, None::<&str>)?;
+            let widget_i = MenuItem::with_id(app, "widget", "显示 / 隐藏桌面摆件", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "退出歇一会", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_i, &widget_i, &quit_i])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("歇一会 · Adaptive Eye Care")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => open_main(app.clone()),
+                    "widget" => {
+                        let _ = toggle_widget(app.clone(), None);
+                    }
+                    "quit" => {
+                        if let Some(st) = app.try_state::<AppState>() {
+                            kill_bridge_child(&st.child);
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        open_main(tray.app_handle().clone());
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _ = tray_builder.build(app)?;
+
+            if let Some(w) = app.get_webview_window("widget") {
+                let _ = w.set_background_color(Some(Color(0, 0, 0, 0)));
+            }
+            if let Some(c) = app.get_webview_window("cue") {
+                let _ = c.set_background_color(Some(Color(0, 0, 0, 0)));
+            }
+
+            if let Some(main_win) = app.get_webview_window("main") {
+                let win_clone = main_win.clone();
+                main_win.on_window_event(move |ev| {
+                    if let WindowEvent::CloseRequested { api, .. } = ev {
+                        api.prevent_close();
+                        let _ = win_clone.hide();
+                    }
+                });
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(move |_handle, event| {
+        if let RunEvent::Exit = event {
+            kill_bridge_child(&child_for_exit);
+        }
+    });
+}

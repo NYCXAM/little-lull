@@ -19,4 +19,4 @@ def snapshot():
     state = passive.snapshot()
     if state is None:
         return None
-    return WindowInfo(state.hwnd, state.full, state.confined)
+    return WindowInfo(state.hwnd, state.full, state.confined, state.dpi or 96)

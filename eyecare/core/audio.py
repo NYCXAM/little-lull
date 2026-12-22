@@ -14,10 +14,10 @@ PRESET_LABELS = (
     ("bowl", "暮色颂钵"),
 )
 PRESETS = {
-    "bell": (392., .045, 0., ((2.01, .15, 5), (3., .045, 9))),
-    "wood": (293.66, .030, .008, ((2., .20, 7), (4., .07, 15))),
-    "drop": (349.23, .055, -.045, ((1.5, .15, 4), (2., .07, 6))),
-    "bowl": (220., .085, 0., ((1.009, .32, 1), (2.003, .19, 2))),
+    "bell": (392., .048, 0., ((2.01, .15, 5), (3., .045, 9))),
+    "wood": (293.66, .042, .008, ((2., .20, 7), (4., .07, 15))),
+    "drop": (349.23, .058, -.045, ((1.5, .15, 4), (2., .07, 6))),
+    "bowl": (220., .085, 0., ((1.009, .32, 1), (2.003, .22, 2), (3.007, .09, 4))),
 }
 RATE = 16000
 # Onset, duration and relative level. Two pairs keep the blink cue in two beats.
@@ -64,7 +64,7 @@ def _voice(kind, preset):
 @lru_cache(maxsize=48)
 def synth(kind, volume, preset="bell"):
     voice = _voice(kind, preset if preset in PRESETS else "bell")
-    gain = (6100 if kind == "beat" else 10200) * max(0, min(volume, 100))/100
+    gain = (7600 if kind == "beat" else 15600) * max(0, min(volume, 100))/100
     samples = array("h", (round(gain*v) for v in voice))
     out = BytesIO()
     with wave.open(out, "wb") as stream:

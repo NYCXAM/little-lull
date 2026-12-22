@@ -91,19 +91,49 @@ class Hotkeys:
         return "，".join(errors)
 
 
+class _GUID(ct.Structure):
+    _fields_=[("Data1",wt.DWORD),("Data2",wt.WORD),("Data3",wt.WORD),("Data4",ct.c_ubyte*8)]
+
+
+class _PowerBroadcastSetting(ct.Structure):
+    _fields_=[("PowerSetting",_GUID),("DataLength",wt.DWORD),("Data",ct.c_ubyte*1)]
+
+
+_GUID_CONSOLE_DISPLAY_STATE=_GUID(
+    0x6FE69556,0x704A,0x47A0,(ct.c_ubyte*8)(0x8F,0x24,0xC2,0x8D,0x93,0x6F,0xDA,0x47)
+)
+
+
 class Events(QWidget):
     pressed=Signal(str)
     rebuild=Signal()
+    displayChanged=Signal(bool)
 
     def __init__(self):
         super().__init__()
         self.keys=Hotkeys(int(self.winId()))
         self.wts=ct.windll.wtsapi32
         self.registered=self.wts.WTSRegisterSessionNotification(self.keys.handle,0)
+        self.power_notify=None
+        try:
+            user=ct.windll.user32
+            user.RegisterPowerSettingNotification.argtypes=[wt.HANDLE,ct.POINTER(_GUID),wt.DWORD]
+            user.RegisterPowerSettingNotification.restype=wt.HANDLE
+            user.UnregisterPowerSettingNotification.argtypes=[wt.HANDLE]
+            user.UnregisterPowerSettingNotification.restype=wt.BOOL
+            self.power_notify=user.RegisterPowerSettingNotification(
+                self.keys.handle,ct.byref(_GUID_CONSOLE_DISPLAY_STATE),0
+            )
+        except Exception:
+            self.power_notify=None
 
     def release(self):
         self.keys.clear()
         if self.registered:self.wts.WTSUnRegisterSessionNotification(self.keys.handle)
+        if self.power_notify:
+            try:ct.windll.user32.UnregisterPowerSettingNotification(self.power_notify)
+            except Exception:pass
+            self.power_notify=None
 
     def nativeEvent(self,event_type,message):
         msg=wt.MSG.from_address(int(message))
@@ -111,6 +141,18 @@ class Events(QWidget):
             action=self.keys.bound.get(msg.wParam)
             if action:self.pressed.emit(action)
             return True,0
+        if msg.message==0x218 and msg.wParam==0x8013 and msg.lParam:
+            try:
+                pbs=_PowerBroadcastSetting.from_address(msg.lParam)
+                g=pbs.PowerSetting
+                if (g.Data1==_GUID_CONSOLE_DISPLAY_STATE.Data1
+                        and g.Data2==_GUID_CONSOLE_DISPLAY_STATE.Data2
+                        and g.Data3==_GUID_CONSOLE_DISPLAY_STATE.Data3
+                        and bytes(g.Data4)==bytes(_GUID_CONSOLE_DISPLAY_STATE.Data4)
+                        and pbs.DataLength>=1):
+                    self.displayChanged.emit(pbs.Data[0]!=0)
+            except Exception:
+                pass
         if (msg.message==0x7e or msg.message==0x218 and msg.wParam in (7,18)
                 or msg.message==0x2b1 and msg.wParam in (7,8)):
             self.rebuild.emit()

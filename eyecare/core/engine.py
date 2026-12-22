@@ -1,6 +1,7 @@
 """Deterministic local wall clock. One step per elapsed second, shared by both policies."""
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import math
 from eyecare.core.daylight import options
 from eyecare.core.focus import LABEL, classify
 
@@ -10,7 +11,7 @@ SAFE = {"desktop", "pdf", "code", "other"}
 
 def validate(c):
     for key, value in c.items():
-        if key.endswith("_s") and (type(value) is not int or value < (0 if key in ('idle_pause_s','away_reset_s') else 1)):
+        if key.endswith("_s") and (type(value) is not int or value < (0 if key in ('idle_pause_s','away_reset_s','return_prompt_s') else 1)):
             raise ValueError(key)
     if not (0 <= c["night_start"] < 24 and 0 <= c["night_end"] < 24
             and c["night_start"] != c["night_end"]):
@@ -73,10 +74,14 @@ class Usage:
     visual: dict = field(default_factory=dict)
     idle_paused: bool = False
     away_reset: int = 0
+    debt: float = 0.0
+    debt_reason: str = ""
+    relief_s: float = 0.0
 
     def reset_round(self):
         self.streak = self.high = self.late = 0
         self.input_s = self.daily_s = 0
+        self.relief_s = 0.0
         self.visual.clear()
         self.gap = self.idle_paused = False
 
@@ -85,7 +90,29 @@ class Usage:
                     **{"visual_"+k+"_s": self.visual.get(k,0)
                        for k in ("bright","detail","motion","color")})
 
-    def tick(self, ctx, intensity, c, *, idle=False, rates=None, effort=None):
+    def dimensions(self):
+        return dict(
+            near=float(self.visual.get("detail", 0.0)),
+            glare=float(self.visual.get("bright", 0.0)) + float(self.visual.get("color", 0.0)),
+            dynamic=float(self.visual.get("motion", 0.0)),
+            interaction=float(self.input_s),
+            cumulative=float(self.streak) + float(self.daily_s) + float(self.debt),
+        )
+
+    def dominant_dimension(self):
+        extra = dict(
+            near=float(self.visual.get("detail", 0.0)),
+            glare=float(self.visual.get("bright", 0.0)) + float(self.visual.get("color", 0.0)),
+            dynamic=float(self.visual.get("motion", 0.0)),
+            interaction=float(self.input_s),
+            cumulative=float(self.daily_s) + float(self.debt),
+        )
+        best = max(extra, key=extra.get)
+        if extra[best] >= max(1.0, sum(extra.values()) * 0.18):
+            return best
+        return "cumulative" if self.streak > 0 else None
+
+    def tick(self, ctx, intensity, c, *, idle=False, rates=None, effort=None, track_debt=False):
         # Credit [now, now+1) once regardless of display count.
         self.idle_paused = idle
         if ctx in AWAY:
@@ -104,9 +131,19 @@ class Usage:
                 self.daily_s += late*c["daily_bonus"]
                 if effort is None:
                     effort = {"normal":.25,"elevated":.65,"high":1}.get(intensity,0)
-                self.input_s += min(1,max(0,effort))*c["input_bonus"]
+                eff = min(1,max(0,effort))
+                self.input_s += eff*c["input_bonus"]
+                vsum = 0.0
                 for key,rate in (rates or {}).items():
                     self.visual[key] = self.visual.get(key,0) + rate
+                    vsum += rate
+                if track_debt and self.streak > c["adaptive_s"]:
+                    # Deep fatigue debt builds slowly when pushing significantly past target.
+                    debt_rate = 0.06 + 0.08 * eff + 0.08 * min(1.0, vsum / 0.3)
+                    cap = c["adaptive_s"] * 0.55
+                    self.debt = min(cap, self.debt + debt_rate)
+                    if self.debt >= 60 and not self.debt_reason:
+                        self.debt_reason = "此前连续超时高负荷用眼"
         before = self.now.date()
         self.now += timedelta(seconds=1)
         if before != self.now.date():
@@ -115,22 +152,70 @@ class Usage:
         effective = bool(threshold and self.away == threshold)
         if effective:
             self.reset_round()
+            if self.debt > 0:
+                self.debt = round(self.debt * math.exp(-threshold / 150.0), 1)
+                if self.debt < 45.0:
+                    self.debt = 0.0
+                    self.debt_reason = ""
             self.away_reset += 1
         return effective
 
 
 def load_seconds(u,c,*,inputs=True,visual_seconds=None):
     visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
-    return u.streak + u.daily_s + (u.input_s if inputs else 0) + visual
+    raw = u.streak + u.daily_s + (u.input_s if inputs else 0) + visual
+    return max(0.0, raw - u.relief_s)
+
+
+def _activity_match_mult(activity_name, dominant_dim):
+    if not activity_name or not dominant_dim:
+        return 1.0
+    if dominant_dim == "near" and ("远眺" in activity_name or "窗外" in activity_name):
+        return 1.25
+    if dominant_dim == "glare" and "闭眼" in activity_name:
+        return 1.25
+    if dominant_dim in ("interaction", "cumulative", "dynamic") and ("走动" in activity_name or "肩颈" in activity_name):
+        return 1.25
+    return 1.0
+
+
+def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_reset=False):
+    """Continuous dual-reservoir recovery for both micro-breaks and full breaks."""
+    seconds = max(0, int(seconds))
+    mult = _activity_match_mult(activity_name, dominant_dim)
+    eff_s = seconds * mult
+    if full_reset or seconds >= c["effective_break_s"]:
+        u.reset_round()
+        if u.debt > 0:
+            u.debt = round(u.debt * math.exp(-eff_s / 115.0), 1)
+            if u.debt < 45.0:
+                u.debt = 0.0
+                u.debt_reason = ""
+        return dict(effective=True, remaining_debt=u.debt, relieved_s=0.0, matched=mult > 1.0)
+    if seconds >= 15:
+        frac = 1.0 - math.exp(-eff_s / 75.0)
+        current = load_seconds(u, c)
+        credit = min(current * 0.65, c["adaptive_s"] * 0.55 * frac)
+        u.relief_s = round(u.relief_s + credit, 1)
+        if u.debt > 0:
+            u.debt = round(u.debt * math.exp(-eff_s / 240.0), 1)
+            if u.debt < 45.0:
+                u.debt = 0.0
+                u.debt_reason = ""
+        return dict(effective=False, remaining_debt=u.debt, relieved_s=round(credit, 1), matched=mult > 1.0)
+    return dict(effective=False, remaining_debt=u.debt, relieved_s=0.0, matched=False)
 
 
 def suggested_seconds(u,c,wait=0):
-    extra = (load_seconds(u,c)-u.streak)/max(1,u.streak)
+    extra = max(0.0, (load_seconds(u,c)-u.streak)/max(1,u.streak))
     # A normal 20-minute round should earn an effective break if followed.
     seconds = 20 + min(40,u.streak/30) + min(36,extra*95)
     seconds += min(12,u.daily/1800) + min(15,wait/30)
     if c.get("long_breaks") and u.streak>=3600:seconds=max(seconds,90)
-    return min(c["max_break_s"],max(c.get("min_break_s",15),5*round(seconds/5)))
+    if u.debt >= 60:
+        seconds += min(90.0, u.debt / 6.0)
+    cap = int(round(c["max_break_s"] * 1.5)) if u.debt >= 90 else c["max_break_s"]
+    return min(cap,max(c.get("min_break_s",15),5*round(seconds/5)))
 
 
 @dataclass

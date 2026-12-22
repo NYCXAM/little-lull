@@ -3,13 +3,19 @@ from datetime import datetime, timedelta
 import json
 import math
 from eyecare.core.config import ROOT, read
-from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds
+from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
 from eyecare.core.daylight import options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
 from eyecare.core.focus import classify, LABEL
+from eyecare.core.timing import TimingStats, TRIGGERS
+from eyecare.core.game_session import GameSession, PostGameHistory
+from eyecare.core.insights import dominant_dimension_label
+from eyecare.core.timeline import Timeline, classify_coarse_task
+from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_threshold_features
 
 GAMES={"fight","fps","immersive"}
+UNSAFE_PROMPT=GAMES|{"busy","locked","sleep","muted","missing"}
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
 NAMES=("固定","自适应")
@@ -26,8 +32,8 @@ def defaults():
     c=read(ROOT/"settings.json")
     c.update(startup=False,hotkeys=dict(rest="Ctrl+Alt+Shift+R",focus="Ctrl+Alt+Shift+F",pause="Ctrl+Alt+Shift+P"),
              game_keys_off=True,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
-             pre_due=True,auto_end_rest=True,
-             post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,
+             pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,
+             post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
@@ -58,6 +64,10 @@ def upgrade(saved):
     if saved.get("preferences_version",1)<2:
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
         c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
+    if saved.get("preferences_version",1)<3:
+        if saved.get("max_break_s")==90:
+            c["max_break_s"]=120
+        c["preferences_version"]=3
     if saved.get("capture_scope")!="foreground":
         c.update(capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
@@ -83,9 +93,18 @@ class Live:
                 if saved_round["streak"]:
                     self.archive.today["away_reset"]+=1
                     self.u.away_reset+=1
+                saved_debt=float(saved_round.get("debt",0.0))
+                if saved_debt>0:
+                    decayed=round(saved_debt*math.exp(-gap/150.0),1)
+                    if decayed>=45.0:
+                        self.u.debt=decayed
+                        self.u.debt_reason=saved_round.get("debt_reason","")
             else:
                 for key in ("streak","high","late","daily_s","input_s"):
                     setattr(self.u,key,saved_round[key])
+                self.u.debt=float(saved_round.get("debt",0.0))
+                self.u.debt_reason=saved_round.get("debt_reason","")
+                self.u.relief_s=float(saved_round.get("relief_s",0.0))
                 self.u.visual=saved_round["visual"].copy()
                 if h.get("day")==str(now.date()):
                     self.archive.today["current_s"]=saved_round.get("segment_s",0)
@@ -94,9 +113,33 @@ class Live:
                     self.u.gap=True
         self.focus_until=h.get("focus_until",0)
         self.was_focused=self.focus_until>now.timestamp()
-        self.game_session_s=self.game_high=self.settled=0
+        self.game_session=GameSession(h.get("game_session"))
+        self.post_game_history=PostGameHistory(h.get("post_game_history"))
+        self.timing=TimingStats(h.get("timing"))
+        self.timeline=Timeline(now.date(),h.get("timeline"))
+        self.ml=BehaviorModels(h.get("ml_models"))
+        self.micro_breaks=[list(x) for x in h.get("micro_breaks",[]) if isinstance(x,(list,tuple)) and len(x)==2]
+        self._prune_micro_breaks(now)
         self.debrief=""
         self.pre_due_note=""
+        self.hourly_note=""
+        self.ml_note=""
+        self.debt_note=h.get("debt_note","") if self.u.debt>=60 else ""
+        self.prompt_trigger=None
+        self.prompt_extended=False
+        self.prompt_accept_x=None
+        self.prompt_threshold_x=None
+        self.prompt_load_ratio=1.0
+        self.rest_was_post_game=False
+        self.rest_proactive=False
+        self.rest_dim=None
+        self.rest_threshold_x=None
+        self.rest_load_ratio=1.0
+        self.idle_away_s=0
+        self.idle_after_game=False
+        self.away_run_s=0
+        self.pending_return=None
+        self.last_natural_note=""
         self.t=0
         self.p=[Policy(False),Policy(True)]
         self.stats=h.get("stats",{})
@@ -138,27 +181,85 @@ class Live:
     def focus_left(self):
         return max(0,math.ceil(self.focus_until-self.u.now.timestamp()))
 
+    @property
+    def game_session_s(self):
+        return self.game_session.duration_s
+
+    @game_session_s.setter
+    def game_session_s(self,value):
+        self.game_session.duration_s=int(value)
+
+    @property
+    def game_high(self):
+        return self.game_session.high_s
+
+    @game_high.setter
+    def game_high(self,value):
+        self.game_session.high_s=int(value)
+
+    @property
+    def settled(self):
+        return self.game_session.settled
+
+    @settled.setter
+    def settled(self,value):
+        self.game_session.settled=int(value)
+
+    def _prune_micro_breaks(self,now=None):
+        ts=(now or self.u.now).timestamp()
+        self.micro_breaks=[[t,s] for t,s in self.micro_breaks if 0<=ts-t<=1800 and s>0][-20:]
+
+    @property
+    def micro_break_total(self):
+        self._prune_micro_breaks()
+        return sum(int(s) for _,s in self.micro_breaks)
+
+    def _record_micro_break(self,seconds):
+        if seconds<15:return 0.0
+        self._prune_micro_breaks()
+        used=sum(int(s) for _,s in self.micro_breaks)
+        budget=max(0,130-used)  # ~90s equivalent credit at 0.7x efficiency within 30 min
+        credited=min(int(seconds),budget)
+        if credited>0:
+            self.micro_breaks.append([self.u.now.timestamp(),credited])
+            eff=round(credited*0.7)
+            res=apply_recovery(self.u,self.c,max(15,eff),dominant_dim=self.u.dominant_dimension())
+            return res["relieved_s"]
+        return 0.0
+
+    def _is_night(self,now=None):
+        t=now or self.u.now
+        start,end=self.c["night_start"],self.c["night_end"]
+        return (t.hour-start)%24 < (end-start)%24
+
     def focus(self,minutes):
         self.focus_until=self.u.now.timestamp()+60*minutes
         if minutes:
             self.was_focused=True
             self.cancel()
 
-    def track_game(self,ctx,level,elapsed):
+    def track_game(self,ctx,level,elapsed,*,active=None,due_waiting=False,visual_delta=0.0):
         if ctx in GAMES:
-            self.game_session_s+=int(elapsed==1)
-            self.game_high+=int(level=="high" and elapsed==1)
-            self.settled=0
-        elif self.game_session_s:
-            self.settled=self.settled+1 if ctx in ELIGIBLE and elapsed==1 else 0
-            if self.settled>60 or ctx in ("locked","sleep"):
-                self.game_session_s=self.game_high=self.settled=0
+            self.game_session.tick_game(level,elapsed,active=active,due_waiting=due_waiting,visual_delta=visual_delta)
+        elif self.game_session.duration_s:
+            outcome=self.game_session.tick_outside(ctx,elapsed,ELIGIBLE)
+            if outcome=="natural_rest":
+                away_s=self.game_session.away_after_s
+                self.mark_rested(away_s,source="post_game_away")
 
     def snapshot(self):
         current={key:getattr(self.u,key) for key in ("streak","high","late","daily_s","input_s")}
         current.update(saved_at=self.u.now.timestamp(),visual=self.u.visual.copy(),
-                       segment_s=self.archive.today["current_s"])
-        return dict(schema=2,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
+                       segment_s=self.archive.today["current_s"],
+                       debt=round(self.u.debt,1),debt_reason=self.u.debt_reason,
+                       relief_s=round(self.u.relief_s,1))
+        self._prune_micro_breaks()
+        return dict(schema=3,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),
+                    timing=self.timing.snapshot(),timeline=self.timeline.snapshot(),ml_models=self.ml.snapshot(),
+                    game_session=self.game_session.snapshot(),
+                    post_game_history=self.post_game_history.snapshot(),micro_breaks=self.micro_breaks,
+                    debt_note=self.debt_note,
+                    day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     stats=self.stats,errors=self.errors,turn=self.turn,
                     recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
@@ -166,7 +267,7 @@ class Live:
 
     def add(self,key,field,n=1):
         if field in ("early","late","ok","rating","rated","tired","better","missed","ignore","snooze"):
-            self.archive.feedback(field,n)
+            self.archive.feedback(field,n,when=self.u.now)
         row=self.stats.setdefault(key,{})
         row[field]=row.get(field,0)+n
 
@@ -177,6 +278,9 @@ class Live:
     def cancel(self):
         self.debrief=""
         self.pre_due_note=""
+        self.prompt_trigger=None
+        self.prompt_extended=False
+        self.prompt_accept_x=None
         self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
         for p in self.p:
             p.shown=False
@@ -184,6 +288,9 @@ class Live:
     def withdraw(self,settle=2):
         if not self.prompt:return
         self.add(self.prompt,"withdrawn")
+        if self.prompt_trigger:
+            self.timing.record(self.prompt_trigger,"withdrawn")
+            self.archive.record_prompt(self.u.now,self.prompt_trigger,"withdrawn")
         if self.prompt_prior:
             old_block,old_until,old_due=self.prompt_prior
             self.block=max(old_block,self.t+settle)
@@ -207,7 +314,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -237,30 +344,108 @@ class Live:
             if now.date()!=self.u.now.date():self.u.daily=0
             self.u.now=now
             self.archive.advance(now)
+            self.timeline.advance_day(now)
             self.u.away=0
             return False
         if long_gap:self.u.away=threshold-1
         idle=hold or self.still_wait and still>=limit
+        # Tier 2 natural rest: track unlocked idle duration; ask on return instead of assuming away from phone.
+        if idle:
+            if elapsed==1:self.idle_away_s+=1
+            if self.game_session.duration_s>=600:self.idle_after_game=True
+        elif self.idle_away_s>0:
+            if ctx in ELIGIBLE:
+                gate=180 if self.idle_after_game else self.c.get("return_prompt_s",300)
+                if gate and self.idle_away_s>=gate and (self.u.streak>=300 or self.u.debt>=60 or self.idle_after_game):
+                    self.pending_return=dict(seconds=self.idle_away_s,post_game=self.idle_after_game)
+                self.idle_away_s=0
+                self.idle_after_game=False
+            elif ctx in ("locked","sleep"):
+                self.idle_away_s=0
+                self.idle_after_game=False
+        # Tier 1 + Tier 4 natural rest: track verified lock/display-off runs for partial micro-break recovery.
+        if ctx in ("locked","sleep"):
+            self.away_run_s+=elapsed
+        elif self.away_run_s>0:
+            prev_away=self.away_run_s
+            self.away_run_s=0
+            if 20<=prev_away<(threshold or 999999) and self.u.streak>0:
+                if prev_away>=self.c["effective_break_s"]:
+                    self.mark_rested(prev_away,source="away_partial")
+                else:
+                    relieved=self._record_micro_break(prev_away)
+                    if relieved>0:
+                        self.last_natural_note=f"短暂离机 {prev_away} 秒，已缓解部分眼部负荷。"
         visual_context=ctx in ELIGIBLE|{"video","immersive","busy"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
         before=load_seconds(self.u,self.c)
+        before_vis=self.visual_bonus
+        before_dims=self.u.dimensions()
         when=self.u.now
+        is_night=self._is_night(when)
         reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates,self.c["visual_percent"]/100),
-                          effort=effort*self.habits.weights["input"])
-        self.archive.second(when,load_seconds(self.u,self.c)-before if not reset else 0,
-                            idle,reset,frame if elapsed==1 else None)
+                          effort=effort*self.habits.weights["input"],track_debt=bool(self.active))
+        after_dims=self.u.dimensions()
+        deltas={k:max(0.0,after_dims[k]-before_dims[k]) for k in after_dims} if not reset else {}
+        self.archive.second(when,max(0.0,load_seconds(self.u,self.c)-before) if not reset else 0,
+                            idle,reset,frame if elapsed==1 else None,dense=dense,night=is_night)
         self.archive.advance(now)
+        # Update local TaskClassifier (Markov-smoothed) & Timeline segment.
+        if elapsed==1:
+            scene_name=scene[0] if isinstance(scene,(tuple,list)) and scene else "未知"
+            scene_conf=scene[1] if isinstance(scene,(tuple,list)) and len(scene)>1 else "中"
+            if ctx not in ("assistant","locked","sleep","missing","unknown") and not idle:
+                f_vec=[
+                    float(frame.text) if frame else 0.0,
+                    float(local_density) if frame else 0.0,
+                    1.0 if is_small else 0.0,
+                    float(frame.bright) if frame else 0.0,
+                    float(frame.contrast) if frame else 0.0,
+                    max(0.0,float(frame.change)) if frame else 0.0,
+                    min(1.0,max(0.0,float(frame.cluster))/6.0) if frame else 0.0,
+                    1.0 if typing else 0.0,
+                    1.0 if wheel else 0.0,
+                    1.0 if active_input else 0.0,
+                    float(effort or 0.0),
+                    1.0 if pad_engaged else 0.0,
+                    1.0 if ctx=="code" else 0.0,
+                    1.0 if ctx=="pdf" else 0.0,
+                    1.0 if ctx in GAMES else 0.0,
+                ]
+                ml_task,ml_conf,ml_prob=self.ml.task.predict_smooth(f_vec)
+                self.ml.last_task_pred=(ml_task,ml_conf,ml_prob)
+                rule_task=classify_coarse_task(ctx,scene_name)
+                use_ml_task=(self.c.get("ml_assist",False) and self.ml.task.labeled>=5 and ml_prob>=0.58)
+                chosen_task=ml_task if (use_ml_task or (rule_task=="其他" and ml_prob>=0.65 and frame is not None)) else rule_task
+                chosen_conf=ml_conf if chosen_task==ml_task and use_ml_task else ("较强" if ctx in GAMES|{"code","pdf"} else scene_conf)
+            else:
+                chosen_task=classify_coarse_task(ctx,scene_name)
+                chosen_conf="高" if idle or ctx in ("locked","sleep") else scene_conf
+            self.timeline.tick(when,ctx=ctx,task=chosen_task,confidence=chosen_conf,load_deltas=deltas,
+                               frame=frame,local_density=local_density,logical_h=logical_h,is_small=is_small,
+                               night=is_night,level=level,effort=effort,active=bool(active_input),
+                               typing=typing,wheel=wheel,pad=pad_engaged,idle=idle)
+            tx=extract_threshold_features(dimensions=after_dims,debt_ratio=self.u.debt/max(1.0,self.c["adaptive_s"]),
+                                          hour=when.hour,night=is_night,daily_s=self.u.daily,
+                                          is_text_task=chosen_task in ("阅读","编程编辑"))
+            self.ml.last_threshold_mult=self.ml.threshold.effective_multiplier(tx)
         if reset:
             self.rest_bonus=0
             self.recovery=False
             self.selected=None
             self.cancel()
             self.snooze=0
-        if self.prompt and ctx not in ELIGIBLE and ctx!="assistant":
+            self.away_run_s=0
+            self.timeline.add_event(now,"natural_rest","离机重置","检测到长时间锁屏或息屏，已重置本轮用眼负荷。")
+            self.timeline.start_new_round()
+            if self.u.debt<60:self.debt_note=""
+        if self.prompt and ctx in UNSAFE_PROMPT:
             self.withdraw(settle=0)
-        self.track_game(ctx,level,elapsed)
-        if reset:self.game_session_s=self.game_high=self.settled=0
+        due_waiting=self.p[self.active].due is not None
+        self.track_game(ctx,level,elapsed,active=active_input,due_waiting=due_waiting,
+                        visual_delta=max(0.0,self.visual_bonus-before_vis))
+        if reset:self.game_session.reset()
         pending=self.game_session_s and self.c["post_game"] and ctx in ELIGIBLE
         if pending and game_exited:self.settled=self.c["post_game_settle_s"]
         ready=pending and self.settled>=self.c["post_game_settle_s"]
@@ -269,6 +454,7 @@ class Live:
             self.was_focused=False
             self.block=max(self.block,self.t+2)
         delivered=False
+        hour_prior=self.archive.peak_profile(7)["accept_rate"][now.hour]
         for i,p in enumerate(self.p):
             key=f"{i}/{ctx}"
             active=i==self.active
@@ -281,25 +467,56 @@ class Live:
                 p.user_pending=bool(self.snooze and p.due is not None)
             config=self.policy_config()
             wait=self.t-p.due if p.due is not None else 0
-            busy=typing or level=="high" and config["defer_high"]
+            # Routine keyboard typing only holds a due desktop reminder for a short courtesy gap (<=10s),
+            # rather than blocking for minutes; high-intensity bursts still honor defer_high.
+            busy=(typing and wait<10) or (level=="high" and config["defer_high"])
             debrief=active and ready and (self.game_session_s>=config["post_game_s"] or self.load_value()>=config["adaptive_s" if active else "fixed_s"])
             if debrief and self.t>=max(self.block,p.until,self.snooze):
                 p.user_pending=True
                 if p.due is None:p.due=self.t
             score_now=load_seconds(self.u,self.c)
-            pre_due=(active and self.active and config.get("pre_due",True) and bool(boundary)
+            load_ratio=score_now/max(1.0,config["adaptive_s"])
+            bound_trigger={"switch":"window_switch","pause":"code_pause" if ctx=="code" else "work_pause",
+                           "code_pause":"code_pause","work_pause":"work_pause",
+                           "video_pause":"video_pause","exit_immersive":"exit_immersive"}.get(boundary) if boundary else None
+            pre_gate=self.timing.pre_due_threshold(bound_trigger) if bound_trigger else 0.85
+            if active and bound_trigger and self.c.get("ml_assist",False) and self.ml.accept.ready:
+                ax_cand=extract_accept_features(load_ratio=load_ratio,streak_s=self.u.streak,daily_s=self.u.daily,
+                                                hour=now.hour,trigger=bound_trigger,effort=effort or 0.0,
+                                                quiet_s=quiet_s,hour_accept_prior=hour_prior)
+                p_cand=self.ml.accept.predict(ax_cand)
+                if p_cand>=0.60:pre_gate=min(pre_gate,0.82)
+                elif p_cand<0.30:pre_gate=1.01
+            pre_due=(active and self.active and config.get("pre_due",True) and bool(bound_trigger)
                      and not busy and not self.still_wait and not debrief and not pending
                      and not self.was_focused and ctx in ELIGIBLE
                      and self.t>=max(self.block,p.until,self.snooze)
-                     and .85*config["adaptive_s"]<=score_now<config["adaptive_s"])
+                     and pre_gate<=load_ratio<1.0)
             if pre_due:
                 p.user_pending=True
                 if p.due is None:p.due=self.t
+            # Learned timing hold: if raw threshold acceptance is proven low, briefly wait for a higher-acceptance boundary.
+            wait_better=False
+            wait_better_reason=""
+            if (active and self.active and not pre_due and not debrief and not pending
+                    and not busy and not self.still_wait and ctx in ELIGIBLE and score_now>=config["adaptive_s"]
+                    and self.t>=max(self.block,p.until,self.snooze)):
+                wait_better,wait_better_reason=self.timing.should_wait_for_better(ctx,load_ratio,wait,config["max_defer_s"])
+                if not wait_better and self.c.get("ml_assist",False) and self.ml.accept.ready and wait<min(45,config["max_defer_s"]//2) and load_ratio<1.06:
+                    ax_th=extract_accept_features(load_ratio=load_ratio,streak_s=self.u.streak,daily_s=self.u.daily,
+                                                  hour=now.hour,trigger="threshold",effort=effort or 0.0,
+                                                  quiet_s=quiet_s,hour_accept_prior=hour_prior)
+                    if self.ml.accept.predict(ax_th)<0.28:
+                        wait_better=True
+                        wait_better_reason="本地模型判断当前直弹接受率偏低，短暂等待操作空档"
+                if wait_better:
+                    if p.due is None:p.due=self.t
+                    self.timeline.add_note(now,wait_better_reason)
             fallback=not pending and (busy or ctx=="video") and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback
             can_show=not self.was_focused and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
             if fallback:config=config | {"defer_high":False}
-            elif busy:
+            elif busy or wait_better:
                 config=config | {"typing_wait":True}
             if self.still_wait:config=config | {"still_wait":True}
             if not can_show:config=config | {"ceiling":"off"}
@@ -307,6 +524,8 @@ class Live:
             r=p.decide(self.t,self.u,"other" if fallback and ctx=="video" else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
             if active:
                 self.result=r
+                if r["state"].startswith("推迟") and r["wait"] in (10,60):
+                    self.timeline.add_note(now,f"已到建议负荷，因「{r['timing']}」推迟提醒（已等 {r['wait']} 秒）")
                 if ctx in ELIGIBLE or ctx in GAMES|{"busy","video"}:
                     self.longest(key,r["wait"])
             if p.counts["shown"]==prior[2]:
@@ -318,12 +537,17 @@ class Live:
                 self.add(key,"shadow")
                 continue
             seconds=suggested_seconds(self.u,self.c,r["wait"])
-            offer=self.choice(seconds=seconds, fresh=True)
+            plan=None
             if debrief:
-                seconds=min(config["max_break_s"],max(seconds,90 if self.game_high>=300 else 60))
-                ranked=self.habits.rank(self.c,now,seconds)
-                offer=next((a for a in ranked if a["name"] in ("室内闭眼静坐","室内远眺","看窗外远处")),offer)
+                plan=self.game_session.recovery_plan(config,seconds,self.post_game_history)
+                seconds=plan["seconds"]
+                ranked=self.habits.rank(self.c,now,seconds,dominant_dim=self.u.dominant_dimension(),
+                                        night=self._is_night(now),long_session=plan["mins"]>=50,
+                                        preferred=plan["preferred"])
+                offer=next((a for a in ranked if a["name"] in plan["preferred"]),ranked[0] if ranked else None)
                 if offer and offer["seconds"]>=60:offer=offer | {"seconds":seconds}
+            else:
+                offer=self.choice(seconds=seconds,fresh=True)
             if not can_show or not verify() or (subtle and not (passive and offer and passive(offer))):
                 p.shown=False
                 p.due=prior[0] if prior[0] is not None else self.t
@@ -339,17 +563,45 @@ class Live:
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
             self.prompt_prior=(self.block,prior[1],prior[0] if prior[0] is not None else self.t)
             self.pre_due_note=""
-            if debrief:
-                self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，适合闭眼或远眺片刻。"
+            self.prompt_extended=seconds>config["max_break_s"]
+            if debrief and plan:
+                self.debrief=plan["summary"]
+                if plan["debt_add"]>0:
+                    cap=config["adaptive_s"]*0.55
+                    self.u.debt=round(min(cap,max(self.u.debt,plan["debt_add"])),1)
+                    self.u.debt_reason=f"上场约 {plan['mins']} 分钟游戏高负荷"
                 self.escalation=0
-                self.game_session_s=self.game_high=self.settled=0
-            elif pre_due:
+                self.game_session.reset()
+                trigger="post_game"
+            elif pre_due and bound_trigger:
                 early_s=max(1,round(config["adaptive_s"]-score_now))
                 span=f"{early_s//60} 分 {early_s%60} 秒" if early_s>=60 else f"{early_s} 秒"
-                label={"switch":"趁刚切换窗口的空档","pause":"趁刚停手的工作空档",
-                       "exit_immersive":"趁刚结束全屏或动态画面的空档"}.get(boundary,"趁当前任务空档")
+                trigger=bound_trigger
+                label={"window_switch":"趁刚切换窗口的空档","code_pause":"趁刚停止编码输入的空档",
+                       "work_pause":"趁刚停手的工作空档","video_pause":"趁刚暂停视频的空档",
+                       "exit_immersive":"趁刚结束全屏或动态画面的空档"}.get(trigger,"趁当前任务空档")
                 self.pre_due_note=f"{label}，提前约 {span} 温和提醒。"
                 self.add(key,"pre_due")
+            else:
+                trigger="threshold"
+            self.prompt_trigger=trigger
+            self.prompt_accept_x=extract_accept_features(load_ratio=load_ratio,streak_s=self.u.streak,daily_s=self.u.daily,
+                                                         hour=now.hour,trigger=trigger,effort=effort or 0.0,
+                                                         quiet_s=quiet_s,hour_accept_prior=hour_prior)
+            self.ml.last_accept_pred=self.ml.accept.predict(self.prompt_accept_x)
+            self.ml.last_accept_explain=self.ml.accept.explain(self.prompt_accept_x)
+            self.prompt_threshold_x=extract_threshold_features(dimensions=self.u.dimensions(),
+                                                               debt_ratio=self.u.debt/max(1.0,self.c["adaptive_s"]),
+                                                               hour=now.hour,night=is_night,daily_s=self.u.daily,
+                                                               is_text_task=ctx in ("code","pdf"))
+            self.prompt_load_ratio=load_ratio
+            self.timing.record(trigger,"shown")
+            self.archive.record_prompt(now,trigger,"shown")
+            ev_detail=(self.debrief or self.pre_due_note or f"负荷达 {load_ratio:.0%}（{TRIGGERS.get(trigger,trigger)}）")
+            if r["wait"]>=10:ev_detail+=f" · 已推迟等待 {r['wait']} 秒"
+            self.timeline.add_note(now,ev_detail)
+            self.timeline.add_event(now,"prompt",f"建议休息 · {offer['name']} {seconds}s",ev_detail,
+                                    meta=dict(trigger=trigger,load_pct=round(load_ratio*100),wait_s=r["wait"]))
             self.prompt=self.feedback=key
             self.offer_seconds=seconds
             self.selected=offer["name"]
@@ -367,24 +619,57 @@ class Live:
 
     def policy_config(self):
         c=self.c.copy()
+        self.hourly_note=""
+        self.ml_note=""
         for key in ("fixed_s","adaptive_s"):
             base=c[key]
             if key=="adaptive_s":
-                base=max(min(base,c["minimum_s"]),round(base/self.habits.sensitivity))
+                sens=self.habits.sensitivity
+                if c.get("hourly_adapt",False):
+                    h_scale,h_note=self.archive.hour_sensitivity(self.u.now.hour)
+                    sens*=h_scale
+                    self.hourly_note=h_note
+                if c.get("ml_assist",False) and self.ml.threshold.ready:
+                    ml_mult=self.ml.last_threshold_mult
+                    if abs(ml_mult-1.0)>=0.03:
+                        sens/=ml_mult
+                        self.ml_note=f"本地行为模型微调目标区间 ×{ml_mult:.2f}。"
+                sens=max(.75,min(1.35,sens))
+                base=max(min(base,c["minimum_s"]),round(base/sens))
+                if self.u.debt>=60:
+                    penalty=min(max(0,base-c["minimum_s"]),round(self.u.debt))
+                    c[key]=max(c["minimum_s"],base-penalty)
+                    continue
             c[key]=min(900,base) if self.recovery and c["long_breaks"] else base+self.rest_bonus
         return c
 
     def reset_learning(self):
         self.habits=Habits()
+        self.timing.reset()
+        self.post_game_history.reset()
+        self.ml.reset()
         self.feedback=self.feeling=self.feedback_factor=self.rest_factor=None
+
+    def annotate_timeline(self,entry_id,label):
+        res=self.timeline.annotate(entry_id,label)
+        if res is None:return False
+        vec,true_label=res
+        self.ml.task.observe(vec,true_label)
+        return True
 
     def dominant(self):
         parts=self.u.visual | {"input":self.u.input_s}
         return max(parts,key=parts.get) if any(parts.values()) else None
 
     def choice(self,now=None,*,seconds=None,fresh=False):
+        when=now or self.u.now
         seconds=seconds or self.offer_seconds or suggested_seconds(self.u,self.c)
-        choices=self.habits.rank(self.c,now or self.u.now,seconds)
+        dom_dim=self.u.dominant_dimension()
+        base_target=self.c["adaptive_s"]
+        long_session=self.u.streak>=3000 or self.u.debt>=120 or seconds>self.c["max_break_s"]
+        short_burst=dom_dim=="interaction" and 0<self.u.streak<base_target*0.65
+        choices=self.habits.rank(self.c,when,seconds,dominant_dim=dom_dim,
+                                 night=self._is_night(when),long_session=long_session,short_burst=short_burst)
         if not choices:return None
         a=next((x for x in choices if not fresh and x["name"]==self.selected),choices[0])
         if a.get("blink") or a["name"]=="短暂闭眼":seconds=min(seconds,a["seconds"])
@@ -395,7 +680,8 @@ class Live:
         current=self.choice()
         if not current or self.rest:return
         target=self.offer_seconds or suggested_seconds(self.u,self.c)
-        choices=self.habits.rank(self.c,self.u.now,target)
+        choices=self.habits.rank(self.c,self.u.now,target,dominant_dim=self.u.dominant_dimension(),
+                                 night=self._is_night())
         other=next((a for a in choices if a["name"]!=current["name"]
                     and (not name or a["name"]==name)),None)
         if not other:return
@@ -409,6 +695,10 @@ class Live:
         answer="tired" if tired else "better"
         self.add(self.feeling,answer)
         self.habits.tune(answer,self.rest_factor)
+        if self.rest_threshold_x:
+            target=self.rest_load_ratio-0.10 if tired else self.rest_load_ratio
+            self.ml.threshold.observe(self.rest_threshold_x,target,weight=1.0 if tired else 0.7)
+            self.rest_threshold_x=None
         self.feeling=None
 
     def timer_elapsed(self):
@@ -427,6 +717,8 @@ class Live:
         offer=self.choice(seconds=suggested_seconds(self.u,self.c,self.t-p.due),fresh=True)
         if not show(offer):return False
         self.habits.record(offer["name"],"offer")
+        self.timing.record("game_lull","shown")
+        self.archive.record_prompt(self.u.now,"game_lull","shown")
         self.add(f"{self.active}/{self.ctx}","shown")
         p.due=None
         p.user_pending=False
@@ -434,12 +726,90 @@ class Live:
         self.block=p.until=self.t+max(self.c["minimum_s"],self.c["cooldown_s"])
         return True
 
+    def mark_rested(self,seconds,*,source="manual_natural"):
+        """Credit a user-marked or verified natural rest using continuous recovery."""
+        seconds=max(15,int(seconds))
+        prev_debt=self.u.debt
+        prev_reason=self.u.debt_reason
+        res=apply_recovery(self.u,self.c,seconds,dominant_dim=self.u.dominant_dimension())
+        effective=res["effective"]
+        self.archive.record_natural_rest(self.u.now,seconds,effective=effective)
+        self.last_break=dict(seconds=seconds,effective=effective,after_long=False,natural=True)
+        self.add(source,"complete" if effective else "partial")
+        self.pending_return=None
+        self.idle_away_s=0
+        self.idle_after_game=False
+        self.game_session.reset()
+        self.cancel()
+        if effective:
+            self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
+            self.snooze=0
+            self.block=max(self.block,self.t+self.c["minimum_s"])
+            self.recovery=False
+            if self.u.debt>=60:
+                base=max(min(self.c["adaptive_s"],self.c["minimum_s"]),round(self.c["adaptive_s"]/self.habits.sensitivity))
+                pen=min(max(0,base-self.c["minimum_s"]),round(self.u.debt))
+                self.debt_note=f"{prev_reason or '此前高负荷连续用眼'}后自然休息约 {seconds} 秒，仍有残余疲劳，下轮将提前约 {max(1,round(pen/60))} 分钟提醒以分段恢复。"
+                self.rest_bonus=0
+            else:
+                self.debt_note=""
+                self.rest_bonus=min(5,max(0,seconds-self.c["effective_break_s"])//30)*60
+            for p in self.p:
+                p.due=None
+                p.user_pending=False
+                p.snoozed_until=0
+            note=f"已记录自然休息 {seconds} 秒，本轮用眼负荷已重置。"
+            self.timeline.add_event(self.u.now,"natural_rest",f"自然休息 {seconds} 秒",note,duration_s=seconds,meta=dict(proactive=True,effective=True))
+            self.timeline.start_new_round()
+        else:
+            self._record_micro_break(seconds)
+            note=f"已记录短暂休息 {seconds} 秒，已缓解部分眼部负荷。"
+            self.timeline.add_event(self.u.now,"natural_rest",f"短暂离屏 {seconds} 秒",note,duration_s=seconds,meta=dict(effective=False))
+        self.last_natural_note=note
+        return note
+
+    def confirm_return(self,rested):
+        pending=self.pending_return
+        self.pending_return=None
+        if not pending:return ""
+        if rested:
+            return self.mark_rested(pending["seconds"],source="idle_return")
+        self.add("idle_return","not_rested")
+        self.last_natural_note="已保留本轮用眼计时（未将无操作计为休息）。"
+        return self.last_natural_note
+
     def action(self,what,elapsed=None):
         if what=="start" and not self.rest and self.choice():
             self.milestone=False
-            self.game_session_s=self.game_high=self.settled=0
+            self.rest_was_post_game=bool(self.debrief or self.prompt_trigger=="post_game")
+            self.rest_dim=self.u.dominant_dimension()
+            was_pre_due=bool(self.pre_due_note)
+            target_now=max(1.0,self.policy_config()["adaptive_s"])
+            ratio_now=load_seconds(self.u,self.c)/target_now
+            tx_now=extract_threshold_features(dimensions=self.u.dimensions(),
+                                              debt_ratio=self.u.debt/max(1.0,self.c["adaptive_s"]),
+                                              hour=self.u.now.hour,night=self._is_night(),daily_s=self.u.daily,
+                                              is_text_task=self.ctx in ("code","pdf"))
+            self.rest_threshold_x=self.prompt_threshold_x or tx_now
+            self.rest_load_ratio=self.prompt_load_ratio if self.prompt else ratio_now
+            if self.prompt_accept_x:
+                self.ml.accept.observe(self.prompt_accept_x,1.0)
+                self.prompt_accept_x=None
+            if self.prompt_trigger:
+                self.timing.record(self.prompt_trigger,"accept")
+                self.archive.record_prompt(self.u.now,self.prompt_trigger,"accept")
+            proactive=was_pre_due or (not self.prompt and ratio_now<1.0)
+            self.rest_proactive=proactive
+            if proactive:
+                self.archive.record_proactive(self.u.now)
+                if not self.prompt and 0.55<=ratio_now<=1.20:
+                    self.ml.threshold.observe(tx_now,ratio_now,weight=1.0)
+            self.game_session.reset()
             self.debrief=""
             self.pre_due_note=""
+            self.prompt_trigger=None
+            self.prompt_extended=False
+            self.pending_return=None
             self.after_long=self.c["long_breaks"] and self.u.streak>=3600
             key=self.prompt or "manual"
             self.snooze=0
@@ -465,15 +835,41 @@ class Live:
             effective=what=="complete" and seconds>=self.c["effective_break_s"]
             self.archive.finish(self.u.now,seconds,what,effective,a["name"])
             self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
+            if what=="complete":
+                ev_note="有效休息，已重置本轮负荷。" if effective else "短暂休息，已部分缓解负荷。"
+                self.timeline.add_event(self.u.now,"rest",f"{a['name']} {seconds} 秒",ev_note,
+                                        duration_s=seconds,meta=dict(proactive=self.rest_proactive,effective=effective))
+            else:
+                self.timeline.add_event(self.u.now,"rest",f"中断 {a['name']}（{seconds} 秒）","未完成休息，保留本轮负荷。",
+                                        duration_s=seconds,meta=dict(effective=False))
             if effective:
-                self.u.reset_round()
-                self.recovery=self.after_long and seconds<90
-                baseline=max(90 if self.after_long else 0,self.c["effective_break_s"])
-                self.rest_bonus=min(5,max(0,seconds-baseline)//30)*60
+                if self.rest_was_post_game:
+                    self.post_game_history.record(seconds,a["name"])
+                prev_debt=self.u.debt
+                prev_reason=self.u.debt_reason
+                apply_recovery(self.u,self.c,seconds,activity_name=a["name"],dominant_dim=self.rest_dim)
+                if self.u.debt>=60:
+                    self.recovery=False
+                    self.rest_bonus=0
+                    base=max(min(self.c["adaptive_s"],self.c["minimum_s"]),round(self.c["adaptive_s"]/self.habits.sensitivity))
+                    pen=min(max(0,base-self.c["minimum_s"]),round(self.u.debt))
+                    self.debt_note=(f"{prev_reason or '此前连续高负荷用眼'}后本次休息 {seconds} 秒，仍有残余疲劳，"
+                                    f"下轮将提前约 {max(1,round(pen/60))} 分钟提醒以分段恢复。")
+                else:
+                    self.debt_note=""
+                    self.recovery=self.after_long and seconds<90 and prev_debt<60
+                    baseline=max(90 if self.after_long else 0,self.c["effective_break_s"])
+                    self.rest_bonus=min(5,max(0,seconds-baseline)//30)*60
                 self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
                 self.turn=1-self.turn
                 self.snooze=0
                 self.block=max(self.block,self.t+self.c["minimum_s"])
+                self.timeline.start_new_round()
+            elif what=="complete" and 15<=seconds<self.c["effective_break_s"]:
+                # Partial continuous relief for genuine short breaks (< effective_break_s) without resetting streak.
+                apply_recovery(self.u,self.c,seconds,activity_name=a["name"],dominant_dim=self.rest_dim)
+                self._prune_micro_breaks()
+                self.micro_breaks.append([self.u.now.timestamp(),seconds])
             self.habits.record(a["name"],what)
             self.selected=None
             if what=="complete":self.feeling=key
@@ -481,11 +877,26 @@ class Live:
             self.add(key,what)
             self.offer_seconds=None
             self.rest=None
+            self.rest_was_post_game=False
+            self.rest_proactive=False
+            self.rest_dim=None
             self.milestone=False
             for p in self.p:
                 p.running=False
         elif what in ("ignore","snooze") and self.prompt:
             self.debrief=""
+            if self.prompt_accept_x:
+                self.ml.accept.observe(self.prompt_accept_x,0.0 if what=="ignore" else 0.25)
+                self.prompt_accept_x=None
+            if what=="snooze" and self.prompt_threshold_x:
+                self.ml.threshold.observe(self.prompt_threshold_x,min(1.25,self.prompt_load_ratio+0.08),weight=0.5)
+            if self.prompt_trigger:
+                self.timing.record(self.prompt_trigger,what)
+                self.archive.record_prompt(self.u.now,self.prompt_trigger,what)
+            self.timeline.add_event(self.u.now,what,"稍后提醒" if what=="snooze" else "忽略提醒",
+                                    f"触发时机：{TRIGGERS.get(self.prompt_trigger,'常规')}")
+            self.prompt_trigger=None
+            self.prompt_extended=False
             self.add(self.prompt,what)
             if what=="snooze" or self.level=="high" or self.ctx in GAMES:
                 self.habits.inconvenience(self.ctx)
@@ -502,9 +913,44 @@ class Live:
         elif what=="replace" and not self.rest:
             self.replace()
 
+    def stamina_state(self):
+        cfg=self.policy_config()
+        key="adaptive_s" if self.active else "fixed_s"
+        eff_target=max(1,cfg[key])
+        base_target=max(eff_target,self.c[key]+self.rest_bonus)
+        if self.active:
+            base_target=max(eff_target,max(min(self.c["adaptive_s"],self.c["minimum_s"]),
+                                           round(self.c["adaptive_s"]/self.habits.sensitivity))+self.rest_bonus)
+        debt_penalty=max(0,base_target-eff_target) if self.u.debt>=60 else 0
+        load=float(self.load_value())
+        remaining=max(0.0,eff_target-load)
+        overtime=max(0.0,load-eff_target)
+        return dict(
+            base_target=base_target,
+            effective_target=eff_target,
+            debt_penalty=debt_penalty,
+            debt=round(self.u.debt,1),
+            relief_s=round(self.u.relief_s,1),
+            load=load,
+            remaining=remaining,
+            overtime=overtime,
+            remaining_ratio=max(0.0,min(1.0,remaining/base_target)),
+            cap_ratio=max(0.15,min(1.0,eff_target/base_target)),
+            stamina_pct=round(100.0*max(0.0,min(1.0,remaining/eff_target))),
+            dominant_dim=self.u.dominant_dimension(),
+            dominant_label=dominant_dimension_label(self.u),
+            micro_break_s=self.micro_break_total,
+            debt_note=self.debt_note,
+            dimensions=self.u.dimensions(),
+        )
+
     def rate(self,timing,score):
         if self.feedback:
             self.habits.tune(timing,self.feedback_factor)
+            if self.prompt_threshold_x:
+                delta={"early":0.12,"late":-0.12,"ok":0.0}.get(timing,0.0)
+                self.ml.threshold.observe(self.prompt_threshold_x,self.prompt_load_ratio+delta,weight=1.0 if delta else 0.8)
+                self.prompt_threshold_x=None
             if self.feedback_context:
                 if score>=4:self.habits.inconvenience(self.feedback_context)
                 elif score<=2:self.habits.comfort(self.feedback_context)

@@ -75,13 +75,129 @@ def unit(x):
     return max(0.,min(1.,x))
 
 
-def visual_rate(f,night,delta,changes):
+def logical_height(height,dpi=96):
+    if height<=0:return -1.
+    scale=max(.75,min(4.,(dpi or 96)/96.))
+    return height/scale
+
+
+def local_text_density(f):
+    if not f or f.text<.08:return 0.
+    return min(1.,f.density/max(.08,f.text))
+
+
+class TextBaseline:
+    """Personal reading font-size and local text-density baseline (numeric bins only)."""
+    READY_FRAMES=180
+
+    def __init__(self,saved=None):
+        saved=saved or {}
+        self.count=int(saved.get("count",0))
+        self.heights={int(k):float(v) for k,v in saved.get("heights",{}).items() if 5<=int(k)<=42 and v>0}
+        self.density_mean=float(saved.get("density_mean",0.))
+        self.local_mean=float(saved.get("local_mean",0.))
+
+    def snapshot(self):
+        return dict(
+            count=self.count,
+            heights={str(k):round(v,2) for k,v in sorted(self.heights.items()) if v>=.1},
+            density_mean=round(self.density_mean,4),
+            local_mean=round(self.local_mean,4),
+        )
+
+    def reset(self):
+        self.count=0
+        self.heights.clear()
+        self.density_mean=self.local_mean=0.
+
+    @property
+    def ready(self):
+        return self.count>=self.READY_FRAMES and bool(self.heights)
+
+    def percentile(self,q):
+        total=sum(self.heights.values())
+        if total<=0:return None
+        target=total*q
+        acc=0.
+        for h in sorted(self.heights):
+            acc+=self.heights[h]
+            if acc>=target:return float(h)
+        return float(max(self.heights))
+
+    @property
+    def median_height(self):
+        return self.percentile(.5)
+
+    def observe(self,f,dpi=96):
+        if not f or f.text<.12 or f.height<=0:return
+        lh=logical_height(f.height,dpi)
+        if not (5<=lh<=42):return
+        bucket=max(5,min(42,round(lh)))
+        # Gentle decay after ~1 hour of reading keeps the baseline responsive to display/zoom changes.
+        if sum(self.heights.values())>=3600:
+            for k in list(self.heights):
+                self.heights[k]*=.995
+                if self.heights[k]<.05:del self.heights[k]
+        self.heights[bucket]=self.heights.get(bucket,0.)+1.
+        self.count+=1
+        alpha=1./min(self.count,600)
+        ld=local_text_density(f)
+        if self.count==1:
+            self.density_mean=f.density
+            self.local_mean=ld
+        else:
+            self.density_mean=(1-alpha)*self.density_mean+alpha*f.density
+            self.local_mean=(1-alpha)*self.local_mean+alpha*ld
+
+    def classify(self,f,dpi=96):
+        """Return (is_dense, is_small, small_score, dense_score, relative_small)."""
+        if not f:return False,False,0.,0.,False
+        lh=logical_height(f.height,dpi)
+        ld=local_text_density(f)
+        abs_small=0<lh<=12.
+        abs_small_score=unit((15.-lh)/10.) if lh>0 else 0.
+        rel_small=False
+        rel_small_score=0.
+        med=self.median_height if self.ready else None
+        if med is not None and lh>0:
+            small_gate=min(med*.85,med-1.5)
+            rel_small=lh<=small_gate
+            rel_small_score=unit((med-lh)/max(2.5,med*.25))
+        is_small=abs_small or rel_small
+        small_score=max(abs_small_score,rel_small_score) if rel_small else (.65*abs_small_score+.35*rel_small_score if med else abs_small_score)
+
+        # Calibrated ultrawide-safe absolute dense gate + personal relative density gate.
+        abs_dense=(f.density>=.14 or (f.text>=.22 and ld>=.34) or (f.text>=.25 and is_small))
+        rel_dense=False
+        if self.ready and f.text>=.18:
+            rel_dense=(ld>=max(.30,self.local_mean*1.15)
+                       or f.density>=max(.11,self.density_mean*1.25)
+                       or rel_small)
+        is_dense=abs_dense or rel_dense
+        # Normalized detail pressure: combines overall density, text-area local density, and coverage.
+        global_score=unit(f.density/.26)
+        local_score=unit((ld-.18)/.32)*unit(f.text/.35)
+        dense_score=max(global_score,local_score)
+        if self.ready and self.local_mean>0 and f.text>=.18:
+            rel_d_score=unit((ld-self.local_mean*.95)/max(.12,self.local_mean*.35))*unit(f.text/.30)
+            dense_score=max(dense_score,.85*rel_d_score)
+        return is_dense,is_small,small_score,dense_score,rel_small
+
+
+def visual_rate(f,night,delta,changes,*,baseline=None,dpi=96):
     """Extra load seconds per second. Contrast shares the highlight budget."""
     area=.6*f.bright+.25*unit((f.median-.35)/.65)+.15*unit((f.p90-.7)/.3)
     glare=unit((f.contrast-.65)/.35)
     bright=(.14 if night else .09)*area+.03*unit(delta or 0)+.02*glare*(.3+.7*area)
-    small=unit((15-f.height)/10) if f.height>0 else 0
-    detail=(.095*unit(f.density/.32)+.055*unit(f.text/.55))*(.7+.3*small)
+    if baseline is not None:
+        _,_,small,dense_score,_=baseline.classify(f,dpi)
+        detail=(.095*dense_score+.055*unit(f.text/.50))*(.7+.3*small)
+    else:
+        lh=logical_height(f.height,dpi)
+        small=unit((15-lh)/10) if lh>0 else 0
+        ld=local_text_density(f)
+        dense_score=max(unit(f.density/.28),unit((ld-.20)/.32)*unit(f.text/.38))
+        detail=(.095*dense_score+.055*unit(f.text/.55))*(.7+.3*small)
     motion=.09*unit((.8*sum(changes)/len(changes)+.2*max(changes)-.12)/.65)
     color=.012*unit((f.saturation-.5)*2)+.008*night*area*unit(-4*f.tint)
     return dict(bright=bright,detail=detail,motion=motion,color=color)
@@ -103,10 +219,15 @@ def fmt(n):
 
 class Signals:
     """Credit each observed second once. No backfilling over missing samples."""
-    def __init__(self,day,history=None):
+    def __init__(self,day,history=None,text_baseline=None):
         self.day=str(day)
         self.today=Counter(history or {})
         self.round=Counter()
+        self.text_baseline=TextBaseline(text_baseline)
+        self.last_dpi=96
+        self.last_dense=False
+        self.last_small=False
+        self.last_rel_small=False
         self.frames=deque(maxlen=3)
         self.recent=deque(maxlen=60)
         self.scene=("未知","不足","等待检测")
@@ -140,8 +261,9 @@ class Signals:
         self.stamp=self.frame=self.since=None
         self.motion="未知"
 
-    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False,*,allow_full=False):
+    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False,*,allow_full=False,dpi=96):
         if self.last==now:return
+        self.last_dpi=dpi or 96
         if str(now.date())!=self.day:
             self.day=str(now.date())
             self.today.clear()
@@ -208,10 +330,16 @@ class Signals:
             counts["motion_"+self.motion]+=1
             self.since=self.since or now
             self.last_valid=now
-            counts.update(coverage=1,bright=int(f.bright>=.60),dense=int(f.density>=.20),
-                          overlap=int(f.bright>=.60 and f.density>=.20),
-                          small=int(0<f.height<=12),dynamic=int(f.change>=.35),
+            is_dense,is_small,_,_,rel_small=self.text_baseline.classify(f,self.last_dpi)
+            self.last_dense=is_dense
+            self.last_small=is_small
+            self.last_rel_small=rel_small
+            counts.update(coverage=1,bright=int(f.bright>=.60),dense=int(is_dense),
+                          overlap=int(f.bright>=.60 and is_dense),
+                          small=int(is_small),rel_small=int(rel_small),
+                          dynamic=int(f.change>=.35),
                           measured_size=int(f.height>0),measured_change=int(f.change>=0))
+            self.text_baseline.observe(f,self.last_dpi)
             n,total=self.baseline.get(night,(0,0.))
             self.delta=f.bright-total/n if n>=30 else None
             self.baseline[night]=(n+1,total+f.bright)
@@ -220,15 +348,23 @@ class Signals:
             counts["held"]+=1
             self.frames.clear()
             self.motion="静态沿用"
+            if self.cached:
+                is_dense,is_small,_,_,rel_small=self.text_baseline.classify(self.cached,self.last_dpi)
+                self.last_dense=is_dense
+                self.last_small=is_small
+                self.last_rel_small=rel_small
         elif not transient:
             self.frames.clear()
             self.since=None
+            self.last_dense=False
+            self.last_small=False
+            self.last_rel_small=False
         self.exposure=f
         if held:
             self.exposure=replace(self.cached,change=0,cluster=0,unchanged=1)
         if f or held:
             self.changes.append(max(0,f.change) if f else 0)
-            raw=visual_rate(self.cached,night,self.delta,self.changes)
+            raw=visual_rate(self.cached,night,self.delta,self.changes,baseline=self.text_baseline,dpi=self.last_dpi)
             self.rates={k:.75*self.rates.get(k,0)+.25*v for k,v in raw.items()}
         self.stamp=stamp
         evidence=(self.exposure,) if held else self.frames
@@ -242,7 +378,7 @@ class Signals:
             text_task=self.scene[0] in ("疑似阅读","疑似编辑") and self.scene[1]!="弱"
             if text_task:
                 counts["reading_writing"]+=1
-                counts["fine_text"]+=int(0<f.height<=12)
+                counts["fine_text"]+=int(is_small)
                 counts["active_text"]+=int(active)
                 counts["bright_text"]+=int(f.bright>=.60)
             if self.scene[0]!=recognize(self.frames,False,False,False)[0]:
@@ -270,14 +406,20 @@ class Signals:
                   f"   小行高 {duration('small','measured_size')}   大幅变化 {duration('dynamic','measured_change')}")
         coverage=f"前台屏幕有效 {fmt(c['coverage'])} · 静态沿用 {fmt(c['held'])} / 观测 {fmt(c['observed'])}"
         if f:
-            height=f"{f.height:.0f} px" if f.height>0 else "未知"
+            lh=logical_height(f.height,self.last_dpi)
+            med=self.text_baseline.median_height if self.text_baseline.ready else None
+            height=f"{lh:.0f} px" if lh>0 else "未知"
+            if lh>0 and med is not None:
+                tag=" · 相对偏小" if self.last_rel_small else ""
+                height+=f"（个人常态 {med:.0f} px{tag}）"
+            ld=local_text_density(f)
             change=f"{f.change:.0%}" if f.change>=0 else "未知"
             delta=f"{self.delta*100:+.0f} 个百分点" if self.delta is not None else "学习中（至少 30 帧）"
             coverage+=f"   {self.since:%H:%M:%S} – {self.last_valid:%H:%M:%S}   {f.source} · {f.mode}"
             detail=(f"亮度 P10/50/90   {f.p10:.0%} / {f.median:.0%} / {f.p90:.0%}   亮区 {f.bright:.0%}   "
                     f"{'浅底' if f.median>.65 else '深底' if f.median<.35 else '混合'}   同时段基线差 {delta}\n"
                     f"局部明暗差 {f.contrast:.0%}   饱和度 {f.saturation:.0%}   红蓝差 {f.tint:+.2f}   变化块 {change} · {self.motion}\n"
-                    f"类文字块 {f.text:.0%}   行带占比 {f.density:.0%}   行带中位高度 {height}")
+                    f"类文字块 {f.text:.0%}   全局行带 {f.density:.0%} · 文字区内部密度 {ld:.0%}   行高 {height}")
         else:
             detail="画面未知 · "+self.status
             if self.last_valid:detail+=f"   上次有效 {self.last_valid:%H:%M:%S}"
