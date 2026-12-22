@@ -1,14 +1,6 @@
 """Local scalar summaries. Nothing here reads a title, key identity or image."""
 from collections import Counter,deque
 from dataclasses import dataclass,replace
-import os
-import re
-from pathlib import Path
-import subprocess
-import threading
-import time
-
-BENCH=Path(__file__).resolve().parents[1]/"benchmark"
 
 
 @dataclass(frozen=True)
@@ -28,6 +20,7 @@ class Frame:
     cluster:float=-1
     unchanged:float=-1
     mode:str="SDR"
+    source:str="屏幕"
 
     @classmethod
     def parse(cls,line):
@@ -102,68 +95,6 @@ REASONS={"switching":"等待前台屏幕稳定","hdr_fallback":"HDR 暂不可用
          "protected_content":"受保护内容","hdr_or_unknown":"HDR 或色彩空间未确认",
          "capture_disabled":"已停止采样","sustained_overhead":"处理超时，已停止",
          "display_changed":"显示器已改变","off":"采样关闭","waiting":"等待样本"}
-
-
-class Monitor:
-    """Explicitly authorized local monitor. A single latest-value slot, no frame queue."""
-    def __init__(self,c,seconds=0,*,trial_pid=None):
-        env=os.environ.copy()
-        if trial_pid is None:env["EYE_FOLLOW"]="1"
-        env["EYE_LOCAL_MOTION"]="1"
-        env["EYE_SCOPE_WINDOW"]="1"
-        if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
-        else:env["EYE_FULLSCREEN"]="1"
-        excluded=set(c["exclude"]+c.get("capture_exclude",[]))
-        if trial_pid is not None or not c.get("capture_games"):
-            excluded.update(c["apps"]["fps"]+c["apps"]["fight"])
-        env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
-        self.latest=(0,None,"waiting",None)
-        self.proc=subprocess.Popen([str(BENCH/("bench_follow.exe" if trial_pid is None else "bench.exe")),"--enable","dxgi","0","1",
-                                    str(seconds),"1000","--features"],cwd=BENCH,env=env,
-                                   stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
-        self.thread=threading.Thread(target=self.consume,daemon=True)
-        self.thread.start()
-
-    def consume(self):
-        try:
-            for line in self.proc.stdout:
-                code=line.strip()
-                owner=None
-                if code.startswith("@"):
-                    token,code=code.split(" ",1)
-                    owner=int(token[1:])
-                mode="SDR"
-                if code.startswith(("hdr_","sdr_")) and " " in code:
-                    tag,code=code.split(" ",1)
-                    mode=("HDR（相对估算）" if tag.startswith("hdr") else "SDR")+(" · 前台区域" if tag.endswith("roi") else " · 整屏回退")
-                f=None if code in REASONS else replace(Frame.parse(code),mode=mode)
-                self.latest=(time.monotonic(),f,"" if f else code,owner)
-            error=self.proc.stderr.read().strip().removeprefix("blocked: ")
-            if re.fullmatch(r"HRESULT [0-9A-F]{8}",error):
-                reason="图形接口异常 · "+error
-            elif error in REASONS:reason=error
-            elif error or self.proc.wait():reason="采样异常 · "+str(self.proc.returncode)
-            else:reason="本次采样结束"
-            self.latest=(0,None,reason,None)
-        except (ValueError,OSError,TypeError):
-            self.latest=(0,None,"采样协议异常，请重建 benchmark",None)
-            if self.proc.poll() is None:self.proc.terminate()
-            self.proc.wait()
-
-    def sample(self,hwnd=None):
-        stamp,f,reason,owner=self.latest
-        if hwnd is not None and (f or reason=="no_update") and owner!=hwnd:
-            return stamp,None,"前台窗口已切换，等待新帧"
-        if stamp and (f or reason=="no_update") and time.monotonic()-stamp>1.65:return stamp,None,"timeout"
-        return stamp,f,reason
-
-    def close(self):
-        if self.proc.poll() is None:self.proc.terminate()
-        self.proc.wait()
-        self.thread.join()
-        self.proc.stdout.close()
-        self.proc.stderr.close()
 
 
 def fmt(n):
@@ -244,10 +175,17 @@ class Signals:
         self.status="有效" if f else "无更新，等待首帧" if reason=="no_update" and not held else REASONS.get(reason,reason)
         self.pad="已连接" if pad>=0 else "不可用"
         valid=bool(s.valid)
-        self.input_text=(f"键盘释放 {s.releases}   点击 {s.clicks}   移动 {s.moving*50} ms   "
-                         + (f"滚轮 {scroll*50} ms" if scroll>=0 else "滚轮未知")
-                         + (f"   手柄变化 {pad}" if pad>=0 else "")) if valid else "输入未知"
-        active=valid and bool(s.releases or s.clicks or s.moving or scroll>0 or pad>0 or getattr(s,"pad_active",0)>0)
+        fallback=getattr(s,"session_slots",0) if valid else 0
+        if not valid:
+            self.input_text="输入未知"
+        elif fallback>0:
+            self.input_text=(f"受限前景 · 会话活动 {fallback*50} ms（管理员窗口）"
+                             + (f"   手柄变化 {pad}" if pad>=0 else ""))
+        else:
+            self.input_text=(f"键盘释放 {s.releases}   点击 {s.clicks}   移动 {s.moving*50} ms   "
+                             + (f"滚轮 {scroll*50} ms" if scroll>=0 else "滚轮未知")
+                             + (f"   手柄变化 {pad}" if pad>=0 else ""))
+        active=valid and bool(s.releases or s.clicks or s.moving or scroll>0 or fallback>0 or pad>0 or getattr(s,"pad_active",0)>0)
         static_frame=bool(f and (f.unchanged==1 or (f.change==0 and f.cluster<=0)))
         stationary=self.anchor and (static_frame or (reason=="no_update" and stamp!=self.stamp))
         quiet=(valid and not active and scroll==0 and getattr(s,"other_active",-1)==0
@@ -335,7 +273,7 @@ class Signals:
             height=f"{f.height:.0f} px" if f.height>0 else "未知"
             change=f"{f.change:.0%}" if f.change>=0 else "未知"
             delta=f"{self.delta*100:+.0f} 个百分点" if self.delta is not None else "学习中（至少 30 帧）"
-            coverage+=f"   {self.since:%H:%M:%S} – {self.last_valid:%H:%M:%S}   DXGI · {f.mode}"
+            coverage+=f"   {self.since:%H:%M:%S} – {self.last_valid:%H:%M:%S}   {f.source} · {f.mode}"
             detail=(f"亮度 P10/50/90   {f.p10:.0%} / {f.median:.0%} / {f.p90:.0%}   亮区 {f.bright:.0%}   "
                     f"{'浅底' if f.median>.65 else '深底' if f.median<.35 else '混合'}   同时段基线差 {delta}\n"
                     f"局部明暗差 {f.contrast:.0%}   饱和度 {f.saturation:.0%}   红蓝差 {f.tint:+.2f}   变化块 {change} · {self.motion}\n"
@@ -347,7 +285,7 @@ class Signals:
         recent=("有滚动" if any(w for _,w in self.recent) else "未见滚动") if self.recent and self.level!="unknown" else "未知"
         inputs=(f"输入 {level}   高输入 {duration('high','input')}   连续操作 {self.run} 秒   "
                 f"滚动 {duration('wheel','input')}（近一分钟{recent}）\n"
-                f"停顿 ≤3 秒 / 更长   {c['short_pause']} / {c['long_pause']} 次   XInput {self.pad}")
+                f"停顿 ≤3 秒 / 更长   {c['short_pause']} / {c['long_pause']} 次   手柄 {self.pad}")
         inputs+="\n"+self.input_text+f"   手柄操作 {duration('pad_engaged','pad_observed')}"
         if self.still:inputs+=f"   静止无操作 {self.still} 秒"
         if c["coverage"]:
@@ -355,5 +293,3 @@ class Signals:
                                 for k in ("疑似阅读","疑似编辑","疑似视频","交互密集","未知"))
         return [f"{scene} · 证据{confidence}   {why}   |   前台 {self.front}",
                 coverage,detail,exposure,inputs]
-
-BROWSERS={"chrome.exe","msedge.exe","firefox.exe","brave.exe","vivaldi.exe","opera.exe","arc.exe","zen.exe"}

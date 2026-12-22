@@ -6,8 +6,9 @@ from experiments.browser_trial import guided_page
 
 from PySide6.QtGui import QImage
 from playwright.sync_api import sync_playwright
-from eyecare.silent_trial import Summary
-from eyecare.vision import BENCH,Frame,Signals
+from eyecare.core.inputs import Summary
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, Signals
 
 
 def probe(page,proc,width,zoom):

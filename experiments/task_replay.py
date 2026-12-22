@@ -6,8 +6,9 @@ import subprocess
 
 from playwright.sync_api import sync_playwright
 from PySide6.QtGui import QImage
-from eyecare.silent_trial import Baselines,Summary
-from eyecare.vision import BENCH,Frame,Signals
+from eyecare.core.inputs import Baselines, Summary
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, Signals
 
 PAGE=Path(__file__).with_name("tasks.html").as_uri()
 TASKS=("article","editor","motion","paused","blank")

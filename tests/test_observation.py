@@ -1,10 +1,10 @@
 from datetime import datetime,timedelta,timezone
 import unittest
 
-from eyecare.daylight import daylight,options
-from eyecare.live import defaults,upgrade,Live
-from eyecare.silent_trial import Summary
-from eyecare.vision import Frame,Signals,recognize
+from eyecare.core.daylight import daylight,options
+from eyecare.core.live import defaults, upgrade, Live
+from eyecare.core.inputs import Summary
+from eyecare.core.vision import Frame, Signals, recognize
 from experiments.paired import Pair
 
 
@@ -114,7 +114,7 @@ class SignalTests(unittest.TestCase):
 
     def test_motion_and_scene_totals(self):
         from dataclasses import replace
-        from eyecare.vision import motion_label
+        from eyecare.core.vision import motion_label
         moved=replace(self.f,change=.62)
         self.assertEqual(motion_label([moved],False),"单次切换")
         self.assertEqual(motion_label([moved,moved],True),"近期滚动")

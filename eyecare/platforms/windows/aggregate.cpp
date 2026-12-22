@@ -9,9 +9,19 @@
 // No key code, text, pointer coordinate or device identifier crosses this boundary.
 struct Summary { int releases, clicks, moving, valid, session; };
 struct Bucket {
-    int releases=0, clicks=0;
+    int releases=0, clicks=0, turns=0;
+    int accX=0, accY=0, dirX=0, dirY=0;
     unsigned active=0,scroll=0;
     bool valid=true, keysOrMouse=false;
+    static void axis(int delta,int& acc,int& dir,int& turns){
+        acc+=delta;
+        if(abs(acc)>=32){
+            int sign=acc>0?1:-1;
+            if(dir && sign!=dir)turns=std::min(30,turns+1);
+            dir=sign;
+            acc=0;
+        }
+    }
     void keyboard(USHORT flags){
         keysOrMouse=true;
         // Only releases: repeated make messages while holding a key have no effect.
@@ -23,8 +33,11 @@ struct Bucket {
             clicks=std::min(30,clicks+1);
         keysOrMouse|=m.usButtonFlags!=0 || m.lLastX!=0 || m.lLastY!=0;
         if(m.usButtonFlags & (RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))scroll|=1u<<std::min(19u,slot);
-        if(!(m.usFlags&MOUSE_MOVE_ABSOLUTE) && (m.lLastX||m.lLastY))
+        if(!(m.usFlags&MOUSE_MOVE_ABSOLUTE) && (m.lLastX||m.lLastY)){
             active|=1u<<std::min(19u,slot);
+            if(m.lLastX)axis(m.lLastX,accX,dirX,turns);
+            if(m.lLastY)axis(m.lLastY,accY,dirY,turns);
+        }
     }
 };
 static HWND sink=nullptr;
@@ -107,10 +120,12 @@ struct PadCounter {
         previous=held;
     }
 };
-static int padChanges=-1, padActive=-1, otherActive=-1;
+static int padChanges=-1, padActive=-1, otherActive=-1, fallbackSlots=-1, pointerTurns=-1;
 API int controllerActive(){return padActive;}
 API int desktopActive(){return otherActive;}
 API int controllerChanges(){return padChanges;}
+API int sessionInputSlots(){return fallbackSlots;}
+API int mouseTurns(){return pointerTurns;}
 API int singleController(){
     int index=-1;
     for(DWORD i=0;i<XUSER_MAX_COUNT;i++){
@@ -137,10 +152,17 @@ static bool analogActive(const XINPUT_GAMEPAD& g){
         abs(int(g.sThumbRX))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE ||
         abs(int(g.sThumbRY))>XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE;
 }
+static DWORD lastInputTick(bool* ok=nullptr){
+    LASTINPUTINFO info{sizeof(LASTINPUTINFO)};
+    bool valid=GetLastInputInfo(&info)!=FALSE;
+    if(ok)*ok=valid;
+    return valid?info.dwTime:0;
+}
 // Only a boolean crosses the DLL boundary. A new desktop input cancels the corner.
 API int desktopQuiet(){
-    LASTINPUTINFO info{sizeof(LASTINPUTINFO)};
-    return GetLastInputInfo(&info) && GetTickCount()-info.dwTime>=9000;
+    bool ok=false;
+    DWORD last=lastInputTick(&ok);
+    return ok && GetTickCount()-last>=9000;
 }
 API int padIdle(int index){
     XINPUT_STATE state{};
@@ -155,13 +177,17 @@ API void sample(Summary* out){
     bucket={};startTick=GetTickCount64();
     int before=sessionState();
     int index=before==1?singleController():-1;
-    padChanges=padActive=otherActive=-1;
+    padChanges=padActive=otherActive=fallbackSlots=pointerTurns=-1;
     PadCounter pad;
-    ULONGLONG nextPoll=startTick;
+    bool inputOk=false;
+    DWORD prevInput=lastInputTick(&inputOk);
+    unsigned fallbackMask=0;
+    ULONGLONG nextPoll=startTick, nextFallback=startTick+45;
     while(GetTickCount64()-startTick<1000){
-        ULONGLONG elapsed=GetTickCount64()-startTick;
+        ULONGLONG nowTick=GetTickCount64();
+        ULONGLONG elapsed=nowTick-startTick;
         if(elapsed>=1000)break;
-        if(index>=0 && GetTickCount64()>=nextPoll){
+        if(index>=0 && nowTick>=nextPoll){
             XINPUT_STATE state{};
             if(XInputGetState(DWORD(index),&state)==ERROR_SUCCESS)
             {
@@ -175,12 +201,30 @@ API void sample(Summary* out){
             SecureZeroMemory(&state,sizeof(state));
             nextPoll=GetTickCount64()+16;
         }
+        if(inputOk && nowTick>=nextFallback){
+            bool curOk=false;
+            DWORD cur=lastInputTick(&curOk);
+            if(curOk && cur!=prevInput){
+                fallbackMask|=1u<<std::min(19u,unsigned(elapsed/50));
+                prevInput=cur;
+            }
+            nextFallback=nowTick+45;
+        }
         DWORD wait=DWORD(1000-elapsed);
-        if(index>=0)wait=std::min(wait,16ul);
+        wait=std::min(wait,index>=0?16ul:45ul);
         if(!ready){Sleep(wait);continue;}
         MsgWaitForMultipleObjectsEx(0,nullptr,wait,QS_RAWINPUT,MWMO_INPUTAVAILABLE);
         MSG msg;
         for(int n=0;n<256 && PeekMessage(&msg,sink,0,0,PM_REMOVE);++n)DispatchMessage(&msg);
+    }
+    if(ready){
+        MSG msg;
+        for(int n=0;n<256 && PeekMessage(&msg,sink,0,0,PM_REMOVE);++n)DispatchMessage(&msg);
+    }
+    if(inputOk){
+        bool curOk=false;
+        DWORD cur=lastInputTick(&curOk);
+        if(curOk && cur!=prevInput)fallbackMask|=1u<<19;
     }
     int after=sessionState();
     if(index>=0 && before==1 && after==1 && bucket.valid && singleController()==index)
@@ -191,7 +235,11 @@ API void sample(Summary* out){
     SecureZeroMemory(&pad,sizeof(pad));
     bool usable=ready && bucket.valid && before==1 && after==1 && devicesPresent();
     *out={0,0,0,0,before==after?after:-1};
-    otherActive=usable?int(bucket.keysOrMouse):-1;
+    // If UIPI blocks WM_INPUT for an elevated foreground window, report only active 50ms slices.
+    int fallback=(usable && !bucket.keysOrMouse && fallbackMask)?int(std::popcount(fallbackMask)):0;
+    fallbackSlots=usable?fallback:-1;
+    pointerTurns=usable?bucket.turns:-1;
+    otherActive=usable?int(bucket.keysOrMouse || fallback>0):-1;
     wheel=usable?std::popcount(bucket.scroll):-1;
     if(usable)*out={bucket.releases,bucket.clicks,std::popcount(bucket.active),1,1};
     bucket={};
@@ -202,7 +250,9 @@ API int checkBuckets(){
     b.keyboard(RI_KEY_BREAK);
     RAWMOUSE m{};m.lLastX=1;
     for(int i=0;i<8000;i++)b.mouse(m,i/400);
-    m.usButtonFlags=RI_MOUSE_WHEEL;
+    int straight=b.turns;
+    for(int i=0;i<6;i++){m.lLastX=(i%2?40:-40);b.mouse(m,0);}
+    m.lLastX=0;m.usButtonFlags=RI_MOUSE_WHEEL;
     for(int i=0;i<8000;i++)b.mouse(m,i/400);
-    return std::popcount(b.scroll)==20 && b.releases==1 && std::popcount(b.active)==20 && !b.clicks;
+    return std::popcount(b.scroll)==20 && b.releases==1 && std::popcount(b.active)==20 && !b.clicks && !straight && b.turns>=5;
 }

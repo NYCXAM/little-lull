@@ -5,10 +5,14 @@ import ctypes as ct
 from datetime import datetime
 from statistics import median
 import time
-from eyecare.live import DATA,defaults,read,category,save
-from eyecare.focus import foreground_exe
-from eyecare.silent_trial import Summary,library,Baselines
-from eyecare.vision import BENCH,Monitor,Signals,BROWSERS
+from eyecare.platforms.windows import DATA
+from eyecare.core.live import defaults, read, category, save
+from eyecare.platforms.windows.focus import foreground_exe
+from eyecare.platforms.windows.inputs import Summary, library
+from eyecare.core.inputs import Baselines
+from eyecare.platforms.windows.capture import BENCH, Monitor
+from eyecare.core.vision import Signals
+from eyecare.platforms.windows.focus import BROWSERS
 
 
 def guided_page(start_ms,duration):

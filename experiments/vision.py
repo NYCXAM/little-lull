@@ -4,7 +4,8 @@ import struct
 import subprocess
 from statistics import median
 from PySide6.QtGui import QImage,QPainter,QColor,QFont,QGuiApplication
-from eyecare.vision import BENCH,Frame,recognize
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, recognize
 
 
 def render(kind,size=16,phase=0,margin=.12,spacing=1.5,*,variant=False):

@@ -3,10 +3,11 @@ import ctypes as ct
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
-from eyecare.desktop import (QApplication,Window,STYLE,icon,QTimer,Preferences,Qt,
-                     Summary,QSystemTrayIcon,foreground_exe,allowed_now)
-from eyecare.live import category,ELIGIBLE
-from eyecare.passive import snapshot
+from eyecare.ui.desktop import (QApplication,Window,STYLE,icon,QTimer,Preferences,Qt,
+                     Summary,QSystemTrayIcon,allowed_now)
+from eyecare.platforms.windows.services import foreground_exe
+from eyecare.core.live import category, ELIGIBLE
+from eyecare.platforms.windows.passive import snapshot
 
 
 def check():
@@ -29,11 +30,11 @@ def check():
     assert dlg.cfg["sound"] and dlg.cfg["all_apps"]
     assert w.cue.windowFlags() & Qt.WindowDoesNotAcceptFocus
     assert not w.cue.windowFlags() & Qt.WindowTransparentForInput
-    with (patch("eyecare.desktop.fg",return_value=1),
-          patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)),
-          patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
-          patch("eyecare.desktop.allowed_now",return_value=True),
-          patch("eyecare.desktop.winsound.PlaySound") as sound):
+    with (patch("eyecare.platforms.windows.services.foreground_id",return_value=1),
+          patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=1,full=False,confined=False)),
+          patch("eyecare.platforms.windows.services.foreground_exe",return_value="code.exe"),
+          patch("eyecare.ui.desktop.allowed_now",return_value=True),
+          patch("winsound.PlaySound") as sound):
         w.live.c["adaptive_s"]=1
         w.live.block=0
         s=Summary(0,0,0,1,1)
@@ -64,7 +65,7 @@ def check():
         app.processEvents()
         assert w.cue.isVisible()
         assert get()==before
-        with patch("eyecare.desktop.foreground_exe",return_value="cs2.exe"):
+        with patch("eyecare.platforms.windows.services.foreground_exe",return_value="cs2.exe"):
             w.check_cue()
             assert not w.cue.isVisible()
         print("native cue focus unchanged; simulated game switch hid cue")

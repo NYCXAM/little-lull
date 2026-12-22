@@ -4,14 +4,14 @@ from ctypes import wintypes as wt
 from pathlib import Path
 import re
 import subprocess
-import sys
 import winreg
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Signal
 
+from eyecare.platforms import KEYS, Availability
+
 RUN=r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME="AdaptiveEyeCare"
-KEYS={"rest":"立即休息","focus":"切换专注","pause":"暂停或恢复"}
 
 
 class GameProcess:
@@ -26,13 +26,13 @@ class GameProcess:
         if self.handle:self.kernel.CloseHandle(ct.c_void_p(self.handle))
         self.window=self.handle=None
 
-    def watch(self,hwnd):
-        if not hwnd or self.window==hwnd:return
+    def watch(self,window_id):
+        if not window_id or self.window==window_id:return
         self.close()
         pid=wt.DWORD()
-        if ct.windll.user32.GetWindowThreadProcessId(ct.c_void_p(hwnd),ct.byref(pid)):
+        if ct.windll.user32.GetWindowThreadProcessId(ct.c_void_p(window_id),ct.byref(pid)):
             self.handle=self.kernel.OpenProcess(0x100000,False,pid.value)
-            self.window=hwnd
+            self.window=window_id
 
     def exited(self):
         if self.handle and self.kernel.WaitForSingleObject(ct.c_void_p(self.handle),0)==0:
@@ -41,25 +41,8 @@ class GameProcess:
         return False
 
 
-class Backoff:
-    def __init__(self):
-        self.failures=0
-        self.since=None
-        self.next=0
-
-    def fail(self,now):
-        self.since=None
-        self.next=now+(2,5,15,30)[min(3,self.failures)]
-        self.failures+=1
-        return self.next
-
-    def success(self,now):
-        if self.since is None:self.since=now
-        if now-self.since>=60:self.failures=0
-
-
 def command(root=None):
-    root=root or Path(__file__).resolve().parents[1]
+    root=root or Path(__file__).resolve().parents[3]
     return subprocess.list2cmdline([str(root/".venv"/"Scripts"/"pythonw.exe"),str(root/"tray_start.pyw"),"--tray"])
 
 
@@ -85,8 +68,8 @@ def parse_key(text):
 
 
 class Hotkeys:
-    def __init__(self,hwnd,user=ct.windll.user32):
-        self.handle=ct.c_void_p(hwnd)
+    def __init__(self,window_id,user=ct.windll.user32):
+        self.handle=ct.c_void_p(window_id)
         self.user=user
         self.bound={}
 
@@ -132,3 +115,18 @@ class Events(QWidget):
                 or msg.message==0x2b1 and msg.wParam in (7,8)):
             self.rebuild.emit()
         return super().nativeEvent(event_type,message)
+
+
+def notification_state():
+    state = ct.c_int()
+    if ct.windll.shell32.SHQueryUserNotificationState(ct.byref(state)) != 0:
+        return Availability.BLOCKED
+    return {2: Availability.BUSY, 3: Availability.FULLSCREEN,
+            5: Availability.AVAILABLE}.get(state.value, Availability.BLOCKED)
+
+
+def cue_event(event_type, message):
+    if bytes(event_type) == b"windows_generic_MSG":
+        if wt.MSG.from_address(int(message)).message == 0x0021:
+            return True, 3  # WM_MOUSEACTIVATE -> MA_NOACTIVATE
+    return None

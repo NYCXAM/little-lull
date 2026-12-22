@@ -3,8 +3,8 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 
-from eyecare.live import GAMES, LABEL
-from eyecare.vision import fmt
+from eyecare.core.live import GAMES, LABEL
+from eyecare.core.vision import fmt
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ class Dashboard:
         title,confidence,why=signals.scene
         source=signals.status
         if frame:
-            source="DXGI · "+frame.mode+(" · 静态沿用" if signals.frame is None else "")
+            source=frame.source+" · "+frame.mode+(" · 静态沿用" if signals.frame is None else "")
         if ctx!="immersive":self.immersive_reason=""
         if ctx in GAMES:
             if ctx=="immersive":
@@ -72,11 +72,17 @@ class Dashboard:
             why=("已获得画面，暂未识别出稳定的使用模式" if frame else "按前台类别和输入估算")
         else:
             why=f"证据{confidence} · {why}"
-        keyboard=min(1,s.releases/5+s.clicks/3+s.moving/16) if s.valid else None
-        gamepad=min(1,pad/6) if pad>=0 else None
+        fallback=getattr(s,"session_slots",0) if s.valid else 0
+        turns=max(0,getattr(s,"turns",0)) if s.valid else 0
+        mouse=min(1.25,.45*min(1,s.moving/18)+.80*min(1,turns/7))
+        keyboard=(min(1,(fallback/20.)**2.2*1.35) if fallback>0 else
+                  min(1,s.releases/8+s.clicks/4+mouse)) if s.valid else None
+        gamepad=min(1,pad/8) if pad>=0 else None
         activity=max((v for v in (keyboard,gamepad) if v is not None),default=None)
         level={"low":"低","normal":"常规","elevated":"偏高","high":"高"}.get(m.level,"校准中" if s.valid else "不可用")
-        input_text=(f"键盘 {s.releases} 次 · 点击 {s.clicks} 次 · 移动 {s.moving*50} ms" if s.valid else "键鼠数据不可用")
+        if not s.valid:input_text="键鼠数据不可用"
+        elif fallback>0:input_text=f"受限前景 · 会话活动 {fallback*50} ms（仅时段统计）"
+        else:input_text=f"键盘 {s.releases} 次 · 点击 {s.clicks} 次 · 移动 {s.moving*50} ms"
         if pad>=0:input_text+=f" · 手柄{'操作中' if controller else '已连接'}（变化 {pad} 次）"
         values=(activity,frame.bright if frame else None,frame.text if frame else None,
                 frame.change if frame and frame.change>=0 else None)

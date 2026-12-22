@@ -10,7 +10,7 @@ class Interruption:
         self.quiet=0
         self.busy=False
 
-    def tick(self,now,window,ctx,*,full,confined,controller,active,moving,high,sticky,extra_quiet=0,quns_busy=False):
+    def tick(self,now,window,ctx,*,full,confined,controller,active,moving,high,sticky,extra_quiet=0,system_busy=False):
         from datetime import timedelta
         switch=self.window!=window
         if switch:
@@ -24,7 +24,7 @@ class Interruption:
         if ctx in ("locked","missing","muted","unknown","assistant"):
             return ctx
         if ctx=="busy":
-            if not quns_busy:return ctx
+            if not system_busy:return ctx
             if controller or (confined and (sustained or moving)) or full and (high or sustained):
                 self.until=now+timedelta(seconds=sticky)
             return "immersive" if self.until and now<self.until else ctx
@@ -33,7 +33,7 @@ class Interruption:
             self.until=now+timedelta(seconds=sticky)
         if self.until and now<self.until:
             return ctx if ctx in ("fight","fps") else "immersive"
-        if full or confined:return "busy"
+        if confined:return "busy"
         if moving and not sustained and not high:return "video"
         return ctx
 
@@ -94,6 +94,6 @@ class Fight:
     def summary(self):
         c=self.counts
         if not c["foreground"]:return "游戏 · 尚无新版前台记录"
-        return (f"游戏 · 今日前台 {c['foreground']} 秒，XInput 可用 {c['connected']} 秒，"
+        return (f"游戏 · 今日前台 {c['foreground']} 秒，手柄 可用 {c['connected']} 秒，"
                 f"有操作 {c['active']} 秒，按键状态变化 {c['changes']} 次（每秒上限 30）\n"
                 f"停手满 10 秒 {c['pauses']} 次，到期后提示 {c['shown']} 次，安全检查未通过 {c['blocked']} 次")

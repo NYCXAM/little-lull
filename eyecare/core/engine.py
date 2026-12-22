@@ -1,8 +1,8 @@
 """Deterministic local wall clock. One step per elapsed second, shared by both policies."""
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from eyecare.daylight import options
-from eyecare.focus import LABEL, classify
+from eyecare.core.daylight import options
+from eyecare.core.focus import LABEL, classify
 
 AWAY = {"locked", "sleep", "rest"}
 SAFE = {"desktop", "pdf", "code", "other"}

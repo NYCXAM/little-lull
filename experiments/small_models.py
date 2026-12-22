@@ -10,7 +10,8 @@ from PySide6.QtGui import QGuiApplication,QImage
 from PySide6.QtCore import Qt
 from experiments.fetch_mobileclip import ROOT
 from experiments.vision import render
-from eyecare.vision import Frame,recognize,BENCH
+from eyecare.core.vision import Frame, recognize
+from eyecare.platforms.windows.capture import BENCH
 
 LABELS=["疑似阅读","疑似编辑","疑似视频","未知"]
 PROMPTS=["a screenshot of a document with paragraphs of text",

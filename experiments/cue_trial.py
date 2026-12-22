@@ -10,16 +10,16 @@ import sys
 
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtWidgets import QApplication
-from eyecare.desktop import STYLE,Probe
-from eyecare.focus import foreground_exe
-from eyecare.silent_trial import library
+from eyecare.ui.desktop import STYLE,Probe
+from eyecare.platforms.windows.focus import foreground_exe
+from eyecare.platforms.windows.inputs import library
 
 TARGETS={"sf6":"streetfighter6.exe","cs2":"cs2.exe","valorant":"valorant-win64-shipping.exe",
          "overwatch":"overwatch.exe","vlc":"vlc.exe","mpv":"mpv.exe","teams":"ms-teams.exe",
          "zoom":"zoom.exe","edge":"msedge.exe","chrome":"chrome.exe"}
 FPS={"cs2","valorant","overwatch"}
 
-from eyecare.passive import (Corner,Mode,Monitor,State,fg,info,monitor,regression,snapshot)
+from eyecare.platforms.windows.passive import (Corner,Mode,Monitor,State,fg,info,monitor,regression,snapshot)
 
 
 class Pad:

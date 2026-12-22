@@ -7,9 +7,12 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright
-from eyecare.live import DATA,defaults,read,save
-from eyecare.silent_trial import Summary,library,Baselines
-from eyecare.vision import BENCH,Monitor,Signals,REASONS,recognize
+from eyecare.platforms.windows import DATA
+from eyecare.core.live import defaults, read, save
+from eyecare.platforms.windows.inputs import Summary, library
+from eyecare.core.inputs import Baselines
+from eyecare.platforms.windows.capture import BENCH, Monitor
+from eyecare.core.vision import Signals, REASONS, recognize
 from experiments.task_replay import PAGE
 
 STEPS={"article":"阅读文章，偶尔滚动","editor":"连续敲英文字母，看上方圆点",

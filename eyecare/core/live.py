@@ -1,21 +1,18 @@
 """Live decision state. Only preferences, aggregate outcomes and usage totals persist."""
 from datetime import datetime, timedelta
-from pathlib import Path
 import json
 import math
-import os
-from eyecare.demo import ROOT, read
-from eyecare.engine import Usage, Policy, validate, load_seconds, suggested_seconds
-from eyecare.daylight import options
-from eyecare.habits import Habits
-from eyecare.archive import Archive
-from eyecare.focus import classify, LABEL
+from eyecare.core.config import ROOT, read
+from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds
+from eyecare.core.daylight import options
+from eyecare.core.habits import Habits
+from eyecare.core.archive import Archive
+from eyecare.core.focus import classify, LABEL
 
 GAMES={"fight","fps","immersive"}
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
 NAMES=("固定","自适应")
-DATA=Path(os.getenv("LOCALAPPDATA",ROOT))/"AdaptiveEyeCare"
 
 
 def save(path,data):
@@ -28,7 +25,8 @@ def save(path,data):
 def defaults():
     c=read(ROOT/"settings.json")
     c.update(startup=False,hotkeys=dict(rest="Ctrl+Alt+Shift+R",focus="Ctrl+Alt+Shift+F",pause="Ctrl+Alt+Shift+P"),
-             game_keys_off=True,focus_minutes=30,volume=45,quiet_night=False,audio_guide=False,dim_rest=True,
+             game_keys_off=True,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
+             pre_due=True,auto_end_rest=True,
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
@@ -98,6 +96,7 @@ class Live:
         self.was_focused=self.focus_until>now.timestamp()
         self.game_session_s=self.game_high=self.settled=0
         self.debrief=""
+        self.pre_due_note=""
         self.t=0
         self.p=[Policy(False),Policy(True)]
         self.stats=h.get("stats",{})
@@ -177,6 +176,7 @@ class Live:
 
     def cancel(self):
         self.debrief=""
+        self.pre_due_note=""
         self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
         for p in self.p:
             p.shown=False
@@ -207,7 +207,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -286,6 +286,15 @@ class Live:
             if debrief and self.t>=max(self.block,p.until,self.snooze):
                 p.user_pending=True
                 if p.due is None:p.due=self.t
+            score_now=load_seconds(self.u,self.c)
+            pre_due=(active and self.active and config.get("pre_due",True) and bool(boundary)
+                     and not busy and not self.still_wait and not debrief and not pending
+                     and not self.was_focused and ctx in ELIGIBLE
+                     and self.t>=max(self.block,p.until,self.snooze)
+                     and .85*config["adaptive_s"]<=score_now<config["adaptive_s"])
+            if pre_due:
+                p.user_pending=True
+                if p.due is None:p.due=self.t
             fallback=not pending and (busy or ctx=="video") and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback
             can_show=not self.was_focused and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
@@ -301,6 +310,9 @@ class Live:
                 if ctx in ELIGIBLE or ctx in GAMES|{"busy","video"}:
                     self.longest(key,r["wait"])
             if p.counts["shown"]==prior[2]:
+                if pre_due:
+                    p.user_pending=False
+                    p.due=prior[0]
                 continue
             if not active:
                 self.add(key,"shadow")
@@ -315,6 +327,9 @@ class Live:
             if not can_show or not verify() or (subtle and not (passive and offer and passive(offer))):
                 p.shown=False
                 p.due=prior[0] if prior[0] is not None else self.t
+                if pre_due:
+                    p.user_pending=False
+                    p.due=prior[0]
                 p.until=prior[1]
                 p.counts["shown"]=prior[2]
                 self.result=r | {"state":"前台变化，已推迟"}
@@ -323,10 +338,18 @@ class Live:
             ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
             self.prompt_prior=(self.block,prior[1],prior[0] if prior[0] is not None else self.t)
+            self.pre_due_note=""
             if debrief:
                 self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，适合闭眼或远眺片刻。"
                 self.escalation=0
                 self.game_session_s=self.game_high=self.settled=0
+            elif pre_due:
+                early_s=max(1,round(config["adaptive_s"]-score_now))
+                span=f"{early_s//60} 分 {early_s%60} 秒" if early_s>=60 else f"{early_s} 秒"
+                label={"switch":"趁刚切换窗口的空档","pause":"趁刚停手的工作空档",
+                       "exit_immersive":"趁刚结束全屏或动态画面的空档"}.get(boundary,"趁当前任务空档")
+                self.pre_due_note=f"{label}，提前约 {span} 温和提醒。"
+                self.add(key,"pre_due")
             self.prompt=self.feedback=key
             self.offer_seconds=seconds
             self.selected=offer["name"]
@@ -416,6 +439,7 @@ class Live:
             self.milestone=False
             self.game_session_s=self.game_high=self.settled=0
             self.debrief=""
+            self.pre_due_note=""
             self.after_long=self.c["long_breaks"] and self.u.streak>=3600
             key=self.prompt or "manual"
             self.snooze=0

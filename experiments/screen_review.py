@@ -6,7 +6,8 @@ import subprocess
 import time
 from PySide6.QtGui import QGuiApplication
 from experiments.vision import render
-from eyecare.vision import BENCH,Frame,recognize
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, recognize
 from experiments.screen_model import MODEL,features,review
 
 LABELS=["疑似阅读","疑似编辑","疑似视频","未知"]

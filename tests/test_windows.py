@@ -1,8 +1,9 @@
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock,Mock,patch
-from eyecare.windows import Backoff,Hotkeys,parse_key,command,set_startup,NAME
-from eyecare.live import defaults,upgrade
+from eyecare.core.retry import Backoff
+from eyecare.platforms.windows.integration import Hotkeys, parse_key, command, set_startup, NAME
+from eyecare.core.live import defaults, upgrade
 
 class Integration(unittest.TestCase):
     def test_backoff(self):
@@ -46,10 +47,10 @@ class Integration(unittest.TestCase):
 
     def test_child_exit_and_reaping(self):
         import subprocess,sys
-        from eyecare.vision import Monitor
+        from eyecare.platforms.windows.capture import Monitor
         for script in ("print('bad record')","raise SystemExit(2)","import time; time.sleep(30)"):
             child=subprocess.Popen([sys.executable,"-c",script],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-            with patch("eyecare.vision.subprocess.Popen",return_value=child):
+            with patch("eyecare.platforms.windows.capture.subprocess.Popen",return_value=child):
                 monitor=Monitor(defaults())
             if "sleep" not in script:monitor.thread.join(4)
             monitor.close()
@@ -58,13 +59,13 @@ class Integration(unittest.TestCase):
             self.assertTrue(child.stdout.closed and child.stderr.closed)
 
     def test_reconnect(self):
-        from eyecare.desktop import QApplication,Window,Summary
+        from eyecare.ui.desktop import QApplication,Window,Summary
         app=QApplication.instance() or QApplication([])
         w=Window(True)
         w.live.c["capture_authorized"]=True
         for reason in ("图形接口异常 · HRESULT 887A0026","采样异常 · 2","display_changed"):
             monitor=w.monitor=Mock()
-            monitor.proc.poll.return_value=2
+            monitor.running.return_value=False
             monitor.sample.return_value=(0,None,reason)
             w.observe(w.live.u.now,"code","code.exe",Summary(),-1,"unknown",False)
             monitor.close.assert_called_once()

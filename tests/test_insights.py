@@ -1,8 +1,8 @@
 import unittest
 from datetime import datetime,timedelta
 from types import SimpleNamespace
-from eyecare.insights import Highlights,shares,dominant
-from eyecare.engine import Usage
+from eyecare.core.insights import Highlights,shares,dominant
+from eyecare.core.engine import Usage
 
 class Insights(unittest.TestCase):
     def setUp(self):

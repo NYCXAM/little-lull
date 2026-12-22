@@ -1,19 +1,32 @@
 import unittest
 from datetime import datetime
 from unittest.mock import patch
-from eyecare.audio import audible,beat_due,synth,Player
-from eyecare.live import defaults
+from eyecare.core.audio import PRESETS, audible, beat_due, synth
+from eyecare.platforms.windows.audio import Player
+from eyecare.core.live import defaults
 
 class AudioTests(unittest.TestCase):
     def test_wave(self):
-        clips=[synth(kind,40) for kind in ("start","finish","beat")]
-        self.assertTrue(all(x[:4]==b"RIFF" for x in clips))
-        self.assertEqual(len(set(clips)),3)
-        self.assertLess(sum(map(len,clips)),60000)
+        for preset in PRESETS:
+            clips=[synth(kind,40,preset) for kind in ("start","finish","beat")]
+            self.assertTrue(all(x[:4]==b"RIFF" for x in clips))
+            self.assertEqual(len(set(clips)),3)
+            self.assertLess(sum(map(len,clips)),60000)
         self.assertFalse(any(synth("start",0)[44:]))
+        from array import array
+        for preset in PRESETS:
+            for kind,low,high in (("start",8000,20000),("finish",8000,22000),("beat",3000,10000)):
+                pcm=array("h")
+                pcm.frombytes(synth(kind,100,preset)[44:])
+                self.assertEqual((pcm[0],pcm[-1]),(0,0))
+                self.assertLess(max(map(abs,pcm[:80])),750)  # first 5 ms
+                self.assertLess(max(map(abs,pcm[-320:])),80)
+                peak=max(abs(v) for v in pcm)
+                self.assertGreaterEqual(peak,low)
+                self.assertLessEqual(peak,high)
         with patch("winsound.PlaySound") as play:
             player=Player()
-            player.play("beat",30)
+            player.play("beat",30,"wood")
             play.assert_called_once()
             player.stop()
             play.assert_called_with(None,0)

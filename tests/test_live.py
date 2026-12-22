@@ -1,7 +1,8 @@
 from datetime import datetime,timedelta
 import unittest
-from eyecare.live import Live, defaults, category, options
-from eyecare.silent_trial import Baselines,Summary,library
+from eyecare.core.live import Live, defaults, category, options
+from eyecare.core.inputs import Baselines
+from eyecare.platforms.windows.inputs import Summary, library
 
 
 class LiveTests(unittest.TestCase):

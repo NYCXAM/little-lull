@@ -1,9 +1,9 @@
 from dataclasses import replace
 from datetime import datetime,timedelta
 import unittest
-from eyecare.live import Live,defaults
-from eyecare.vision import Signals,Frame,recognize
-from eyecare.silent_trial import Summary
+from eyecare.core.live import Live, defaults
+from eyecare.core.vision import Signals, Frame, recognize
+from eyecare.core.inputs import Summary
 
 
 class JointTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class JointTests(unittest.TestCase):
             if not enabled:self.assertEqual(self.m.visual_bonus,0)
 
     def test_night_motion_smoothing_and_cap(self):
-        from eyecare.vision import visual_rate
+        from eyecare.core.vision import visual_rate
         f=replace(self.text,bright=1,contrast=1,median=1,text=.8,density=.5,
                   height=5,tint=-.6,saturation=1,change=1)
         day=visual_rate(f,False,0,[0]*10)
@@ -107,7 +107,7 @@ class JointTests(unittest.TestCase):
 
     def test_native_scope_and_no_update(self):
         import time
-        from eyecare.vision import Monitor
+        from eyecare.platforms.windows.capture import Monitor
         monitor=Monitor.__new__(Monitor)
         for frame,reason in ((self.text,""),(None,"no_update")):
             stamp=time.monotonic()

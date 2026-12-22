@@ -2,6 +2,15 @@
 
 Windows 桌面护眼助手。按连续使用时间、当日累计和近期输入活动估计休息时机，在合适的时候给出可忽略的角落提示。估计值不代表医学测量。
 
+## 代码结构
+
+- [core](eyecare/core) 负责计时、负荷、输入强度、画面特征判断、历史和音效合成。只处理标量与配置，不导入 Qt 或平台模块。
+- [ui](eyecare/ui) 负责 Qt 主界面、诊断图表、提示和设置。系统能力统一通过 [DesktopServices](eyecare/platforms/__init__.py) 获取。
+- [platforms/windows](eyecare/platforms/windows) 包含 DXGI、Direct3D、Raw Input、前台窗口、热键、自启和声音播放。[services.py](eyecare/platforms/windows/services.py) 将原生窗口状态转换成共享的 WindowInfo，输入适配器将 DLL 数据转换成 Summary，画面适配器只向上提供 Frame 和状态。
+- [platforms/macos](eyecare/platforms/macos) 仅预留目录。当前只支持 Windows。后续适配时在平台包中实现服务并注册到 backend()，应用名单和快捷键默认值也需按平台配置。
+
+新增算法放入 core，新增界面放入 ui。需要新的系统能力时，先扩展 DesktopServices，再在平台目录实现。运行 `python -m unittest tests.test_platform_boundary` 可检查共享层依赖和原生输入转换。
+
 ## 在 Windows 上运行
 
 使用 64 位 Python 3.13、Visual Studio C++ Build Tools 和 Windows SDK。在仓库根目录打开 PowerShell。
@@ -13,6 +22,8 @@ python -m venv .venv
 .\benchmark\build.cmd
 .\歇一会.cmd
 ~~~
+
+构建脚本仍将采样程序输出到 benchmark、输入 DLL 输出到 silent。急停文件仍是 `benchmark/STOP`。设置中的四套提示音保留原有选择，开始时轻响一次，练习时使用较轻的单拍，结束时以两个下行音收尾。
 
 手动启动会打开主页，关闭窗口后保留托盘运行。只有登录自启或显式传入 --tray 时才静默启动。左键打开状态页，右键可暂停、开始休息、切换前台屏幕检测或查看趋势。在「设置 → 提醒」可切换迷你浮窗或昼夜景观伴侣。已运行旧版时，请从托盘退出再启动新版。
 

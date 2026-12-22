@@ -1,8 +1,8 @@
 import unittest
 from eyecare.demo import build, read, ROOT
-from eyecare.engine import replay
+from eyecare.core.engine import replay
 from eyecare.examples import case, segment, pdf, fps, code
-from eyecare.focus import classify
+from eyecare.core.focus import classify
 
 C = read(ROOT / "settings.json")
 CASES = read(ROOT / "scenarios.json")

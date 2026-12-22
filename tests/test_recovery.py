@@ -1,8 +1,8 @@
 from datetime import datetime,timedelta
 import unittest
-from eyecare.live import defaults,Live
-from eyecare.fight import Fight
-from eyecare.silent_trial import Summary
+from eyecare.core.live import defaults, Live
+from eyecare.core.fight import Fight
+from eyecare.core.inputs import Summary
 
 
 class GameTests(unittest.TestCase):

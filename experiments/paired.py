@@ -10,10 +10,12 @@ import subprocess
 import threading
 import time
 
-from eyecare.engine import Policy, Usage, validate
-from eyecare.live import DATA, category, defaults, read, save
-from eyecare.focus import foreground_exe
-from eyecare.silent_trial import library, Summary, Baselines
+from eyecare.core.engine import Policy, Usage, validate
+from eyecare.platforms.windows import DATA
+from eyecare.core.live import category, defaults, read, save
+from eyecare.platforms.windows.focus import foreground_exe
+from eyecare.platforms.windows.inputs import library, Summary
+from eyecare.core.inputs import Baselines
 
 ROOT=Path(__file__).resolve().parents[1]
 BENCH=ROOT/"benchmark"

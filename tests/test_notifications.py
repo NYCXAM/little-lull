@@ -1,10 +1,11 @@
 """Qt event tests with invisible Windows test surfaces and stubbed audio."""
 import unittest
+from eyecare.platforms import Availability
 from datetime import timedelta
 from unittest.mock import patch
 from PySide6.QtTest import QTest
 from PySide6.QtCore import QPoint
-from eyecare.desktop import QApplication,Qt,Window,STYLE,Summary
+from eyecare.ui.desktop import QApplication,Qt,Window,STYLE,Summary
 
 
 class NotificationTests(unittest.TestCase):
@@ -18,11 +19,11 @@ class NotificationTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(QApplication,"activeWindow",return_value=None).start()
         from types import SimpleNamespace
-        patch("eyecare.desktop.fg",return_value=1).start()
-        patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)).start()
-        self.exe=patch("eyecare.desktop.foreground_exe",return_value="code.exe").start()
-        patch("eyecare.desktop.allowed_now",return_value=True).start()
-        self.sound=patch("eyecare.audio.Player.play").start()
+        patch("eyecare.platforms.windows.services.foreground_id",return_value=1).start()
+        patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=1,full=False,confined=False)).start()
+        self.exe=patch("eyecare.platforms.windows.services.foreground_exe",return_value="code.exe").start()
+        patch("eyecare.ui.desktop.allowed_now",return_value=True).start()
+        self.sound=patch("eyecare.platforms.windows.audio.Player.play").start()
         self.w=Window(testing=True)
         self.w.setAttribute(Qt.WA_DontShowOnScreen)
         self.w.cue.setAttribute(Qt.WA_DontShowOnScreen)
@@ -88,28 +89,28 @@ class NotificationTests(unittest.TestCase):
         w=self.w
         w.live.c["capture_authorized"]=True
         w.monitor=Mock()
-        w.monitor.proc.poll.return_value=2
+        w.monitor.running.return_value=False
         w.monitor.sample.return_value=(0,None,"shared_display")
         self.step()
         self.assertTrue(w.capture_requested)
         self.assertIsNone(w.monitor)
         w.retry_after=0
-        with patch("eyecare.desktop.Monitor") as factory:
+        with patch("eyecare.platforms.windows.services.Monitor") as factory:
             monitor=factory.return_value
             monitor.sample.return_value=(0,None,"waiting")
             self.step()
             factory.assert_called_once()
-            monitor.proc.poll.return_value=2
+            monitor.running.return_value=False
             monitor.sample.return_value=(0,None,"capture_disabled")
             self.step()
             self.assertFalse(w.capture_requested)
             self.assertIsNone(w.monitor)
 
     def test_normal_launch_opens_dashboard_even_with_tray_preference(self):
-        from eyecare.desktop import show_on_launch
+        from eyecare.ui.desktop import show_on_launch
         w=self.w
         w.live.c["presence"]="tray"
-        with patch("eyecare.desktop.QSystemTrayIcon.isSystemTrayAvailable",return_value=True):
+        with patch("eyecare.ui.desktop.QSystemTrayIcon.isSystemTrayAvailable",return_value=True):
             show_on_launch(w,["app","--tray"])
             self.assertFalse(w.isVisible())
             show_on_launch(w,["app"])
@@ -124,7 +125,7 @@ class NotificationTests(unittest.TestCase):
         w.live.c.update(capture_authorized=True,adaptive_s=1200)
         w.capture_requested=True
         monitor=w.monitor=Mock()
-        monitor.proc.poll.return_value=None
+        monitor.running.return_value=True
         w.diagnostics.click()
         # Exercise the normal visibility branch without touching the user's state.
         w.persist=Mock()
@@ -147,7 +148,7 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(len(w.live_chart.samples),60)
         self.assertEqual(w.live_chart.values,["偏高","—","—","—"])
         self.assertFalse(w.cue.isVisible())
-        with patch("eyecare.desktop.Monitor") as factory:
+        with patch("eyecare.platforms.windows.services.Monitor") as factory:
             factory.return_value.sample.return_value=(0,None,"waiting")
             self.step()
             factory.assert_called_once()
@@ -157,8 +158,8 @@ class NotificationTests(unittest.TestCase):
         w=self.w
         w.withdraw()
         w.live.c["capture_authorized"]=True
-        with patch("eyecare.desktop.Monitor") as factory:
-            factory.return_value.proc.poll.return_value=None
+        with patch("eyecare.platforms.windows.services.Monitor") as factory:
+            factory.return_value.running.return_value=True
             w.start_monitor()
             with patch.object(QApplication,"activeWindow",return_value=w):
                 self.step()
@@ -172,32 +173,34 @@ class NotificationTests(unittest.TestCase):
     def test_full_screen_capture_and_silence(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from eyecare.vision import Frame
+        from eyecare.core.vision import Frame
         w=self.w
         w.withdraw()
         w.capture_requested=True
         w.live.c.update(capture_authorized=True,capture_games=True)
         w.monitor=Mock()
-        w.monitor.proc.poll.return_value=None
+        w.monitor.running.return_value=True
         f=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
-        with (patch("eyecare.desktop.allowed_now",return_value=False),
-              patch("eyecare.desktop.notification_state",return_value=2) as shell,
-              patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=True,confined=False))):
+        with (patch("eyecare.ui.desktop.allowed_now",return_value=False),
+              patch("eyecare.platforms.windows.services.notification_state",return_value=Availability.BUSY) as shell,
+              patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=1,full=True,confined=False))):
             for i,exe in enumerate(("code.exe","cs2.exe","cs2.exe")):
-                if i==2:shell.return_value=3
+                if i==2:shell.return_value=Availability.FULLSCREEN
                 w.monitor.sample.return_value=(i+1,f,"")
+                self.exe.return_value=exe
                 w.sample((w.live.u.now+timedelta(seconds=1),exe,exe,Summary(0,0,0,1,1),-1,-1))
                 self.assertEqual(w.live_chart.values[1],"81%")
-                self.assertFalse(w.cue.isVisible())
+                if exe=="cs2.exe":self.assertFalse(w.cue.isVisible())
             self.assertGreater(w.live.visual_bonus,0)
-            shell.return_value=4
+            shell.return_value=Availability.BLOCKED
+            self.exe.return_value="code.exe"
             self.step()
             self.assertIsNone(w.monitor)
             self.assertIn("演示保护",w.source.text())
             self.assertEqual(w.live_chart.values[1],"—")
 
     def test_views(self):
-        from eyecare.views import Trends
+        from eyecare.ui.views import Trends
         w=self.w
         w.mini.setAttribute(Qt.WA_DontShowOnScreen)
         w.live.c["presence"]="mini"
@@ -220,8 +223,9 @@ class NotificationTests(unittest.TestCase):
         self.assertFalse(w.diagnostic_card.isHidden())
         dlg=Trends(w,w.live.archive)
         dlg.span.setCurrentIndex(1)
-        self.assertEqual(len(dlg.charts[1].values),30)
         self.assertEqual(len(dlg.charts[0].values),24)
+        self.assertEqual(len(dlg.charts[1].values),24)
+        self.assertEqual(len(dlg.charts[2].values),30)
         self.assertFalse(dlg.grab().isNull())
 
     def test_cue_controls(self):
@@ -290,7 +294,7 @@ class NotificationTests(unittest.TestCase):
 
     def test_daylight_crossing_withdraws_without_start(self):
         from datetime import datetime
-        from eyecare.live import defaults
+        from eyecare.core.live import defaults
         w=self.w
         w.live.c.update(max_break_s=90)
         w.live.c["activities"]=defaults()["activities"]
@@ -298,7 +302,7 @@ class NotificationTests(unittest.TestCase):
         w.live.selected="看窗外远处"
         w.offered=w.live.choice()
         self.assertTrue(w.offered["daylight"])
-        with patch("eyecare.desktop.datetime") as clock:
+        with patch("eyecare.ui.desktop.datetime") as clock:
             clock.now.return_value=datetime(2026,12,2,17)
             w.start_from_cue()
         self.assertFalse(w.live.rest)
@@ -307,7 +311,7 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(w.live.stats["1/code"]["withdrawn"],1)
 
     def test_signal_surface_matches_model(self):
-        from eyecare.vision import Frame
+        from eyecare.core.vision import Frame
         w=self.w
         w.live.c["adaptive_s"]=1200
         w.live.u.streak=600
@@ -332,13 +336,13 @@ class NotificationTests(unittest.TestCase):
 
     def test_joint_credit_reaches_real_toast_and_respects_exclusion(self):
         from unittest.mock import Mock
-        from eyecare.vision import Frame
+        from eyecare.core.vision import Frame
         w=self.w
         w.withdraw()
         w.live.c.update(adaptive_s=1200,strategy="adaptive")
         w.live.u.streak=1179
         w.monitor=Mock()
-        w.monitor.proc.poll.return_value=None
+        w.monitor.running.return_value=True
         f=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
         for i in range(20):
             s=Summary(0,0,0,1,1)
@@ -356,19 +360,19 @@ class NotificationTests(unittest.TestCase):
         w.monitor=None
 
     def test_separate_capture_exclusion_and_silent_guidance(self):
-        from eyecare.desktop import Preferences,defaults
-        with patch("eyecare.desktop.open_apps",return_value=["reader.exe","chat.exe"]):
+        from eyecare.ui.desktop import Preferences,defaults
+        with patch("eyecare.platforms.windows.services.open_apps",return_value=["reader.exe","chat.exe"]):
             dlg=Preferences(self.w,defaults())
         dlg.app_table.item(1,2).setCheckState(Qt.Checked)
         dlg.app_table.item(0,1).setCheckState(Qt.Checked)
-        with patch("eyecare.desktop.open_apps",return_value=["code.exe"]):
+        with patch("eyecare.platforms.windows.services.open_apps",return_value=["code.exe"]):
             dlg.reload_apps()
         self.assertGreaterEqual(dlg.app_table.rowCount(),3)
         self.assertEqual(dlg.app_table.item(0,0).text(),"code.exe")
         self.assertEqual(dlg.app_table.cellWidget(0,3).currentData(),"code")
         dlg.fields["motion"].setChecked(False)
         dlg.fields["sound"].setChecked(False)
-        with patch("eyecare.desktop.QMessageBox.warning") as warning:
+        with patch("eyecare.ui.desktop.QMessageBox.warning") as warning:
             dlg.apply()
             warning.assert_not_called()
         self.assertEqual(dlg.cfg["capture_exclude"],["reader.exe"])
@@ -376,8 +380,8 @@ class NotificationTests(unittest.TestCase):
         self.assertFalse(dlg.cfg["motion"])
         self.assertFalse(dlg.cfg["sound"])
 
-    def test_90s_advice_chimes_once_at_60_and_keeps_timing(self):
-        from eyecare.live import defaults
+    def test_90s_advice_chimes_once_at_target_and_keeps_timing(self):
+        from eyecare.core.live import defaults
         w=self.w
         w.withdraw()
         w.live.c=defaults() | dict(long_breaks=True)
@@ -385,16 +389,20 @@ class NotificationTests(unittest.TestCase):
         w.refresh()
         w.act("start")
         self.assertEqual(w.live.rest[2]["seconds"],90)
-        self.assertEqual(w.alarm.interval(),60005)
+        self.assertEqual(w.alarm.interval(),90005)
         start=w.started
-        with patch("eyecare.desktop.time.monotonic",return_value=start+60.1):
+        with patch("eyecare.ui.desktop.time.monotonic",return_value=start+60.1):
+            w.finish_timer()
+            self.assertFalse(w.live.milestone)
+            self.assertEqual(self.sound.call_count,1)
+        with patch("eyecare.ui.desktop.time.monotonic",return_value=start+90.1):
             w.finish_timer()
             w.finish_timer()
             self.assertTrue(w.live.rest)
             self.assertTrue(w.live.milestone)
-            self.assertEqual(w.rest_page.clock.text(),"01:00")
+            self.assertEqual(w.rest_page.clock.text(),"01:30")
             self.assertEqual(self.sound.call_count,2)
-        with patch("eyecare.desktop.time.monotonic",return_value=start+114.2):
+        with patch("eyecare.ui.desktop.time.monotonic",return_value=start+114.2):
             w.check_cue()
             self.assertEqual(w.rest_page.clock.text(),"01:54")
             QTest.mouseClick(w.cue.begin,Qt.LeftButton)
@@ -430,7 +438,7 @@ class NotificationTests(unittest.TestCase):
             self.assertFalse(w.cue.isVisible())
 
     def test_game_surface_stops_at_resume_or_focus_loss(self):
-        from eyecare.passive import GameCorner,snapshot
+        from eyecare.platforms.windows.passive import GameCorner,snapshot
         from dataclasses import replace
         import time
         corner=GameCorner()
@@ -444,17 +452,17 @@ class NotificationTests(unittest.TestCase):
         corner.base=base
         corner.started=time.monotonic()
         corner.slot=0
-        with patch("eyecare.passive.snapshot",return_value=base),patch.object(corner.lib,"padIdle",return_value=0):
+        with patch("eyecare.platforms.windows.passive.snapshot",return_value=base),patch.object(corner.lib,"padIdle",return_value=0):
             corner.show()
             corner.poll()
             self.assertFalse(corner.isVisible())
-        with patch("eyecare.passive.snapshot",return_value=replace(base,hwnd=0)):
+        with patch("eyecare.platforms.windows.passive.snapshot",return_value=replace(base,hwnd=0)):
             corner.show()
             corner.poll()
             self.assertFalse(corner.isVisible())
         self.assertIn(base.hwnd,corner.disabled)
         corner.disabled.clear()
-        with patch("eyecare.passive.snapshot",return_value=replace(base,cursor=(0,0,1,1))):
+        with patch("eyecare.platforms.windows.passive.snapshot",return_value=replace(base,cursor=(0,0,1,1))):
             corner.show()
             corner.poll()
         self.assertFalse(corner.isVisible())
@@ -462,17 +470,17 @@ class NotificationTests(unittest.TestCase):
 
     def test_assistant_preserves_last_external_frame_without_credit(self):
         from unittest.mock import Mock
-        from eyecare.vision import Frame
+        from eyecare.core.vision import Frame
         w=self.w
         w.withdraw()
         w.monitor=Mock()
-        w.monitor.proc.poll.return_value=None
+        w.monitor.running.return_value=True
         f=Frame(.6,.88,1,.81,.01,.02,.4,.3,11,0,.23,.5)
         w.monitor.sample.return_value=(1.0,f,"")
         self.step()
         self.assertIsNotNone(w.signals.frame)
         before_visual=w.live.visual_bonus
-        with patch.object(QApplication,"activeWindow",return_value=w),patch("eyecare.desktop.fg",return_value=2):
+        with patch.object(QApplication,"activeWindow",return_value=w),patch("eyecare.platforms.windows.services.foreground_id",return_value=2):
             w.sample((w.live.u.now+timedelta(seconds=1),"pythonw.exe","pythonw.exe",Summary(0,0,0,1,1),-1,-1))
         self.assertIsNotNone(w.signals.frame)
         self.assertIn("亮区 81%",w.details.text())
@@ -488,9 +496,9 @@ class NotificationTests(unittest.TestCase):
         w.live.change_settings(w.live.c)
         for _ in range(3):self.step()
         self.assertTrue(w.live.prompt)
-        with (patch("eyecare.desktop.fg",return_value=99),
-              patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=99,full=False,confined=False)),
-              patch("eyecare.desktop.foreground_exe",return_value="chrome.exe")):
+        with (patch("eyecare.platforms.windows.services.foreground_id",return_value=99),
+              patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=99,full=False,confined=False)),
+              patch("eyecare.platforms.windows.services.foreground_exe",return_value="chrome.exe")):
             w.sample((w.live.u.now+timedelta(seconds=1),"chrome.exe","chrome.exe",Summary(0,0,0,1,1),-1,-1))
             self.assertFalse(w.live.prompt)
             self.assertLessEqual(w.live.block-w.live.t,2)
@@ -499,7 +507,7 @@ class NotificationTests(unittest.TestCase):
             self.assertTrue(w.live.prompt)
 
     def test_manual_start_tolerates_duration_step_up(self):
-        from eyecare.live import defaults
+        from eyecare.core.live import defaults
         w=self.w
         w.withdraw()
         w.live.c=defaults()
@@ -518,8 +526,129 @@ class NotificationTests(unittest.TestCase):
         w.corner=Mock()
         w.corner.show_for.return_value=True
         activity=dict(name="室内远眺",seconds=60,daylight=False)
-        with patch("eyecare.desktop.allowed_now",return_value=False),patch("eyecare.desktop.notification_state",return_value=2):
+        with patch("eyecare.ui.desktop.allowed_now",return_value=False),patch("eyecare.platforms.windows.services.notification_state",return_value=Availability.BUSY):
             self.assertTrue(w.try_corner(activity,0,game=True))
             self.assertFalse(w.try_corner(activity,-1,game=False))
-        with patch("eyecare.desktop.allowed_now",return_value=False),patch("eyecare.desktop.notification_state",return_value=3):
+        with patch("eyecare.ui.desktop.allowed_now",return_value=False),patch("eyecare.platforms.windows.services.notification_state",return_value=Availability.FULLSCREEN):
             self.assertFalse(w.try_corner(activity,0,game=True))
+
+    def test_elevated_game_session_fallback_enters_immersive_and_reports(self):
+        from types import SimpleNamespace
+        w=self.w
+        w.withdraw()
+        with (patch("eyecare.ui.desktop.allowed_now",return_value=False),
+              patch("eyecare.platforms.windows.services.notification_state",return_value=Availability.BUSY),
+              patch("eyecare.platforms.windows.services.foreground_id",return_value=77),
+              patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=77,full=True,confined=True)),
+              patch("eyecare.platforms.windows.services.foreground_exe",return_value="silverpalaceclient-win64-shipping.exe")):
+            for _ in range(4):
+                s=Summary(0,0,0,1,1)
+                s.other_active=1
+                s.session_slots=16
+                w.sample((w.live.u.now+timedelta(seconds=1),"silverpalaceclient-win64-shipping.exe",
+                          "silverpalaceclient-win64-shipping.exe",s,-1,-1))
+            self.assertEqual(w.live.ctx,"immersive")
+            self.assertEqual(w.live.level,"elevated")
+            self.assertIn("受限前景 · 会话活动 800 ms",w.readout.text())
+            for _ in range(5):
+                s=Summary(0,0,0,1,1)
+                s.other_active=1
+                s.session_slots=19
+                w.sample((w.live.u.now+timedelta(seconds=1),"silverpalaceclient-win64-shipping.exe",
+                          "silverpalaceclient-win64-shipping.exe",s,-1,-1))
+        self.assertEqual(w.live.ctx,"immersive")
+        self.assertEqual(w.live.level,"high")
+        self.assertIn("受限前景 · 会话活动 950 ms",w.readout.text())
+        self.assertIn("受限前景 · 会话活动 950 ms",w.inputs.text())
+
+    def test_audio_and_popup_allowed_with_unfocused_game_and_blocked_only_when_muted(self):
+        from eyecare.ui.desktop import Preferences
+        from types import SimpleNamespace
+        w=self.w
+        w.withdraw()
+        # Unfocused game on Monitor 1 sets QUNS_BUSY (2); Monitor 2 code.exe must still allow sound & popups.
+        with (patch("eyecare.ui.desktop.allowed_now",return_value=False),
+              patch("eyecare.platforms.windows.services.notification_state",return_value=Availability.BUSY),
+              patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=1,full=False,confined=False))):
+            w.live.ctx="code"
+            self.assertTrue(w.audio_safe())
+            self.assertTrue(w.can_deliver("code.exe"))
+            # Explicitly muted app must stay silent and block delivery.
+            w.live.c["exclude"]=["code.exe"]
+            self.assertFalse(w.audio_safe())
+            self.assertFalse(w.can_deliver("code.exe"))
+            w.live.c["exclude"]=[]
+            # Preview sound button in Settings must work regardless of QUNS_BUSY.
+            from PySide6.QtWidgets import QPushButton
+            dlg=Preferences(w,w.live.c)
+            preview_btn=next(b for b in dlg.findChildren(QPushButton) if b.text()=="试听开始")
+            with patch.object(w.player,"play") as play:
+                dlg.tone.setCurrentIndex(1)
+                preview_btn.click()
+                play.assert_called_once_with("start",dlg.numbers["volume"][0].value(),dlg.tone.currentData())
+
+    def test_pre_due_boundary_delivery(self):
+        from types import SimpleNamespace
+        w=self.w
+        w.withdraw()
+        w.live.c.update(adaptive_s=100,minimum_s=10,pre_due=True,strategy="adaptive")
+        w.live.u.reset_round()
+        w.live.change_settings(w.live.c)
+        w.live.block=w.live.p[1].until=0
+        w.live.u.streak=88
+        w.prev_ctx="code"
+        w.window_id=1
+        w.exe="code.exe"
+        # Switch to chrome.exe and settle for 2 quiet seconds -> triggers pre-due at 90% load!
+        with (patch("eyecare.platforms.windows.services.foreground_id",return_value=2),
+              patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=2,full=False,confined=False)),
+              patch("eyecare.platforms.windows.services.foreground_exe",return_value="chrome.exe")):
+            for _ in range(2):
+                w.sample((w.live.u.now+timedelta(seconds=1),"chrome.exe","chrome.exe",Summary(0,0,0,1,1),-1,-1))
+        self.assertTrue(w.live.prompt)
+        self.assertIn("提前约",w.live.pre_due_note)
+        self.assertIn("提前约",w.cue.details.text())
+
+    def test_auto_complete_rest_after_milestone_on_sustained_return(self):
+        from eyecare.core.live import defaults
+        w=self.w
+        w.withdraw()
+        w.live.c=defaults() | dict(auto_end_rest=True)
+        w.live.u.streak=1200
+        w.refresh()
+        w.act("start")
+        start=w.started
+        # Milestone has passed (70s elapsed on 60s break).
+        with patch("eyecare.ui.desktop.time.monotonic",return_value=start+70.0):
+            w.finish_timer()
+            self.assertTrue(w.live.milestone)
+            # Single accidental 1-slice mouse bump does not end rest.
+            w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",Summary(0,0,1,1,1),-1,-1))
+            self.assertTrue(w.live.rest)
+            # 6 consecutive seconds of real keyboard/mouse activity auto-completes rest!
+            for _ in range(6):
+                w.sample((w.live.u.now+timedelta(seconds=1),"code.exe","code.exe",Summary(2,0,3,1,1),-1,-1))
+        self.assertIsNone(w.live.rest)
+        self.assertEqual(w.live.last_break["seconds"],64)
+        self.assertEqual(w.live.stats["auto_rest"]["complete"],1)
+
+    def test_preferences_wheel_blocked_on_combos_allowed_on_spinbox(self):
+        from eyecare.ui.desktop import Preferences,defaults
+        from PySide6.QtGui import QWheelEvent
+        from PySide6.QtCore import QPointF
+        dlg=Preferences(self.w,defaults())
+        with patch("eyecare.platforms.windows.services.open_apps",return_value=["code.exe"]):
+            dlg.reload_apps()
+        combo=dlg.app_table.cellWidget(0,3)
+        before_idx=combo.currentIndex()
+        ev=QWheelEvent(QPointF(5,5),QPointF(5,5),QPoint(0,120),QPoint(0,120),
+                       Qt.NoButton,Qt.NoModifier,Qt.NoScrollPhase,False)
+        QApplication.sendEvent(combo,ev)
+        self.assertEqual(combo.currentIndex(),before_idx)
+        # Numeric spinbox still accepts wheel!
+        sb=dlg.numbers["adaptive_s"][0]
+        before_val=sb.value()
+        ev2=QWheelEvent(QPointF(5,5),QPointF(5,5),QPoint(0,120),QPoint(0,120),
+                        Qt.NoButton,Qt.NoModifier,Qt.NoScrollPhase,False)
+        QApplication.sendEvent(sb,ev2)
+        self.assertEqual(sb.value(),before_val+1)

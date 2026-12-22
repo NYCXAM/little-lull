@@ -1,6 +1,6 @@
 from datetime import datetime,timedelta
 import unittest
-from eyecare.live import Live,defaults,upgrade
+from eyecare.core.live import Live, defaults, upgrade
 
 
 class HabitTests(unittest.TestCase):

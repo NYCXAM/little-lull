@@ -7,8 +7,9 @@ import subprocess
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
 from PySide6.QtGui import QImage
-from eyecare.vision import BENCH,Frame,Signals
-from eyecare.silent_trial import Summary
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, Signals
+from eyecare.core.inputs import Summary
 
 SOURCE="https://developer.mozilla.org/shared-assets/videos/flower.webm"
 

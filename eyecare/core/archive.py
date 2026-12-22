@@ -91,3 +91,55 @@ class Archive:
                 else:value=row[key]
             values.append(value)
         return values
+
+    def peak_profile(self,n=7):
+        """Read-only hourly fatigue recap & preview sensitivity. Never alters reminder timing."""
+        totals=[0.]*24
+        active_days=0
+        visual_s=bright_s=dense_s=0
+        better=tired=ignored=complete=effective=interrupt=0
+        for ago in range(n):
+            row=self.days.get(str(self.date-timedelta(days=ago)))
+            if not row:continue
+            hours=row.get("hours",[0.]*24)
+            if row.get("use_s",0)>0 or any(hours):
+                active_days+=1
+                for h in range(24):totals[h]+=hours[h]
+            visual_s+=row.get("visual_s",0)
+            bright_s+=row.get("bright_s",0)
+            dense_s+=row.get("dense_s",0)
+            complete+=row.get("complete",0)
+            effective+=row.get("effective",0)
+            interrupt+=row.get("interrupt",0)
+            fb=row.get("feedback",{})
+            better+=fb.get("better",0)
+            tired+=fb.get("tired",0)
+            ignored+=fb.get("ignore",0)
+        denom=max(1,active_days)
+        avg=[v/denom for v in totals]
+        nonzero=[v for v in avg if v>0]
+        mean_h=sum(nonzero)/len(nonzero) if nonzero else 0.
+        preview=[]
+        peaks=set()
+        for h,v in enumerate(avg):
+            if v>=180 and mean_h>0:
+                scale=round(max(.90,min(1.20,.85+.15*(v/mean_h))),2)
+            else:
+                scale=1.0
+            preview.append(scale)
+            if v>=max(300,1.25*mean_h) and mean_h>0:
+                peaks.add(h)
+        ranges=[]
+        for h in sorted(peaks):
+            if ranges and ranges[-1][1]==h:
+                ranges[-1][1]=h+1
+            else:
+                ranges.append([h,h+1])
+        peak_text="、".join(f"{a:02d}:00–{b:02d}:00" for a,b in ranges)
+        max_preview=max((preview[h] for h in peaks),default=1.0)
+        return dict(avg_hours=avg,preview=preview,peaks=peaks,peak_text=peak_text,
+                    max_preview=max_preview,active_days=active_days,
+                    bright_ratio=bright_s/visual_s if visual_s else None,
+                    dense_ratio=dense_s/visual_s if visual_s else None,
+                    better=better,tired=tired,ignore=ignored,
+                    complete=complete,effective=effective,interrupt=interrupt)

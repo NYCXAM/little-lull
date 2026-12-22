@@ -4,17 +4,17 @@ from types import SimpleNamespace
 import time
 from unittest.mock import patch
 from PySide6.QtTest import QTest
-from eyecare.desktop import QApplication,Qt,QTimer,Window,Summary
+from eyecare.ui.desktop import QApplication,Qt,QTimer,Window,Summary
 
 
 def check():
     app=QApplication([])
     app.setQuitOnLastWindowClosed(False)
-    with (patch("eyecare.desktop.fg",return_value=1),
-          patch("eyecare.desktop.snapshot",return_value=SimpleNamespace(hwnd=1,full=False,confined=False)),
-          patch("eyecare.desktop.foreground_exe",return_value="code.exe"),
-          patch("eyecare.desktop.allowed_now",return_value=True),
-          patch("eyecare.desktop.winsound.PlaySound") as chime,
+    with (patch("eyecare.platforms.windows.services.foreground_id",return_value=1),
+          patch("eyecare.platforms.windows.services.snapshot",return_value=SimpleNamespace(window_id=1,full=False,confined=False)),
+          patch("eyecare.platforms.windows.services.foreground_exe",return_value="code.exe"),
+          patch("eyecare.ui.desktop.allowed_now",return_value=True),
+          patch("winsound.PlaySound") as chime,
           patch.object(QApplication,"activeWindow",return_value=None)):
         w=Window(True)
         for x in [w,w.cue]:

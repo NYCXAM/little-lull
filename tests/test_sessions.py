@@ -1,6 +1,6 @@
 from datetime import datetime,timedelta
 import unittest
-from eyecare.live import Live,defaults
+from eyecare.core.live import Live, defaults
 
 class SessionTests(unittest.TestCase):
     def setUp(self):

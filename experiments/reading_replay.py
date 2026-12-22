@@ -4,7 +4,8 @@ import subprocess
 import struct
 from playwright.sync_api import sync_playwright
 from PySide6.QtGui import QImage
-from eyecare.vision import BENCH,Frame,recognize
+from eyecare.platforms.windows.capture import BENCH
+from eyecare.core.vision import Frame, recognize
 from experiments.task_replay import PAGE
 
 

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import time
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QLabel
-from eyecare.silent_trial import library
+from .inputs import library
 
 user=c.WinDLL("user32",use_last_error=True)
 def api(name,result,*args):
@@ -97,13 +97,36 @@ def corner_position(area,width,height):
     return area.x()+area.width()-width-24,area.top()+24
 
 
+def match_screen(base,screens=None):
+    """Match Win32 monitor metadata to QScreen even when Qt reports monitor model names."""
+    screens=QApplication.screens() if screens is None else screens
+    for s in screens:
+        if s.name().casefold()==base.display.casefold():return s
+    if len(base.monitor_bounds)==4:
+        ml,mt,mr,mb=base.monitor_bounds
+        mw,mh=mr-ml,mb-mt
+        for s in screens:
+            g=s.geometry()
+            dpr=s.devicePixelRatio() or 1.
+            if (g.x(),g.y(),g.width(),g.height())==(ml,mt,mw,mh):return s
+            if ((g.x(),g.y())==(ml,mt) and abs(round(g.width()*dpr)-mw)<=2
+                    and abs(round(g.height()*dpr)-mh)<=2):
+                return s
+        for s in screens:
+            g=s.geometry()
+            if (g.x(),g.y())==(ml,mt):return s
+    return None
+
+
 class Corner(QWidget):
     def __init__(self):
         super().__init__(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowStaysOnTopHint|
                          Qt.WindowDoesNotAcceptFocus|Qt.WindowTransparentForInput)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setFixedWidth(312)
+        self.setFixedWidth(320)
+        self.setObjectName("corner")
+        self.setStyleSheet("QWidget#corner{background:#f8fbf8;border:2px solid #2b7a64;border-radius:10px}")
         layout=QVBoxLayout(self)
         layout.setContentsMargins(18,14,18,14)
         self.title=QLabel("歇一会  ·  提示测试")
@@ -142,9 +165,9 @@ class GameCorner(Corner):
         if self.isVisible() or slot < -1:return False
         base=snapshot()
         if not base or base.hwnd in self.disabled or not guard():return False
-        if game and not base.borderless:return False
+        if game and base.full and (base.dpi<=0 or bool(base.window_style & 0xc40000)):return False
         if not game and (base.full or base.confined):return False
-        screen=next((s for s in QApplication.screens() if s.name().casefold()==base.display.casefold()),None)
+        screen=match_screen(base)
         if not screen:return False
         if not self.safe():
             self.disabled.add(base.hwnd)
@@ -179,9 +202,11 @@ class GameCorner(Corner):
         age=time.monotonic()-self.started
         current=snapshot()
         if current!=self.base or not self.safe() or not self.guard():
-            self.disabled.add(self.base.hwnd)
+            # Switching to another real window is user Alt+Tab, not a focus regression.
+            if not current or current.hwnd==0 or current.hwnd==self.base.hwnd or not self.safe():
+                self.disabled.add(self.base.hwnd)
             self.stop()
-        elif age>=3 or self.game and not self.lib.desktopQuiet() or self.slot>=0 and not self.lib.padIdle(self.slot):
+        elif age>=5 or self.game and not self.lib.desktopQuiet() or self.slot>=0 and not self.lib.padIdle(self.slot):
             self.stop()
         else:
-            self.setWindowOpacity(max(.02,min(.94,age/.3,(3-age)/.55)))
+            self.setWindowOpacity(max(.02,min(.94,age/.3,(5-age)/.6)))

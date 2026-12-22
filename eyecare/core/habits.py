@@ -1,5 +1,5 @@
 """Aggregate local preferences. Eligibility is always evaluated before scoring."""
-from eyecare.daylight import options
+from eyecare.core.daylight import options
 
 FACTORS={"input":"输入","bright":"亮区","detail":"细节","motion":"动态","color":"颜色"}
 
@@ -70,7 +70,7 @@ class Habits:
         favorite=max(self.activities,key=lambda k:self.activities[k].get("complete",0),default=None)
         note="常完成 "+favorite if favorite and self.activities[favorite].get("complete") else "偏好学习中"
         weights="  ".join(f"{v} ×{self.weights[k]:.2f}" for k,v in FACTORS.items())
-        from eyecare.focus import LABEL
+        from eyecare.core.focus import LABEL
         delays=" · ".join(f"{LABEL.get(k,k)}多等 {v} 秒" for k,v in self.delay.items())
         if delays:note+=" · "+delays
         return f"个人灵敏度 ×{self.sensitivity:.2f} · {note}\n{weights}"

@@ -4,14 +4,14 @@ import json
 import time
 import sys
 from pathlib import Path
-from eyecare.engine import replay, validate, timing_reason
-from eyecare.focus import LABEL, foreground
+from eyecare.core.engine import replay, validate, timing_reason
+from eyecare.core.focus import LABEL, classify
+from eyecare.core.config import ROOT, read
+from eyecare.platforms import backend
 
-ROOT = Path(__file__).resolve().parent
 
-
-def read(path):
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+def foreground(apps):
+    return classify(backend().foreground_exe(), apps)
 
 
 def build(c, cases):
