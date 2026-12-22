@@ -55,6 +55,12 @@ class Habits:
     def inconvenience(self,context):
         self.delay[context]=min(60,self.delay.get(context,0)+5)
 
+    def comfort(self,context):
+        if context in self.delay:
+            value=self.delay[context]-5
+            if value>0:self.delay[context]=value
+            else:del self.delay[context]
+
     def scale(self,rates,sensitivity=1.):
         scaled={k:v*self.weights[k]*sensitivity for k,v in (rates or {}).items()}
         divisor=max(1,sum(scaled.values())/.45)

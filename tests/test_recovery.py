@@ -77,6 +77,10 @@ class RecoveryTests(unittest.TestCase):
         m.u.streak=4000
         m.replace("轻柔完整眨眼")
         self.assertEqual(m.choice()["seconds"],15)
+        m.replace("放松肩颈")
+        self.assertEqual(m.choice()["seconds"],30)
+        m.replace("室内远眺")
+        self.assertEqual(m.choice()["seconds"],75)
 
     def test_end_is_explicit(self):
         m=self.m

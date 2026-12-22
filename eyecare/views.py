@@ -8,6 +8,55 @@ from eyecare.daylight import daylight
 from eyecare.vision import fmt
 
 
+class SignalChart(QWidget):
+    """One minute, one column per second. Missing observations leave gaps."""
+    labels=("输入强度","屏幕亮区","类文字块","画面变化")
+    colors=("#237865","#b27a22","#755ba0","#3271a0")
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(93)
+        self.samples=[]
+        self.values=["—"]*4
+        self.setToolTip("近 60 秒，每秒一列。空白表示无样本。输入强度按键鼠与手柄中较强的一项估计。")
+
+    def sync(self,model):
+        self.samples=list(model.history)
+        current=model.latest
+        self.values=["—" if v is None else f"{v:.0%}" for v in (current.values if current else [None]*4)]
+        if current:self.values[0]=current.level
+        self.setAccessibleName("，".join(k+" "+v for k,v in zip(self.labels,self.values)))
+        self.update()
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w=(self.width()+8)/4
+        for i,(name,color) in enumerate(zip(self.labels,self.colors)):
+            x=w*i
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#f2f6f5"))
+            p.drawRoundedRect(QRectF(x,0,w-8,92),9,9)
+            font=p.font()
+            font.setPixelSize(12)
+            font.setBold(False)
+            p.setFont(font)
+            p.setPen(QColor("#486660"))
+            p.drawText(QRectF(x+10,6,w-24,18),Qt.AlignVCenter,name)
+            font.setPixelSize(19)
+            font.setBold(True)
+            p.setFont(font)
+            p.setPen(QColor(color))
+            p.drawText(QRectF(x+10,24,w-24,28),Qt.AlignVCenter,self.values[i])
+            dx=(w-27)/60
+            p.fillRect(QRectF(x+10,81,w-28,1),QColor("#d2e2dd"))
+            for j,values in enumerate(self.samples,60-len(self.samples)):
+                if values[i] is None:continue
+                height=1+min(1,max(0,values[i]))*26
+                p.fillRect(QRectF(x+10+j*dx,82-height,max(1,dx-.35),height),QColor(color))
+        p.end()
+
+
 class LoadChart(QWidget):
     """Proportional strip and aligned legend, also exposed as accessible text."""
     colors=("#43786e","#bc8750","#5778a9","#d49e42","#8673a9","#54939f","#ad6a72")

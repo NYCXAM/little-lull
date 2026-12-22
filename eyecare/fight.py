@@ -10,7 +10,7 @@ class Interruption:
         self.quiet=0
         self.busy=False
 
-    def tick(self,now,window,ctx,*,full,confined,controller,active,moving,high,sticky,extra_quiet=0):
+    def tick(self,now,window,ctx,*,full,confined,controller,active,moving,high,sticky,extra_quiet=0,quns_busy=False):
         from datetime import timedelta
         switch=self.window!=window
         if switch:
@@ -21,8 +21,13 @@ class Interruption:
         sustained=sum(self.recent)>=3
         if high or sustained:self.busy=True
         if self.quiet>=4+extra_quiet:self.busy=False
-        if ctx in ("locked","missing","muted","unknown","assistant","busy"):
+        if ctx in ("locked","missing","muted","unknown","assistant"):
             return ctx
+        if ctx=="busy":
+            if not quns_busy:return ctx
+            if controller or (confined and (sustained or moving)) or full and (high or sustained):
+                self.until=now+timedelta(seconds=sticky)
+            return "immersive" if self.until and now<self.until else ctx
         if (ctx in ("fight","fps") or controller or
                 (confined and (sustained or moving)) or full and (high or moving or sustained)):
             self.until=now+timedelta(seconds=sticky)

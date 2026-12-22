@@ -142,6 +142,21 @@ class JointTests(unittest.TestCase):
         self.assertFalse(u.idle_paused)
         self.assertEqual(u.daily,before[0]+1)
 
+    def test_blinking_caret_still_allows_idle_pause(self):
+        static=replace(self.text,unchanged=1,change=0,cluster=0)
+        caret=replace(self.text,unchanged=0,change=0,cluster=0)
+        self.step(static)
+        for i in range(125):
+            self.step(caret if i%5==0 else static)
+        self.assertTrue(self.m.u.idle_paused)
+        frozen=self.m.u.streak
+        for i in range(10):
+            self.step(caret if i%2==0 else static)
+        self.assertEqual(self.m.u.streak,frozen)
+        self.step(replace(self.text,change=.2,cluster=0))
+        self.assertFalse(self.m.u.idle_paused)
+        self.assertEqual(self.m.u.streak,frozen+1)
+
     def test_short_loss_and_privacy_boundary(self):
         for _ in range(10):self.step()
         old=self.m.visual_bonus

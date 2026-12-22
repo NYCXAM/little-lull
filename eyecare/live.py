@@ -31,7 +31,7 @@ def defaults():
              game_keys_off=True,focus_minutes=30,volume=45,quiet_night=False,audio_guide=False,dim_rest=True,
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=2,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
+             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -61,7 +61,7 @@ def upgrade(saved):
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
         c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
     if saved.get("capture_scope")!="foreground":
-        c.update(capture_scope="foreground",capture_authorized=False,capture_start=False)
+        c.update(capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
     if c["ceiling"]=="passive":c["ceiling"]="card"
     # A one-title opt-in does not authorize overlays on other games.
@@ -125,6 +125,7 @@ class Live:
         self.still_wait=False
         self.delivery="off"
         self.escalation=0
+        self.prompt_prior=None
 
     @property
     def visual_bonus(self):
@@ -176,9 +177,21 @@ class Live:
 
     def cancel(self):
         self.debrief=""
-        self.selected=self.prompt=self.offer_seconds=None
+        self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
         for p in self.p:
             p.shown=False
+
+    def withdraw(self,settle=2):
+        if not self.prompt:return
+        self.add(self.prompt,"withdrawn")
+        if self.prompt_prior:
+            old_block,old_until,old_due=self.prompt_prior
+            self.block=max(old_block,self.t+settle)
+            p=self.p[self.active]
+            p.until=max(old_until,self.t+settle)
+            p.due=old_due
+        self.cancel()
+        self.feedback=None
 
     def correct(self,actual,observed):
         key=f"{self.active}/{observed}"
@@ -228,7 +241,8 @@ class Live:
             return False
         if long_gap:self.u.away=threshold-1
         idle=hold or self.still_wait and still>=limit
-        if elapsed!=1 or ctx not in ELIGIBLE|{"video","immersive"} or not self.c["visual_trial"]:rates=None
+        visual_context=ctx in ELIGIBLE|{"video","immersive","busy"} or (ctx in GAMES and self.c["capture_games"])
+        if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
         before=load_seconds(self.u,self.c)
         when=self.u.now
@@ -244,7 +258,7 @@ class Live:
             self.cancel()
             self.snooze=0
         if self.prompt and ctx not in ELIGIBLE and ctx!="assistant":
-            self.cancel()
+            self.withdraw(settle=0)
         self.track_game(ctx,level,elapsed)
         if reset:self.game_session_s=self.game_high=self.settled=0
         pending=self.game_session_s and self.c["post_game"] and ctx in ELIGIBLE
@@ -298,7 +312,7 @@ class Live:
                 ranked=self.habits.rank(self.c,now,seconds)
                 offer=next((a for a in ranked if a["name"] in ("室内闭眼静坐","室内远眺","看窗外远处")),offer)
                 if offer and offer["seconds"]>=60:offer=offer | {"seconds":seconds}
-            if not can_show or not verify() or (subtle and not (passive and offer and passive(offer | {"seconds":seconds}))):
+            if not can_show or not verify() or (subtle and not (passive and offer and passive(offer))):
                 p.shown=False
                 p.due=prior[0] if prior[0] is not None else self.t
                 p.until=prior[1]
@@ -308,6 +322,7 @@ class Live:
             self.delivery="subtle" if subtle else "card"
             ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
+            self.prompt_prior=(self.block,prior[1],prior[0] if prior[0] is not None else self.t)
             if debrief:
                 self.debrief=f"刚结束约 {max(1,round(self.game_session_s/60))} 分钟游戏，适合闭眼或远眺片刻。"
                 self.escalation=0
@@ -350,12 +365,14 @@ class Live:
         if not choices:return None
         a=next((x for x in choices if not fresh and x["name"]==self.selected),choices[0])
         if a.get("blink") or a["name"]=="短暂闭眼":seconds=min(seconds,a["seconds"])
-        return a | {"seconds":seconds}
+        duration=seconds if a["seconds"]>=60 else min(seconds,a["seconds"])
+        return a | {"seconds":duration}
 
     def replace(self,name=None):
         current=self.choice()
         if not current or self.rest:return
-        choices=self.habits.rank(self.c,self.u.now,current["seconds"])
+        target=self.offer_seconds or suggested_seconds(self.u,self.c)
+        choices=self.habits.rank(self.c,self.u.now,target)
         other=next((a for a in choices if a["name"]!=current["name"]
                     and (not name or a["name"]==name)),None)
         if not other:return
@@ -408,9 +425,11 @@ class Live:
             self.u.idle_paused=False
             self.feeling=None
             self.habits.record(self.rest[2]["name"],"start")
+            if self.prompt and self.feedback_context:
+                self.habits.comfort(self.feedback_context)
             self.add(key,"start")
             self.add("activity/"+self.rest[2]["name"],"start")
-            self.prompt=None
+            self.prompt=self.prompt_prior=None
             for p in self.p:
                 p.running=True
                 p.due=None
@@ -455,14 +474,16 @@ class Live:
                 self.snooze=p.snoozed_until
             else:
                 self.block=max(self.block,self.t+self.c["cooldown_s"])
-            self.selected=self.prompt=self.offer_seconds=None
+            self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
         elif what=="replace" and not self.rest:
             self.replace()
 
     def rate(self,timing,score):
         if self.feedback:
             self.habits.tune(timing,self.feedback_factor)
-            if score>=4 and self.feedback_context:self.habits.inconvenience(self.feedback_context)
+            if self.feedback_context:
+                if score>=4:self.habits.inconvenience(self.feedback_context)
+                elif score<=2:self.habits.comfort(self.feedback_context)
             self.add(self.feedback,timing)
             self.add(self.feedback,"rating",score)
             self.add(self.feedback,"rated")

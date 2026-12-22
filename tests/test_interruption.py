@@ -30,6 +30,14 @@ class ProtectionTests(TestCase):
         for _ in range(50):self.assertEqual(self.scene(full=True),"immersive")
         self.assertEqual(self.scene(ctx="muted"),"muted")
 
+    def test_quns_busy_unlisted_borderless_vs_exclusive(self):
+        self.assertEqual(self.scene(ctx="busy",full=True,controller=True,quns_busy=False),"busy")
+        self.assertEqual(self.scene(ctx="busy",full=True,quns_busy=True),"busy")
+        self.assertEqual(self.scene(ctx="busy",full=True,controller=True,quns_busy=True),"immersive")
+        for _ in range(20):
+            self.assertEqual(self.scene(ctx="busy",full=True,quns_busy=True),"immersive")
+        self.assertEqual(self.scene(ctx="busy",full=True,quns_busy=False),"busy")
+
     def test_video_and_typing(self):
         self.assertEqual(self.scene(moving=True),"video")
         self.assertEqual(self.scene(),"other")

@@ -112,7 +112,10 @@ class Monitor:
         env["EYE_LOCAL_MOTION"]="1"
         env["EYE_SCOPE_WINDOW"]="1"
         if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
-        excluded=set(c["exclude"]+c.get("capture_exclude",[])+c["apps"]["fps"]+c["apps"]["fight"])
+        else:env["EYE_FULLSCREEN"]="1"
+        excluded=set(c["exclude"]+c.get("capture_exclude",[]))
+        if trial_pid is not None or not c.get("capture_games"):
+            excluded.update(c["apps"]["fps"]+c["apps"]["fight"])
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
         self.latest=(0,None,"waiting",None)
         self.proc=subprocess.Popen([str(BENCH/("bench_follow.exe" if trial_pid is None else "bench.exe")),"--enable","dxgi","0","1",
@@ -206,7 +209,7 @@ class Signals:
         self.stamp=self.frame=self.since=None
         self.motion="未知"
 
-    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False):
+    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False,*,allow_full=False):
         if self.last==now:return
         if str(now.date())!=self.day:
             self.day=str(now.date())
@@ -226,7 +229,7 @@ class Signals:
         stamp,f,reason=sample
         if f and stamp==self.stamp:
             f,reason=None,"duplicate"
-        if ctx in {"unknown","muted","fps","fight","busy"}:
+        if ctx in {"unknown","muted"} or (ctx in {"fps","fight","busy"} and not allow_full):
             stamp,f,reason=0,None,"前台未确认或已排除"
         if not f and reason=="no_update" and stamp==self.stamp:reason="duplicate"
         held=not f and reason=="no_update" and self.cached is not None
@@ -245,7 +248,8 @@ class Signals:
                          + (f"滚轮 {scroll*50} ms" if scroll>=0 else "滚轮未知")
                          + (f"   手柄变化 {pad}" if pad>=0 else "")) if valid else "输入未知"
         active=valid and bool(s.releases or s.clicks or s.moving or scroll>0 or pad>0 or getattr(s,"pad_active",0)>0)
-        stationary=self.anchor and ((f and f.unchanged==1) or (reason=="no_update" and stamp!=self.stamp))
+        static_frame=bool(f and (f.unchanged==1 or (f.change==0 and f.cluster<=0)))
+        stationary=self.anchor and (static_frame or (reason=="no_update" and stamp!=self.stamp))
         quiet=(valid and not active and scroll==0 and getattr(s,"other_active",-1)==0
                and (pad==0 and getattr(s,"pad_active",-1)==0 or getattr(s,"no_pad",False)))
         self.still=self.still+1 if stationary and quiet else self.still if transient and quiet else 0
@@ -289,7 +293,8 @@ class Signals:
             raw=visual_rate(self.cached,night,self.delta,self.changes)
             self.rates={k:.75*self.rates.get(k,0)+.25*v for k,v in raw.items()}
         self.stamp=stamp
-        self.scene=recognize(self.frames,typing,wheel,level=="high")
+        evidence=(self.exposure,) if held else self.frames
+        self.scene=recognize(evidence,typing,wheel,level=="high")
         if f and (not valid or scroll<0):
             self.scene=("未知","不足","输入缺失，无法区分滚动与画面运动")
         counts["scene_"+self.scene[0]]+=1
@@ -319,7 +324,7 @@ class Signals:
 
     def lines(self,today=False):
         c=self.today if today else self.round
-        f=self.frame
+        f=self.frame or self.exposure
         scene,confidence,why=self.scene
         def duration(k,base="coverage"):
             return fmt(c[k]) if c[base] else "未知"

@@ -584,6 +584,9 @@ int main(int argc,char** argv){
                colorMode(DXGI_COLOR_SPACE_CUSTOM)!=ColorMode::fallback ||
                colorMode(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)!=ColorMode::sdr)
                 throw runtime_error("color_recovery");
+            if(!captureState(QUNS_BUSY,true)||!captureState(QUNS_RUNNING_D3D_FULL_SCREEN,true)||
+               captureState(QUNS_BUSY,false)||captureState(QUNS_PRESENTATION_MODE,true)||
+               captureState(QUNS_NOT_PRESENT,true))throw runtime_error("fullscreen_gate");
             StableOutput stable;
             auto a1=reinterpret_cast<HMONITOR>(1),a2=reinterpret_cast<HMONITOR>(2);
             if(!stable.ready(a1,0)||stable.ready(a2,1000)||!stable.ready(a1,2000)||

@@ -75,3 +75,18 @@ class HabitTests(unittest.TestCase):
         self.assertEqual(m.habits.sensitivity,1)
         self.assertEqual(m.habits.delay["code"],5)
         self.assertEqual(upgrade({"ceiling":"passive","sf6_cue":True})["game_cue"],False)
+
+    def test_delay_decays_on_comfort_and_accepted_start(self):
+        m=self.m
+        self.tick(2)
+        m.action("snooze")
+        m.habits.inconvenience("code")
+        self.assertEqual(m.habits.delay["code"],10)
+        m.feedback="1/code"
+        m.feedback_context="code"
+        m.rate("ok",1)
+        self.assertEqual(m.habits.delay["code"],5)
+        self.tick(601)
+        self.assertTrue(m.prompt)
+        m.action("start")
+        self.assertNotIn("code",m.habits.delay)

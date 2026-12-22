@@ -17,9 +17,21 @@ struct StableOutput {
     }
 };
 
+bool captureState(QUERY_USER_NOTIFICATION_STATE state,bool full){
+    return state==QUNS_ACCEPTS_NOTIFICATIONS ||
+        (full && (state==QUNS_BUSY || state==QUNS_RUNNING_D3D_FULL_SCREEN));
+}
+
 bool safeDesktop(){
     QUERY_USER_NOTIFICATION_STATE state{};
-    if(FAILED(SHQueryUserNotificationState(&state))||state!=QUNS_ACCEPTS_NOTIFICATIONS)return false;
+    if(FAILED(SHQueryUserNotificationState(&state)))return false;
+    HWND front=GetForegroundWindow();
+    MONITORINFO mi{sizeof(MONITORINFO)};
+    RECT r{};
+    bool full=GetEnvironmentVariableW(L"EYE_FULLSCREEN",nullptr,0)>0 && front &&
+        GetMonitorInfoW(MonitorFromWindow(front,MONITOR_DEFAULTTONULL),&mi) &&
+        GetWindowRect(front,&r) && EqualRect(&r,&mi.rcMonitor);
+    if(!captureState(state,full))return false;
     auto desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
     wchar_t name[128]{};DWORD bytes=0;
     bool ok=desktop && GetUserObjectInformationW(desktop,UOI_NAME,name,sizeof(name),&bytes)
