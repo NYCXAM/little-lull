@@ -188,7 +188,6 @@ function buildShell() {
                     </div>
                   </div>
                   <div class="hero-side"><div class="hero-actions">
-                    <button class="glass-btn" id="home-back" title="收起，只看景色（Esc）">收起</button>
                     <button class="glass-btn icon-only" id="hero-vista" title="全屏看这幅景，或换一处" aria-label="全屏看这幅景，或换一处"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
                     <button class="glass-btn icon-only" id="btn-pause" title="暂停 / 继续">❚❚</button>
                     <div class="menu-wrap">
@@ -455,9 +454,18 @@ function wireStaticEvents() {
   });
 
   document.getElementById("hero-map").addEventListener("click", (ev) => {
-    if (!ev.target.closest("button, .popover, .pet, [data-prop]")) immerse(false);
+    if (!ev.target.closest("button, .popover, .pet, [data-prop]")) immerse(ui.opened);
   });
-  document.getElementById("home-back").addEventListener("click", () => immerse(true));
+  // The gaps between the cards are background too
+  document.querySelector(".view-scroll").addEventListener("click", (ev) => {
+    if (ev.target.matches(".view-scroll, #view-main")) immerse(true);
+  });
+  // Left alone for a while, the landscape comes back by itself
+  window.addEventListener("blur", () => {
+    clearTimeout(ui.awayTimer);
+    ui.awayTimer = setTimeout(() => !document.hasFocus() && settle(), AWAY_MS);
+  });
+  window.addEventListener("focus", () => clearTimeout(ui.awayTimer));
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !document.querySelector(".vista-view, .tour") && !ev.target.closest?.("input, textarea, select")) immerse(true);
   });
@@ -761,7 +769,7 @@ function updateHero(state) {
     `<button class="spot-auto" data-spot="" title="跟着时间和季节自动换景">自动</button>` +
     spots.map((s) => `<button data-spot="${s.id}" aria-label="换到${s.name}"><i></i><span>${s.name}</span></button>`).join(""));
   for (const b of spotRow.children) b.classList.toggle("on", b.dataset.spot ? b.dataset.spot === view.scene.id : !view.picked);
-  seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id);
+  seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id, view.phase);
   document.getElementById("hero-kicker").textContent = t(live.paused
     ? "提醒已暂停"
     : live.focus_left > 0
@@ -814,6 +822,7 @@ function arrange(state = ui.state) {
   const layout = chosen === "immerse" && ui.opened ? "wide" : chosen;
   document.body.classList.toggle("immersed", layout === "immerse" && ui.view === "main");
   document.body.classList.toggle("can-immerse", chosen === "immerse" && ui.opened);
+  document.getElementById("hero-map").title = chosen !== "immerse" ? "" : ui.opened ? "点一下画面，只看景色" : "点一下画面，看全部";
   const main = document.getElementById("view-main");
   if (main.dataset.layout === layout) return;
   main.dataset.layout = layout;
@@ -821,6 +830,15 @@ function arrange(state = ui.state) {
   fitNote();
 }
 
+const AWAY_MS = 10000;
+/** Back to the landscape without a sound, for when nobody is looking. */
+function settle() {
+  if (!ui.opened) return;
+  ui.opened = false;
+  arrange();
+}
+
+/** 沉浸: `on` closes everything but the landscape, off opens it. */
 function immerse(on) {
   if (ui.view !== "main" || ui.state?.config?.home_layout !== "immerse" || ui.opened !== on) return;
   ui.opened = !on;
@@ -830,7 +848,7 @@ function immerse(on) {
 }
 
 const LAYOUTS = [
-  ["immerse", "沉浸", "只有景色和时间，点一下看全部"],
+  ["immerse", "沉浸", "只有景色和时间；点画面展开，再点一下或离开 10 秒收回"],
   ["view", "赏景", "整幅景色铺满上方，其他往下排"],
   ["wide", "宽景", "景色占大半，信息仍在一屏里"],
   ["even", "均衡", "景色和信息各占一半"],
@@ -1933,10 +1951,7 @@ async function boot() {
   new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("asleep", document.hidden);
-    if (document.hidden && ui.opened) { // next time it opens on the landscape again
-      ui.opened = false;
-      arrange();
-    }
+    if (document.hidden) settle(); // next time it opens on the landscape again
   });
   wireTouch(() => themeId(ui.state?.desk?.theme));
   await initBridge();

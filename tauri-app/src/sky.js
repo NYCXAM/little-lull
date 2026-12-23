@@ -12,7 +12,7 @@ export const SCENES = [
   WEST_LAKE, HANGZHOU, ...PLACES.map((p) => [p]), ON_THE_LAKE,
 ];
 /** Where the heart of each picture is, from its left edge: a narrower window crops around it. */
-const FOCUS = { pine: 0.66, sand: 0.62, bay: 0.46, vinyl: 0.55, duanqiao: 0.55, su: 0.56, quyuan: 0.68, pinghu: 0.68, longjing: 0.7, jiuxi: 0.5, manlong: 0.55, gongchen: 0.48, qiantang: 0.6, rain: 0.68, onsen: 0.66, kyoto: 0.6, capsule: 0.68, santan: 0.48, leifeng: 0.68, bench: 0.6 };
+const FOCUS = { pine: 0.66, sand: 0.62, bay: 0.46, vinyl: 0.68, duanqiao: 0.55, su: 0.56, quyuan: 0.68, pinghu: 0.68, longjing: 0.7, jiuxi: 0.5, manlong: 0.55, gongchen: 0.48, qiantang: 0.6, rain: 0.68, onsen: 0.66, kyoto: 0.66, capsule: 0.68, santan: 0.48, leifeng: 0.68, bench: 0.6 };
 for (const scene of SCENES.flat()) scene.focus = FOCUS[scene.id];
 
 function phaseOf({ rise, set, now }) {

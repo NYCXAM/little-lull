@@ -1,5 +1,6 @@
 /** Where each theme's animal sits: on the desktop widget, its preview in the settings, and in the landscape. */
 import { mountPet } from "./pet.js";
+import { drawLedge } from "./scenes/ledges.js";
 
 /** Left, top and width in percent of the widget drawing. */
 const ON_WIDGET = [[66, 56, 28], [3, 47, 29], [0, 69, 29], [57, 5.5, 26], [0, 69, 29], [8, 57, 31], [48, 46, 31], [1, 63, 30], [56.5, 54, 29], [0, 55, 30], [2, 51, 30]];
@@ -32,10 +33,19 @@ export function seatOnWidget(host, theme, live, on) {
   launch(host, on && theme === 10, "0 0 320 306");
 }
 
-/** In the landscape. The bench is the one lake scene with somewhere dry to sit. */
-export function seatInScene(host, theme, live, on, sceneId) {
+/** Lay the scene's own ground under the animal; drawn again only when the scene or the hour changes. */
+function layGround(host, key, sceneId, phase) {
+  if (host.dataset.ground === key) return;
+  host.dataset.ground = key;
+  host.parentElement.querySelector(":scope > .ledge")?.remove();
+  if (key) host.insertAdjacentHTML("beforebegin", drawLedge(sceneId, phase));
+}
+
+/** In the landscape. The bench is the one lake scene with somewhere dry to sit. `phase` is left out in the full-window view. */
+export function seatInScene(host, theme, live, on, sceneId, phase) {
   host.parentElement.style.setProperty("--at", `${sceneId === "bench" ? ON_BENCH : IN_SCENE[theme] ?? 5}%`);
   host.classList.toggle("orbit-cat", theme === 9);
   mountPet(host, theme, live, on);
+  layGround(host, on && phase ? `${sceneId}|${phase}` : "", sceneId, phase);
   launch(host, on && theme === 10 && sceneId !== "bench", "0 228 112 42");
 }

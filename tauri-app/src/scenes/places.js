@@ -73,7 +73,7 @@ function kyoto(k, { x }) {
   a += isle(470, 218, 44, rock(456, 220, 30, 34) + rock(484, 222, 26, 19)) + isle(604, 246, 34, rock(604, 248, 40, 22));
   // Lantern, bamboo water spout, maple
   const glow = k.mix(k.tone("#6b6a60"), "#ffd98a", Math.max(0.2, k.lamp));
-  a += path("M664 290Q672 214 730 204Q790 196 840 204V290Z", "#5f8049") + (k.dark ? k.lit(700, 176, 46, "#ffcf7a", 0.85 * k.lamp) : "") + wrap(700, 222, rect(-5, -28, 10, 28, "#8d8f88") + rect(-14, -34, 28, 6, "#a0a29a") + rect(-10, -50, 20, 16, "#8d8f88") + `<rect x="-6" y="-47" width="12" height="10" fill="${glow}"/>` + path("M-22 -49Q-9 -53 -6 -61H6Q9 -53 22 -49Q0 -52 -22 -49Z", "#74766f") + path("M-3 -61Q-4 -67 0 -70Q4 -67 3 -61Z", "#8d8f88"));
+  a += path("M664 290Q672 214 730 204Q790 196 840 204V290Z", "#5f8049") + (k.dark ? k.lit(650, 172, 46, "#ffcf7a", 0.85 * k.lamp) : "") + wrap(650, 218, rect(-5, -28, 10, 28, "#8d8f88") + rect(-14, -34, 28, 6, "#a0a29a") + rect(-10, -50, 20, 16, "#8d8f88") + `<rect x="-6" y="-47" width="12" height="10" fill="${glow}"/>` + path("M-22 -49Q-9 -53 -6 -61H6Q9 -53 22 -49Q0 -52 -22 -49Z", "#74766f") + path("M-3 -61Q-4 -67 0 -70Q4 -67 3 -61Z", "#8d8f88"));
   a += wrap(752, 246, oval(-26, 8, 24, 8, "#7c7d7a") + oval(-26, 5, 18, 5, "#5f9ca2") + line("M14 12V-22", "#7fa05a", 5) + `<g class="spout" style="transform-origin:8px -8px">${line("M30 -15L-16 -3", "#8fb068", 7) + line("M30 -16L-14 -5", "#b7d08a", 2)}</g>` + line("M-17 -1Q-21 2 -22 6", "#dff3f3", 1.800));
   a += k.tree(790, 228, 172, leaves, { dots: 150, clumps: 16, spread: 0.46, trunk: "#4c382d" }) + k.tree(396, 184, 74, leaves, { dots: 50 });
   // Veranda in the foreground, where the visitor sits

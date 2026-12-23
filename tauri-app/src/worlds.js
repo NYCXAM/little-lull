@@ -235,7 +235,7 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
     art += path("M800 140Q658 143 521 212Q416 246 248 236L333 280H800Z", "#ffc982") + path("M800 140Q593 172 556 280H800Z", "#e07b3c");
     art += path("M800 208Q656 184 486 261L423 280H800Z", "#9d4428");
     const cactus = (x, y, k) => group(x, y, k, line("M0 0V-78 M0 -26Q-24 -26 -24 -39V-53 M0 -43Q19 -43 19 -54V-66", "#733622", 10));
-    art += cactus(710, 232, 1.18) + cactus(744, 233, 0.54) + cactus(386, 208, 0.68) + path("M0 174Q314 120 498 280H0ZM800 212Q680 209 580 280H800Z", "#7d3820");
+    art += cactus(634, 240, 1.02) + cactus(662, 236, 0.5) + cactus(386, 208, 0.68) + path("M0 174Q314 120 498 280H0ZM800 212Q680 209 580 280H800Z", "#7d3820");
     // Wind-blown sand and a rolling tumbleweed
     art += repeat(12, (i) => `<g transform="translate(0 ${168 + ((i * 37) % 96)})"><g class="gust" style="animation-delay:-${(i * 1.3).toFixed(1)}s;animation-duration:${7 + (i % 5)}s">${line("M0 0h" + (24 + ((i * 13) % 40)), "#ffe7b8aa", 1.5)}</g></g>`);
     art += `<g transform="translate(0 236)"><g class="roll"><g class="spin fast">${circle(0, 0, 9, "none", 'stroke="#6f3a1c" stroke-width="1.6"') + line("M-8 -3q8 9 16 2M-6 6q5 -13 13 -10M-2 -9q-4 9 3 17", "#8a4c26", 1.4)}</g></g></g>`;

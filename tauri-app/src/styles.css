@@ -1763,6 +1763,8 @@ g.pet { transform-box: fill-box; transform-origin: 50% 50%; }
 .hero-frame .pet-host, .vista-frame .pet-host { position: absolute; bottom: calc((100% - 100cqh) / 2 + 52px); width: 10%; aspect-ratio: 110 / 96; }
 .hero-frame .skiff { position: absolute; right: calc(var(--seat) - 1.2%); bottom: calc((100% - 100cqh) / 2 + 52px - 5%); width: 12.4%; pointer-events: none; }
 .hero-frame .orbit-cat, .vista-frame .orbit-cat { bottom: 27%; width: 10.5%; }
+/* its ground: 34% wide, with the animal's feet 40 units below the top of 200 */
+.hero-frame .ledge { position: absolute; right: calc(var(--seat) - 14%); bottom: calc((100% - 100cqh) / 2 + 52px - 57.1%); width: 34%; }
 .hero-side { display: flex; flex-direction: column; align-items: flex-end; }
 #hero-vista { display: grid; place-items: center; }
 .rest-pet { width: 132px; height: 116px; margin-bottom: 4px; }
@@ -1862,7 +1864,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 @media (max-width: 1019px) { #view-main[data-layout="wide"] { grid-template-areas: "hero" "main" "desk" "studio"; } }
 
 /* 沉浸: only the landscape, the clock and one line of facts. A click opens it into 宽景, Esc brings it back. */
-.brief, #home-back { display: none; }
+.brief { display: none; }
 #view-main[data-layout="immerse"] { display: block; height: 100%; min-height: 0; }
 #view-main[data-layout="immerse"] > :not(#main-card), #view-main[data-layout="immerse"] :is(.card-body, .card-footer) { display: none; }
 #view-main[data-layout="immerse"] :is(#main-card, #work-surface, .hero-map) { position: relative; height: 100%; max-height: none; }
@@ -1875,6 +1877,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 #view-main[data-layout="immerse"] .hero-frame { --at: 3%; }
 #view-main[data-layout="immerse"] .hero-frame .pet-host { width: 6.4%; bottom: calc((100% - 100cqh) / 2 + 138px); }
 #view-main[data-layout="immerse"] .hero-frame .skiff { right: calc(var(--seat) - .8%); width: 7.9%; bottom: calc((100% - 100cqh) / 2 + 138px - 3.2%); }
+#view-main[data-layout="immerse"] .hero-frame .ledge { right: calc(var(--seat) - 9%); width: 21.8%; bottom: calc((100% - 100cqh) / 2 + 138px - 36.6%); }
 #view-main[data-layout="immerse"] .hero-frame .orbit-cat { bottom: 34%; }
 #view-main[data-layout="immerse"] .brief { display: flex; align-items: center; gap: 8px 26px; margin-bottom: 16px; color: var(--word); text-shadow: var(--word-shadow); font-size: 14.5px; }
 .brief > span { white-space: nowrap; }
@@ -1901,7 +1904,7 @@ body.immersed .topbar :is(.nav-center, #btn-launch-widget) { display: none; }
 body.immersed .brand { color: #fffdf5; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
 body.immersed :is(#btn-sound-toggle, .win-btn:not(:hover)) { height: 28px; border-radius: 8px; color: #fffdf5; background: rgba(10, 20, 24, 0.26); border-color: transparent; }
 body.immersed .win-controls { border: 0; }
-body.can-immerse #home-back { display: inline-flex; }
+body.can-immerse .hero-map { cursor: pointer; }
 
 .layout-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(206px, 1fr)); gap: 10px; }
 .layout-card { justify-content: flex-start; gap: 12px; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--wash); font-weight: 400; }

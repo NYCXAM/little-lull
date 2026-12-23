@@ -41,14 +41,6 @@ test("pages", opts, async (t) => {
           assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, "the lit window under the roof pauses too");
         }
       }
-      // The way to the main window shows as soon as the pointer is over the widget
-      const home = `(() => {
-        const b = document.querySelector("[data-hact=open_main]"), r = b.getBoundingClientRect(), bar = document.getElementById("w-hover-bar").getBoundingClientRect();
-        return [getComputedStyle(b.parentElement).opacity, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), bar.left >= 0 && bar.right <= innerWidth];
-      })()`;
-      await page.hover("[data-slot=time]");
-      await page.run(`document.getElementById("w-hover-bar").style.transition = "none"`); // a tab behind the others draws no frames to fade in
-      assert.deepEqual(await page.run(home), ["1", true, true], `${theme}: the button to the main window`);
       // Pause from the badge or the part that does it, and go on again
       const button = { 0: "[data-slot=lbody]", 1: "[data-slot=flame]", 3: "[data-wact=toggle_pause] circle" }[theme] || "[data-slot=picon]";
       for (const want of [true, false]) {
@@ -217,8 +209,19 @@ test("pages", opts, async (t) => {
     await page.key("Escape", 27);
     assert.deepEqual(await page.run(now), ["immerse", true]);
     await page.click("#hero-map");
-    await page.click("#home-back");
-    assert.deepEqual(await page.run(now), ["immerse", true]);
+    assert.deepEqual(await page.run(now), ["wide", false]);
+    await page.click("#hero-map");
+    assert.deepEqual(await page.run(now), ["immerse", true], "a second click on the picture closes it");
+    // Ten seconds in another window close it too, unless you come back sooner
+    await page.run(`(() => { const wait = window.setTimeout; window.setTimeout = (f, ms, ...a) => wait(f, ms === 10000 ? 200 : ms, ...a); document.hasFocus = () => window.here; })()`);
+    for (const [back, want] of [[true, ["wide", false]], [false, ["immerse", true]]]) {
+      await page.click("#hero-map");
+      await page.run(`window.here = false; window.dispatchEvent(new Event("blur"))`);
+      if (back) await page.run(`window.here = true; window.dispatchEvent(new Event("focus"))`);
+      await sleep(400);
+      assert.deepEqual(await page.run(now), want, `back in time: ${back}`);
+      if (back) await page.click("#hero-map");
+    }
     await page.click("#brief-start");
     await sleep(150);
     assert.deepEqual(await page.run(`[document.getElementById("rest-sanctuary").offsetHeight, document.getElementById("hero-map").offsetHeight, document.querySelector(".hero-overlay").offsetHeight]`), [760, 760, 0], "a break keeps the landscape");
@@ -242,6 +245,30 @@ test("pages", opts, async (t) => {
     await page.run(`document.querySelector('[data-nav="main"]').click()`);
     assert.ok((await page.run(paper)) > 235, "switched off: the theme's own colours at night too");
     await healthy(page, "layouts");
+  });
+
+  await t.test("the ground under the animal", async () => {
+    const page = await browser.page(1240, 760);
+    const seen = `(() => {
+      const box = (s) => document.querySelector(s)?.getBoundingClientRect(), map = box("#hero-map"), pet = box("#hero-pet"), g = box("#hero-map .ledge");
+      return g && { n: document.querySelectorAll(".ledge").length, fills: g.right >= map.right - 1 && g.bottom >= map.bottom - 1, under: g.left < pet.left && g.top < pet.bottom && g.top + g.height * 0.2 > pet.bottom - pet.height * 0.12 && g.top + g.height * 0.2 < pet.bottom + 3 };
+    })()`;
+    for (const [theme, wanted] of [[0, true], [7, true], [5, true], [2, false], [4, false]]) {
+      await page.open(`index.html?theme=${theme}&view=settings`);
+      for (const layout of ["even", "info", "immerse"]) {
+        await page.run(`(() => { document.querySelector('[data-nav="settings"]').click(); document.querySelector('[data-layout-pick="${layout}"]').click(); })()`);
+        await sleep(80);
+        await page.run(`document.querySelector('[data-nav="main"]').click()`);
+        for (const [w, h] of [[980, 700], [1240, 760], [1970, 1060], [2646, 1107]]) {
+          await page.size(w, h);
+          await sleep(60);
+          const s = await page.run(seen);
+          if (wanted) assert.deepEqual(s, { n: 1, fills: true, under: true }, `theme ${theme}, ${layout} at ${w}x${h}`);
+          else assert.ok(!s, `theme ${theme} needs none`);
+        }
+      }
+    }
+    await healthy(page, "grounds");
   });
 
   await t.test("settings keep themselves", async () => {
@@ -314,6 +341,20 @@ test("pages", opts, async (t) => {
     await page.run("ac.suspend()");
     heard(await press(), false, "when the system had suspended it");
     assert.deepEqual(page.errors, []);
+  });
+
+  await t.test("the way from the widget to the main window", async () => {
+    const page = await browser.page(420, 520); // its own turn: a tab behind the others is slow to notice the pointer
+    const home = `(() => {
+      const b = document.querySelector("[data-hact=open_main]"), r = b.getBoundingClientRect(), bar = document.getElementById("w-hover-bar").getBoundingClientRect();
+      return [getComputedStyle(b.parentElement).opacity, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), bar.left >= 0 && bar.right <= innerWidth];
+    })()`;
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}`);
+      await page.run(`document.getElementById("w-hover-bar").style.transition = "none"`);
+      await page.hover("[data-slot=time]");
+      assert.deepEqual(await page.run(home), ["1", true, true], `${theme}: the button shows as soon as the pointer is over the widget`);
+    }
   });
 
   await t.test("theme changes leave nothing behind", async () => {
