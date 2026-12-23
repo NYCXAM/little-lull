@@ -54,6 +54,17 @@ Features::Region visibleRegion(HWND front,const DXGI_OUTPUT_DESC1& desc){
     return r;
 }
 
+// The share of light left by a screen-wide colour matrix that only darkens, ours or anyone's; 0 for none.
+UINT dimmed(){
+    MAGCOLOREFFECT e{};
+    if(!MagGetFullscreenColorEffect(&e))return 0;
+    float k=e.transform[0][0];
+    if(k>=.9995f||k<.2f)return 0;
+    for(int i=0;i<5;i++)for(int j=0;j<5;j++)
+        if(fabs(e.transform[i][j]-(i!=j?0:i<3?k:1))>.001f)return 0;
+    return UINT(lround(k*1000));
+}
+
 struct DesktopStream {
     Output output;
     Device device;
@@ -75,17 +86,18 @@ struct DesktopStream {
         guard();
         if(front!=last){Sleep(120);guard();} // just switched: let the new window be drawn, never read the one before it
         auto region=visibleRegion(front,desc);
-        if(front!=last||memcmp(&features.region,&region,sizeof(region)))features.have=false;
+        if(front!=last||!features.region.same(region))features.have=false;
         features.region=region;
         auto frame=source.next();
         if(!frame && !features.have){puts("timeout");return;}
         guard();
         auto after=visibleRegion(front,desc);
-        if(memcmp(&region,&after,sizeof(region)))throw runtime_error("display_changed");
+        if(!region.same(after))throw runtime_error("display_changed");
         printf("@%llu %s%s ",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(front)),
                region.hdr?"hdr":"sdr",region.w?"_roi":"_full");
         if(frame){
             auto start=ms();
+            features.region.dim=dimmed();
             features.analyze(frame.get());
             frame=nullptr;source.release();
             trackCost(ms()-start,slow);
@@ -96,6 +108,7 @@ struct DesktopStream {
 
 void followDesktop(int seconds,int interval){
     if(GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))!=FILE_TYPE_PIPE)throw runtime_error("pipe_required");
+    MagInitialize(); // to read the matrix, on the thread that will; without it pages count as they look
     unique_ptr<DesktopStream> stream;
     StableOutput stable;
     double start=ms(),next=start;

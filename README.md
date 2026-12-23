@@ -16,7 +16,7 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 | 目录 | 内容 |
 | --- | --- |
 | `eyecare/core` | 计时、负担估算、场景识别、休息推荐、统计。不依赖 Windows |
-| `eyecare/platforms/windows` | 前台窗口、键鼠、画面、显示器亮度、自启 |
+| `eyecare/platforms/windows` | 前台窗口、键鼠、画面、显示器亮度、调暗屏幕、自启 |
 | `eyecare/bridge.py` | 后台进程，只在本机 127.0.0.1 上给界面提供数据 |
 | `native` | 两个 C++ 小程序：`capture.exe` 把画面变成数字，`input.dll` 统计键鼠次数 |
 | `tauri-app/src` | 界面、桌面摆件、提醒卡片。风景和动物在 `scenes`，日夜和换景在 `sky.js`，昼夜配色在 `shade.js` 和 `shades.css` |

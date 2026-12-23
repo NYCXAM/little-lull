@@ -19,7 +19,8 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(category("chrome.exe",self.c),"other")
         self.assertEqual(category("",self.c),"unknown")
         self.assertEqual(category("cs2.exe",self.c),"fps")
-        self.assertEqual(category("code.exe",self.c|dict(exclude=["code.exe"])),"muted")
+        self.assertEqual(category("code.exe",self.c|dict(app_off={"code.exe":["remind"]})),"code")
+        self.assertEqual(category("code.exe",self.c|dict(app_off={"code.exe":["watch"]})),"other")
         self.assertTrue(self.c["sound"])
 
     def test_cancel_at_delivery(self):

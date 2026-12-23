@@ -19,6 +19,8 @@ from urllib.parse import urlparse
 
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import REGIONS, daylight, options, sky
+from eyecare.core.dimmer import PREVIEW_S, Dimming
+from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
 from eyecare.core.insights import Highlights, dominant, shares
@@ -49,11 +51,12 @@ THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle
 SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
 MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix", "rest", "stamina", "actions")
-# What "restore defaults" covers. Excluded apps, the capture permission and learned habits stay.
+# What "restore defaults" covers. The switches of single apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
     "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
+    "auto_dim", "dim_max", "dim_games",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -127,6 +130,8 @@ class HeadlessController:
         self.play = PlayOrWatch()
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
+        self.dimming = Dimming()
+        self.dimmer = self.backend.Dimmer() if (self.backend and not testing) else None
 
         self.window_id = None
         self.exe = ""
@@ -225,6 +230,8 @@ class HeadlessController:
             self._stop_monitor()
             if self.backlight:
                 self.backlight.close()
+            if self.dimmer:
+                self.dimmer.close()
             if self.game_process:
                 try:
                     self.game_process.close()
@@ -320,7 +327,7 @@ class HeadlessController:
             return False
         if self.backend is None:
             return True
-        if not exe or category(exe, self.live.c) not in ELIGIBLE:
+        if not exe or category(exe, self.live.c) not in ELIGIBLE or self._off(exe, "remind"):
             return False
         shell = self._allowed_shell()
         if shell not in (Availability.AVAILABLE, Availability.BUSY):
@@ -329,6 +336,30 @@ class HeadlessController:
 
     def elapsed_rest(self):
         return int(max(0, time.monotonic() - self.started_mono)) if self.started_mono is not None else 0
+
+    def _off(self, exe, what):
+        """Whether the user switched this off for the app."""
+        return what in self.live.c["app_off"].get(exe, ())
+
+    def _light(self):
+        """The monitor setting as it reaches the eyes, None when unknown."""
+        level = self.backlight_level()
+        return None if level is None else level * (1 - self.dimming.shown)
+
+    def _dim(self, now, ctx, exe, frame, shell_state):
+        """Darken the screen a little in the evening and when the eyes are tired."""
+        m, c = self.live, self.live.c
+        full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
+        if ctx == "missing" and not self.dimming.preview:
+            return  # a second got lost, nothing changed on the screen
+        hold = ("off" if not c["auto_dim"] else "paused" if m.paused or ctx in ("locked", "sleep")
+                else "app" if self._off(exe, "dim") else "full" if full and not c["dim_games"] else "")
+        st = m.stamina_state()
+        amount = self.dimming.tick(
+            c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
+            page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level())
+        if self.dimmer:
+            self.dimmer.set(amount)
 
     def persist(self):
         if self.testing:
@@ -357,8 +388,7 @@ class HeadlessController:
             not safe_shell
             or game_block
             or ctx in {"locked", "missing", "muted", "unknown"}
-            or exe in c["capture_exclude"]
-            or exe in c["exclude"]
+            or self._off(exe, "watch")
         )
         if self.monitor and (blocked or not self.monitor.running()):
             running = self.monitor.running()
@@ -385,7 +415,7 @@ class HeadlessController:
         night = (now.hour - c["night_start"]) % 24 < (c["night_end"] - c["night_start"]) % 24
         browsers = self.backend.BROWSERS if self.backend else set()
         front = "浏览器" if exe in browsers else LABEL.get(ctx, "其他应用")
-        if exe in c.get("capture_exclude", []):
+        if self._off(exe, "watch"):
             sample = (0, None, "应用已排除")
         self.signals.tick(
             now,
@@ -400,7 +430,7 @@ class HeadlessController:
             False,
             allow_full=not blocked,
             dpi=dpi,
-            backlight=self.backlight_level(),
+            backlight=self._light(),
         )
 
     def backlight_level(self):
@@ -437,6 +467,12 @@ class HeadlessController:
     def _name_scene(self, ctx, exe, s, moving, exp_frame, pad):
         """Fine activity for ordinary apps, game style (trial) for games."""
         m = self.live
+        if self._off(exe, "watch") and not self.watching and exe not in m.c["app_kinds"]:
+            if self.backend:
+                self.backend.count_game_keys(self.guessing)
+            m.scenes.leave()
+            self.game_kind.reset()
+            return None
         if self.watching:
             if self.backend:
                 self.backend.count_game_keys(True)  # to notice a game after a film
@@ -481,6 +517,7 @@ class HeadlessController:
         m.pom_hold = self._pomodoro_hold()
 
         own = exe == OWN_EXE
+        m.quiet_app = self._off(exe, "remind")
         ctx = category(exe, m.c)
         shell_state = self._allowed_shell()
         desktop_ok = shell_state in (Availability.BUSY, Availability.AVAILABLE)
@@ -508,7 +545,7 @@ class HeadlessController:
             # offering it again on every switch turned one overdue break into dozens of pop-ups.
         self.window_id = window_id
         self.exe = exe
-        if m.prompt and ctx in UNSAFE_PROMPT:
+        if m.prompt and (ctx in UNSAFE_PROMPT or m.quiet_app):
             m.withdraw(settle=0)
         previous = m.u.streak
         s.no_pad = slot == -1 and pad < 0
@@ -632,6 +669,8 @@ class HeadlessController:
         if previous > 0 and m.u.streak == 0:
             self.signals.round.clear()
 
+        self._dim(now, ctx, exe, frame, shell_state)
+
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
         turns = max(0, getattr(s, "turns", 0)) if s.valid else 0
@@ -666,6 +705,8 @@ class HeadlessController:
         fine, sure = m.scenes.label, m.scenes.conf
         unsure = False
         told = m.c["app_kinds"].get(self.exe)
+        if self._off(self.exe, "watch") and not told and ctx in ELIGIBLE:
+            return dict(title="不检测这个应用", evidence="只记用眼时间", unsure=False, can_correct=False, source=self.signals.status, detail="")
         if ctx in GAMES:
             title = f"{'游戏' if told == '游戏' else LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
             why = f"其中 {_secs(m.game_high)}操作很密集"
@@ -722,6 +763,14 @@ class HeadlessController:
                 return f"连续用眼 {_secs(m.u.streak)}，{why or '有几项都比较费眼'}，{note}。" + m.hourly_note + m.ml_note
             return f"连续用眼 {_secs(m.u.streak)}，目前没有额外负担。"
         return f"连续用眼 {_secs(m.u.streak)}，每 {m.c['fixed_s'] // 60} 分钟提醒一次。"
+
+    @staticmethod
+    def _program(name):
+        """A program's file name as it is compared, "" when it cannot be one."""
+        app = str(name or "").strip().casefold()
+        if app and "." not in app:
+            app += ".exe"
+        return "" if len(app) > 120 or app == OWN_EXE else app
 
     def perform(self, action, payload=None):
         p = payload or {}
@@ -826,10 +875,8 @@ class HeadlessController:
                     self.persist()
                 return dict(ok=ok)
             elif action == "set_app_kind":
-                app, kind = str(p.get("app", "")).strip().casefold(), str(p.get("kind", ""))
-                if app and "." not in app:
-                    app += ".exe"
-                if not app or len(app) > 120 or app == OWN_EXE or (kind and kind not in CHOICES):
+                app, kind = self._program(p.get("app")), str(p.get("kind", ""))
+                if not app or (kind and kind not in CHOICES):
                     return dict(ok=False, error="app or kind")
                 kinds = {k: v for k, v in m.c["app_kinds"].items() if k != app}
                 m.change_settings(deepcopy(m.c) | dict(app_kinds=kinds | {app: kind} if kind else kinds))
@@ -842,6 +889,21 @@ class HeadlessController:
                     save(self.pref_path, m.c)
                 self.persist()
                 return dict(ok=True, app=app)
+            elif action == "set_app_off":  # off: what this app is spared; null takes it off the list
+                app, off = self._program(p.get("app")), p.get("off")
+                if not app or not (off is None or type(off) is list and set(off) <= set(APP_OFF)):
+                    return dict(ok=False, error="app or switches")
+                rest = {k: v for k, v in m.c["app_off"].items() if k != app}
+                m.change_settings(deepcopy(m.c) | dict(app_off=rest if off is None else rest | {app: [k for k in APP_OFF if k in off]}))
+                if self.monitor:
+                    self._stop_monitor(retry=True, protected=True)  # comes back at once, knowing what to leave out
+                if not self.testing:
+                    save(self.pref_path, m.c)
+                self.persist()
+                return dict(ok=True, app=app)
+            elif action == "preview_dim":
+                self.dimming.preview = PREVIEW_S
+                return dict(ok=True)
             elif action == "checkin":
                 if p.get("answer") is None:
                     m.checkin.dismiss()
@@ -1097,6 +1159,10 @@ class HeadlessController:
                         last_small=self.signals.last_small,
                         last_rel_small=self.signals.last_rel_small,
                     ),
+                ),
+                dim=dict(
+                    amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why,
+                    problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 desk=dict(
                     theme=self.desk.data["theme"],

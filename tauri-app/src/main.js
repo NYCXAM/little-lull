@@ -22,7 +22,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId } from "./format.js";
+import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -1624,6 +1624,17 @@ function renderSettingsView(state) {
       </section>
 
       <section class="desk-card">
+        <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
+        ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+        ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 30, 5, "%")}
+        ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+        <div class="form-row">
+          <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
+          <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
+        </div>
+      </section>
+
+      <section class="desk-card">
         <div class="desk-head"><h3>应用类型</h3><small>总是认错时，在这里直接指定</small></div>
         <div class="scene-sub" style="margin-bottom:4px;">指定后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         <div id="kind-list"></div>
@@ -1635,15 +1646,19 @@ function renderSettingsView(state) {
         </div>
       </section>
 
-      <section class="desk-card">
-        <div class="desk-head"><h3>不提醒的应用</h3></div>
-        <div class="scene-sub" style="margin-bottom:7px;">使用这些应用时不提醒，也不分析画面。填程序名，用逗号隔开：</div>
-        <input type="text" class="field-input" id="cfg-exclude" style="flex:none;width:100%;margin-bottom:10px;" value="${esc((c.exclude || []).join(", "))}" placeholder="例如：obs64.exe, zoom.exe" />
+      <section class="desk-card wide-card">
+        <div class="desk-head"><h3>单独设置应用</h3><small>点亮的就是在这个应用里关掉的</small></div>
+        <div class="scene-sub" style="margin-bottom:4px;">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。</div>
+        <div id="off-list"></div>
+        <div class="kind-add">
+          <input type="text" class="field-input" id="off-app" list="kind-apps" maxlength="120" placeholder="选择或输入程序名" />
+          <button type="button" class="btn-ghost" id="btn-off-add">添加</button>
+        </div>
         ${
           ui.apps.length
-            ? `<div class="scene-sub" style="margin-bottom:6px;">正在运行，点一下加入：</div>
+            ? `<div class="scene-sub" style="margin:10px 0 6px;">正在运行，点一下加入：</div>
                <div class="chip-row">
-                 ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-add-excl="${esc(a)}">+ ${esc(a)}</button>`).join("")}
+                 ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-off-add="${esc(a)}">+ ${own(esc(a))}</button>`).join("")}
                </div>`
             : ""
         }
@@ -1662,6 +1677,8 @@ function renderSettingsView(state) {
   `);
 
   renderKinds(c.app_kinds);
+  renderOff(c.app_off);
+  showDimming(state);
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
   });
@@ -1688,6 +1705,10 @@ function renderSettingsView(state) {
   };
   document.getElementById("kind-app").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.isComposing) document.getElementById("btn-kind-add").click();
+  });
+
+  document.getElementById("off-app").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.isComposing) document.getElementById("btn-off-add").click();
   });
 
   host.onclick = async (ev) => {
@@ -1722,16 +1743,24 @@ function renderSettingsView(state) {
       }
       return;
     }
-    const addEx = ev.target.closest("[data-add-excl]");
-    if (addEx) {
-      const inp = document.getElementById("cfg-exclude");
-      const cur = inp.value.split(",").map((x) => x.trim()).filter(Boolean);
-      if (!cur.includes(addEx.dataset.addExcl)) cur.push(addEx.dataset.addExcl);
-      inp.value = cur.join(", ");
+    const spare = ev.target.closest("[data-off-switch]");
+    if (spare) {
+      const app = spare.closest("[data-off-of]").dataset.offOf;
+      const now = ui.state.config.app_off?.[app] || [];
+      const what = spare.dataset.offSwitch;
       playSnap(ui.state?.desk?.theme || 0);
-      saveSettings();
+      return setOff(app, now.includes(what) ? now.filter((k) => k !== what) : [...now, what]);
+    }
+    const forget = ev.target.closest("[data-off-drop]");
+    if (forget) return setOff(forget.dataset.offDrop, null);
+    const running = ev.target.closest("[data-off-add]");
+    if (running) return addOff(running.dataset.offAdd);
+    if (ev.target.closest("#btn-off-add")) {
+      const app = document.getElementById("off-app");
+      if (app.value.trim() && (await addOff(app.value.trim()))) app.value = "";
       return;
     }
+    if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
     const drop = ev.target.closest("[data-kind-drop]");
     if (drop) return setKind(drop.dataset.kindDrop, "");
     if (ev.target.closest("#btn-kind-add")) {
@@ -1801,17 +1830,16 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games"];
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
     ...Object.fromEntries(["strategy", "pom_remind", "city", "backlight"].map((k) => [k, el(k).value])),
-    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume"].map((k) => [k, num(k)])),
+    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max"].map((k) => [k, num(k)])),
     fps: Number(el("fps").value),
     adaptive_s: target,
     fixed_s: target,
     return_prompt_s: num("return_prompt_min") * 60,
-    exclude: [...new Set(el("exclude").value.split(/[,，]/).map((x) => x.trim().toLowerCase()).filter(Boolean))],
   };
 }
 
@@ -1854,10 +1882,46 @@ function renderKinds(kinds) {
     .join(""));
 }
 
+// What can be switched off for one app, in the order shown.
+const OFF = [["remind", "不提醒"], ["watch", "不检测"], ["dim", "不调亮度"]];
+
+async function setOff(app, off) {
+  const res = await dispatch("set_app_off", { app, off });
+  settingsNote(res?.ok === false ? "这个程序名用不了" : "已自动保存");
+  renderOff(ui.state?.config?.app_off);
+  return res?.ok !== false;
+}
+
+/** A new app starts without reminders; one already listed keeps its switches. */
+function addOff(name) {
+  const app = name.toLowerCase().replace(/^[^.]+$/, "$&.exe");
+  return setOff(app, ui.state?.config?.app_off?.[app] || ["remind"]);
+}
+
+function renderOff(apps) {
+  const list = Object.entries(apps || {}).sort(([a], [b]) => a.localeCompare(b));
+  document.getElementById("off-list").innerHTML = say(list
+    .map(([app, off]) => `
+      <div class="form-row" data-off-of="${esc(app)}">
+        <span class="kind-name">${own(esc(app))}</span>
+        <span class="kind-set">
+          ${OFF.map(([k, name]) => `<button type="button" class="chip-toggle ${off.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${off.includes(k)}">${name}</button>`).join("")}
+          <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(app)}">×</button>
+        </span>
+      </div>`)
+    .join(""));
+}
+
+/** One line on what the screen is doing, kept up to date while the settings are open. */
+function showDimming(state) {
+  const line = document.getElementById("dim-now");
+  if (line && state.dim) line.textContent = dimLine(state.dim);
+}
+
 const RESETS = {
   reset_config: {
     label: "恢复默认设置",
-    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、应用类型、不提醒的应用和屏幕分析授权都会保留。",
+    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、应用类型、单独设置的应用和屏幕分析授权都会保留。",
     done: "已恢复默认设置",
   },
   reset_learning: {
@@ -1904,6 +1968,7 @@ function applyState(state) {
   const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
+  showDimming(state);
   arrange(state);
   if (ui.theme !== theme) {
     ui.theme = theme;

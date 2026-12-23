@@ -2,6 +2,7 @@
 from eyecare.platforms import WindowInfo
 from . import DATA, window
 from .capture import Monitor, capture_stopped
+from .dimmer import Dimmer
 from .display import Backlight
 from .focus import foreground_exe, open_apps, BROWSERS
 from .inputs import count_game_keys, input_session

@@ -861,6 +861,7 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .kind-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kind-set { display: flex; gap: 6px; flex-shrink: 0; }
 .kind-set .btn-ghost { padding: 4px 9px; }
+.wide-card { grid-column: 1 / -1; }
 
 @media (min-width: 1480px) and (min-height: 1080px) {
   .pom-layout { gap: 22px; }

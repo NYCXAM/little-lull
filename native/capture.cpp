@@ -8,6 +8,7 @@
 #include <dxgi1_6.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <magnification.h>
 #include <winrt/base.h>
 #include <cstdio>
 #include <cmath>

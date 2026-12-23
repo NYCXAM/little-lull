@@ -171,9 +171,9 @@ class AppKindTests(unittest.TestCase):
         self.assertNotEqual(sure, "弱")
 
     def test_the_users_word_beats_the_list(self):
-        c = defaults() | dict(app_kinds={"cs2.exe": "聊天", "mygame.exe": "游戏", "claude.exe": "用 AI", "muted.exe": "写代码"}, exclude=["muted.exe"])
+        c = defaults() | dict(app_kinds={"cs2.exe": "聊天", "mygame.exe": "游戏", "claude.exe": "用 AI", "muted.exe": "写代码"}, app_off={"muted.exe": ["watch"], "cs2.exe": ["watch"]})
         self.assertEqual([category(e, c) for e in ("cs2.exe", "mygame.exe", "claude.exe", "muted.exe", "code.exe")],
-                         ["other", "immersive", "other", "muted", "code"])
+                         ["other", "immersive", "other", "other", "code"])
 
 
 class SkyTests(unittest.TestCase):

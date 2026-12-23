@@ -3,11 +3,16 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
 from eyecare.core.daylight import options
+from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.focus import LABEL, classify
 from eyecare.core.scenes import CHOICES
 
 AWAY = {"locked", "sleep", "rest"}
 SAFE = {"desktop", "pdf", "code", "other"}
+
+
+# What can be switched off for a single app. "camera" is kept for later and not offered yet.
+APP_OFF = ("remind", "watch", "dim", "camera")
 
 
 def validate(c):
@@ -31,6 +36,11 @@ def validate(c):
     kinds = c.get("app_kinds", {})
     if type(kinds) is not dict or not all(type(k) is str and k == k.casefold() and v in CHOICES for k, v in kinds.items()):
         raise ValueError("app_kinds")
+    off = c.get("app_off", {})
+    if type(off) is not dict or not all(type(k) is str and k == k.casefold() and type(v) is list and set(v) <= set(APP_OFF) for k, v in off.items()):
+        raise ValueError("app_off")
+    if not 10 <= c.get("dim_max", DIM_MAX) <= DIM_MAX or not all(type(c.get(k, False)) is bool for k in ("auto_dim", "dim_games")):
+        raise ValueError("dim")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
         raise ValueError("ambiguous or invalid app mapping")

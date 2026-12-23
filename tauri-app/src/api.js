@@ -230,6 +230,7 @@ function buildDemoState() {
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
+    dim: { amount: 0, state: "off", why: [], problem: "" },
     desk: {
       theme: 4,
       vista: "",
@@ -344,6 +345,7 @@ function buildDemoState() {
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
+      auto_dim: false, dim_max: 30, dim_games: false,
     },
     sound_presets: [
       { code: "bell", label: "晨雾轻铃" },
@@ -508,6 +510,9 @@ function applyDemoAction(action, p = {}) {
     const { [p.app]: _, ...rest } = s.config.app_kinds || {};
     s.config.app_kinds = p.kind ? { ...rest, [p.app]: p.kind } : rest;
     Object.assign(s.signals.scene, { pin: "", can_correct: false, evidence: "你在设置里指定的" });
+  } else if (action === "set_app_off") {
+    const { [p.app]: _, ...rest } = s.config.app_off || {};
+    s.config.app_off = p.off ? { ...rest, [p.app]: p.off } : rest;
   } else if (action === "save_config" && p.config) {
     Object.assign(s.config, p.config);
     demoSounds[s.desk.theme] = s.config.sound_preset;

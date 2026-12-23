@@ -275,19 +275,35 @@ test("pages", opts, async (t) => {
     const page = await browser.page(1240, 900);
     await page.open("index.html?theme=4&view=settings");
     const nav = (view) => page.run(`document.querySelector('[data-nav="${view}"]').click()`);
-    // Nothing to press: a switch, a run of clicks on a stepper and a typed list all last.
+    // Nothing to press: a switch, and a run of clicks on a stepper both last.
     await page.run(`(() => {
       document.getElementById("cfg-pet").click();
       for (let i = 0; i < 3; i++) document.querySelector('[data-step="adaptive_min"][data-delta="5"]').click();
-      const ex = document.getElementById("cfg-exclude");
-      ex.value = "Zoom.exe，obs64.exe, zoom.exe";
-      ex.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     await sleep(600);
     await nav("main");
     await nav("settings");
     await sleep(150);
-    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value, document.getElementById("cfg-exclude").value]`), [false, "45", "zoom.exe, obs64.exe"]);
+    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value]`), [false, "45"]);
+    // One app's own switches: starts without reminders, each switch by itself, adding it twice changes nothing
+    const offs = `[...document.querySelectorAll("[data-off-of]")].map((e) => [e.dataset.offOf, ...[...e.querySelectorAll("[aria-pressed=true]")].map((b) => b.dataset.offSwitch)])`;
+    const add = (name) => page.run(`(() => { document.getElementById("off-app").value = "${name}"; document.getElementById("btn-off-add").click(); })()`);
+    await add("Zoom");
+    await sleep(120);
+    assert.deepEqual(await page.run(offs), [["zoom.exe", "remind"]]);
+    for (const k of ["dim", "watch", "remind"]) {
+      await page.run(`document.querySelector('[data-off-switch="${k}"]').click()`);
+      await sleep(120);
+    }
+    await add("zoom.exe");
+    await sleep(120);
+    await nav("main");
+    await nav("settings");
+    await sleep(150);
+    assert.deepEqual(await page.run(offs), [["zoom.exe", "watch", "dim"]]);
+    await page.run(`document.querySelector("[data-off-drop]").click()`);
+    await sleep(120);
+    assert.deepEqual(await page.run(offs), []);
     // An app's kind: add, change, take away
     const kinds = `[...document.querySelectorAll("[data-kind-of]")].map((e) => [e.dataset.kindOf, e.querySelector("select").value])`;
     await page.run(`(() => { document.getElementById("kind-app").value = "claude.exe"; document.getElementById("btn-kind-add").click(); })()`);

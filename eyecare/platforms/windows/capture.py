@@ -21,7 +21,7 @@ class Monitor:
     def __init__(self,c,seconds=0):
         env=os.environ.copy()
         env["EYE_FULLSCREEN"]="1"
-        excluded=set(c["exclude"]+c.get("capture_exclude",[]))
+        excluded={exe for exe,off in c.get("app_off",{}).items() if "watch" in off}
         if not c.get("capture_games"):
             kinds=c.get("app_kinds",{})
             games=set(c["apps"]["fps"]+c["apps"]["fight"])|set(kinds)

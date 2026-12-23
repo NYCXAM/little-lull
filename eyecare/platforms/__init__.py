@@ -48,6 +48,7 @@ class DesktopServices(Protocol):
     GameProcess: Callable[[], GameWatch]
     Monitor: Callable[[dict], Capture]
     Backlight: Callable  # background reader of the monitor brightness
+    Dimmer: Callable  # darkens the picture on every monitor
 
     def foreground_id(self) -> int | None: ...
     def foreground_exe(self) -> str: ...

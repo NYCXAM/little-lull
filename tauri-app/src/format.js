@@ -1,5 +1,5 @@
 /** Text helpers and plain names shared by the main window, the widget and the reminder card. */
-import { say } from "./i18n.js";
+import { say, t } from "./i18n.js";
 
 export const esc = (s) =>
   String(s ?? "")
@@ -53,4 +53,13 @@ export function setHTML(el, html) {
   el.innerHTML = say(html);
   el.querySelectorAll("[data-keep-scroll]").forEach((n, i) => (n.scrollTop = scroll[i] || 0));
   return true;
+}
+
+/** What the dimmed screen is doing, in one line. */
+export function dimLine({ amount, state, why, problem }) {
+  if (problem === "filter") return t("Windows 的颜色滤镜或放大镜正在用，先不调");
+  if (problem) return t("这台电脑上调不了，屏幕保持原样");
+  const held = { off: "已关闭", paused: "已暂停，屏幕是原来的亮度", app: "这个应用设为不调亮度", full: "全屏中，先不调", idle: "现在不需要调暗" }[state];
+  const cause = why.includes("night") ? (why.includes("tired") ? "天黑了，眼睛也有点累" : "天黑了") : "眼睛有点累";
+  return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${cause}`);
 }

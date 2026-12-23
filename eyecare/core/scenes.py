@@ -187,6 +187,11 @@ class Scenes:
         self.label, self.conf, self.share = label, "较强", 1.
         self.key = self.last = None
 
+    def leave(self):
+        """The app in front is not to be looked at. What was learned stays."""
+        self.label, self.conf, self.share = "其他", "弱", 0.
+        self.key = self.last = None
+
     def learn(self, numbers, app, label):
         """One tap from the user counts for this app and for pages that look the same."""
         if label not in CHOICES:

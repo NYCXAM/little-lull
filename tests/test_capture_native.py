@@ -9,8 +9,8 @@ from pathlib import Path
 
 EXE=Path(__file__).resolve().parents[1]/"native"/"capture.exe"
 
-def texture(w,h,pixels,x=0,y=0,width=0,height=0,rotation=1,hdr=0):
-    return struct.pack("<10I",w,h,x,y,width,height,rotation,hdr,0,0)+pixels
+def texture(w,h,pixels,x=0,y=0,width=0,height=0,rotation=1,hdr=0,dim=0):
+    return struct.pack("<10I",w,h,x,y,width,height,rotation,hdr,dim,0)+pixels
 
 def analyze(*frames):
     p=subprocess.run([EXE,"--fixtures"],input=b"".join(frames),capture_output=True,check=True)
@@ -43,6 +43,19 @@ class Regions(unittest.TestCase):
         self.assertGreater(b[3],a[3]+.4)
         self.assertGreater(b[7],a[7]+.4)
         self.assertEqual(b[9],-1)
+    def test_darkened_screen_reads_like_the_page(self):
+        shade=lambda pixels,k:bytes(round(v*k) for v in pixels)
+        for paper,ink in ((255,40),(38,200)):  # a white page and a dark one
+            row=bytes([ink]*8+[paper]*24)*160
+            page=b"".join(row if y%24<10 else bytes([paper])*5120 for y in range(720))
+            plain,dim,less=[texture(1280,720,shade(page,k),dim=round(k*1000)%1000) for k in (1,.7,.85)]
+            a,b,c,again=analyze(plain,dim,less,less)
+            for i in (0,1,2,3,4,5,6,7,8,10):self.assertAlmostEqual(a[i],b[i],delta=.02,msg=f"{paper} {i}")
+            self.assertGreater(a[7],.5)
+            self.assertEqual((b[9],c[9]),(0,0))  # dimming is no movement
+            self.assertEqual((b[13],c[13],again[13]),(1,1,1))
+            wrong=analyze(texture(1280,720,shade(page,.7)))[0]
+            if paper==255:self.assertLess(wrong[3],a[3]-.5)  # what it would say without knowing
     def test_hdr_rotation(self):
         raw=struct.pack("<4e",4,4,4,1)*640*480
         hdr=texture(640,480,raw,0,0,480,640,2,1)

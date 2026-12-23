@@ -5,6 +5,7 @@ import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
 from eyecare.core.daylight import MOVED, options
+from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
 from eyecare.core.focus import classify, LABEL
@@ -36,8 +37,8 @@ def defaults():
     c.update(startup=False,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
-             presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
+             presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=DIM_MAX,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
              lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
@@ -48,14 +49,12 @@ def defaults():
 def category(exe,c):
     if not exe:
         return "unknown"
-    if exe in c["exclude"]:
-        return "muted"
     ctx=classify(exe,c["apps"])
     kind=c.get("app_kinds",{}).get(exe)  # what the user says this app is wins over any guess
     if kind=="游戏":
         return ctx if ctx in GAMES else "immersive"
-    if kind:
-        return ctx if ctx in ELIGIBLE else "other"
+    if kind or "watch" in c["app_off"].get(exe,()) and ctx not in GAMES:
+        return ctx if kind and ctx in ELIGIBLE else "other"
     if ctx=="unknown":
         return "other" if c["all_apps"] else "unknown"
     if ctx=="desktop" and not c["all_apps"]:
@@ -70,6 +69,11 @@ def upgrade(saved):
     for item,old in zip(catalog,saved.get("activities",[])):
         item.update(old)
     c.update(dict(lang="zh",toured=True)|saved,activities=catalog)  # files from before English and the tour
+    # Two lists became one, with switches for each app. An app on the first got no reminders and no analysis.
+    for exe in map(str.casefold,c.pop("exclude",[])):
+        c["app_off"].setdefault(exe,["remind","watch"])
+    for exe in map(str.casefold,c.pop("capture_exclude",[])):
+        c["app_off"].setdefault(exe,["watch"])
     if saved.get("preferences_version",1)<2:
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
         c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)
@@ -182,6 +186,7 @@ class Live:
             self.recovery=False
         self.still_wait=False
         self.pom_hold=False  # set by the host while a focus round keeps reminders back
+        self.quiet_app=False  # set by the host while the app in front is to be left without reminders
         self.delivery="off"
         self.escalation=0
         self.prompt_prior=None
@@ -354,7 +359,7 @@ class Live:
             if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
         if self.pulled:
-            self.calm=0 if ctx in UNSAFE_PROMPT else self.calm+elapsed
+            self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app else self.calm+elapsed
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         # An outage cannot prove that an already idle viewer has returned.
@@ -477,7 +482,7 @@ class Live:
             self.timeline.add_event(now,"natural_rest","离开电脑","锁屏或息屏较久，用眼时间已重新计算。")
             self.timeline.start_new_round()
             if self.u.debt<60:self.debt_note=""
-        if self.prompt and ctx in UNSAFE_PROMPT:
+        if self.prompt and (ctx in UNSAFE_PROMPT or self.quiet_app):
             self.withdraw(settle=0)
         due_waiting=self.p[self.active].due is not None
         self.track_game(ctx,level,elapsed,active=active_input,due_waiting=due_waiting,
@@ -529,7 +534,7 @@ class Live:
             if bound_trigger=="pomodoro_end" and pre_gate<=1:pre_gate=.5
             pre_due=(active and self.active and config.get("pre_due",True) and bool(bound_trigger)
                      and not busy and not self.still_wait and not debrief and not pending
-                     and not self.was_focused and not self.pom_hold and ctx in ELIGIBLE
+                     and not self.was_focused and not self.pom_hold and not self.quiet_app and ctx in ELIGIBLE
                      and self.t>=max(self.block,p.until,self.snooze)
                      and pre_gate<=load_ratio<1.0)
             if pre_due:
@@ -555,7 +560,7 @@ class Live:
                     self.timeline.add_note(now,wait_better_reason)
             fallback=not pending and (busy or ctx=="video") and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback
-            can_show=not self.was_focused and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
+            can_show=not self.was_focused and not self.quiet_app and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
             if fallback:config=config | {"defer_high":False}
             elif busy or wait_better:
                 config=config | {"typing_wait":True}
@@ -719,7 +724,7 @@ class Live:
         """Offer the one-tap question at a calm moment. Returns True when it should appear."""
         self.checkin.tick()
         calm=(self.c["checkin"] and self.c["enabled"] and self.ctx in ELIGIBLE and not (self.prompt or self.rest or self.feeling
-              or self.focus_left or self.pom_hold or self.pending_return or self.u.idle_paused or self.paused))
+              or self.focus_left or self.pom_hold or self.quiet_app or self.pending_return or self.u.idle_paused or self.paused))
         if not calm:
             self.checkin.withdraw()
             return False
@@ -785,7 +790,7 @@ class Live:
 
     def game_cue(self,show):
         p=self.p[self.active]
-        if (self.focus_left or self.was_focused or self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
+        if (self.focus_left or self.was_focused or self.quiet_app or self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
                 or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
                 or self.t<max(p.until,self.block,self.snooze) or not self.choice()):
             return None

@@ -108,14 +108,14 @@ class ControllerTest(unittest.TestCase):
         c.perform("desk_set_theme", dict(theme=2))
         c.perform("desk_set_sound", dict(preset="wood"))
         c.perform("desk_task_add", dict(text="keep me"))
-        m.c["exclude"] = ["secret.exe"]
+        m.c["app_off"] = {"secret.exe": ["remind"]}
         m.habits.delay["code"] = 7
         c.perform("reset_config", {})
         self.assertNotEqual(m.c["adaptive_s"], 3000)
         self.assertEqual(m.c["pom_remind"], "smart")
         self.assertEqual((m.c["home_layout"], m.c["ui_sky"]), ("even", True))
         self.assertTrue(m.c["capture"])
-        self.assertEqual(m.c["exclude"], ["secret.exe"])
+        self.assertEqual(m.c["app_off"], {"secret.exe": ["remind"]})
         self.assertEqual(m.habits.delay["code"], 7)
         self.assertEqual(c.desk.data["theme"], 2)
         self.assertEqual(c.desk.data["tasks"][-1]["text"], "keep me")

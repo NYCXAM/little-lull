@@ -2,12 +2,16 @@
 // Only per-frame numbers leave this process. No OCR and nothing on disk. Between two samples
 // it keeps the patch averages and the brightness of the 64x64 pixels in the middle (for the crosshair).
 #include <array>
+#include <cstddef>
 #include <fcntl.h>
 #include <io.h>
 struct Features {
     static constexpr int N=12*8, rows=96;
     struct Region {
-        UINT x=0,y=0,w=0,h=0,rotation=1,hdr=0,pad[2]{};
+        UINT x=0,y=0,w=0,h=0,rotation=1,hdr=0;
+        UINT dim=0,pad=0; // how bright the screen is kept, in thousandths; 0 when nothing darkens it
+        bool same(const Region& r) const{return !memcmp(this,&r,offsetof(Region,dim));}
+        float light() const{return dim?min(dim,1000u)/1000.f:1.f;}
     } region,previous;
     com_ptr<ID3D11Buffer> constants;
     Device& d;
@@ -26,7 +30,7 @@ struct Features {
     bool have=false;
     explicit Features(Device& device):d(device){
         const char* code=R"(
-cbuffer Area:register(b0){uint2 offset;uint2 extent;uint rotation;uint hdr;uint2 padding;};
+cbuffer Area:register(b0){uint2 offset;uint2 extent;uint rotation;uint hdr;uint dim;uint padding;};
 Texture2D<float4> src:register(t0);
 RWTexture2D<float4> outData:register(u0);
 [numthreads(8,8,1)]
@@ -43,6 +47,7 @@ void main(uint3 id:SV_DispatchThreadID){
    else if(rotation==3)p=uint2(w-1-p.x,h-1-p.y);
    else if(rotation==4)p=uint2(w-1-p.y,p.x);
    float3 rgb=src.Load(int3(p,0)).rgb;
+   if(dim)rgb=hdr?rgb*1000/dim:saturate(rgb*1000/dim); // the page as it is, not as we darkened it
    if(hdr)rgb=sqrt(saturate(rgb/(1+max(rgb,0))));
    float v=dot(rgb,float3(.2126,.7152,.0722));
    float peak=max(rgb.r,max(rgb.g,rgb.b));
@@ -87,7 +92,8 @@ void main(uint3 id:SV_DispatchThreadID){
         if(!area.w){area.w=width;area.h=screenHeight;}
         if(area.w<128||area.h<96||area.x+area.w>width||area.y+area.h>screenHeight)
             throw runtime_error("display_changed");
-        if(memcmp(&area,&previous,sizeof(area)))have=false;
+        if(!area.same(previous))have=false;
+        const bool shaded=area.dim!=previous.dim; // our own doing, so not a change of the page
         previous=area;
         auto buffer=constants.get();
         d.ctx->UpdateSubresource(buffer,0,nullptr,&area,0,0);
@@ -224,7 +230,7 @@ void main(uint3 id:SV_DispatchThreadID){
                 means[9],means[48],means[86],bright/n,sat/n,tint/n,contrast/n,
                 double(patches)/N,sizes.size()>=6?sizes[sizes.size()/2]:-1,
                 have?double(changed)/N:-1.,inkRows/n,ms()-start);
-            printf(" %d %d %.4f %d %.4f %.4f",cluster,int(have && current==signature),faint/N,aim,mid,rim);
+            printf(" %d %d %.4f %d %.4f %.4f",cluster,int(have && (current==signature || (shaded && !changed))),faint/N,aim,mid,rim);
             // Page layout: averages over four columns and four rows of the window, then the spread.
             auto shares=[&](auto& v,bool column){
                 array<double,4> part{};
@@ -259,10 +265,11 @@ void main(uint3 id:SV_DispatchThreadID){
         d.ctx->CopySubresourceRegion(middle.get(),0,0,0,0,texture,0,&box);
         D3D11_MAPPED_SUBRESOURCE map{};
         check_hresult(d.ctx->Map(middle.get(),0,D3D11_MAP_READ,0,&map));
+        const float light=a.light();
         array<float,C*C> now{};
         for(int y=0;y<C;y++)for(int x=0;x<C;x++){
             auto p=(BYTE*)map.pData+y*map.RowPitch+4*x;
-            now[y*C+x]=(.0722f*p[0]+.7152f*p[1]+.2126f*p[2])/255;
+            now[y*C+x]=(.0722f*p[0]+.7152f*p[1]+.2126f*p[2])/255/light;
         }
         d.ctx->Unmap(middle.get(),0);
         const bool compare=haveCentre&&have;
