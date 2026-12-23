@@ -150,7 +150,7 @@ test("pages in English", opts, async (t) => {
   await t.test("switching in the settings", async () => {
     const page = await browser.page(1280, 860);
     await page.open("index.html?lang=zh&view=settings");
-    await page.run(`document.querySelector(".view-scroll").scrollTop = 500; document.querySelector('[data-lang-pick="en"]').click()`);
+    await page.run(`document.querySelector('[data-set-page="look"]').click(); document.querySelector(".view-scroll").scrollTop = 120; document.querySelector('[data-lang-pick="en"]').click()`);
     // Watch it load: at no moment may the home page or other colours show
     const seen = new Set();
     for (let i = 0; i < 50; i++) {
@@ -159,7 +159,8 @@ test("pages in English", opts, async (t) => {
     }
     assert.deepEqual([...seen].filter(Boolean), ["settings"]);
     assert.equal(await page.run(`document.querySelector(".nav-tab.active").textContent`), "Settings", "back on the same page, in English");
-    assert.equal(await page.run(`Math.round(document.querySelector(".view-scroll").scrollTop)`), 500, "and as far down");
+    assert.equal(await page.run(`Math.round(document.querySelector(".view-scroll").scrollTop)`), 120, "and as far down");
+    assert.equal(await page.run(`document.querySelector(".set-page:not(.hidden)").id`), "set-look", "in the same part of the settings");
     assert.deepEqual(await page.run(LEFT), []);
   });
 });

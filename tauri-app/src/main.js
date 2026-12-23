@@ -103,6 +103,7 @@ function renderSparkSVG(history, idx, color, theme) {
 
 const ui = {
   view: "main",
+  setPage: "remind", // the open page of the settings
   state: null,
   apps: [],
   opened: false, // 沉浸 has been clicked open
@@ -1491,6 +1492,26 @@ function checkCard(state) {
   </section>`;
 }
 
+/** The settings by what they are about: id, name, icon. */
+const SET_PAGES = [
+  ["remind", "提醒与休息", "M12 7v5l3.500 2M12 3.500a8.500 8.500 0 1 0 0 17a8.500 8.500 0 0 0 0-17"],
+  ["look", "外观", "M4 5.500h16v13H4zM4 16l4.500-5 3.500 4 2.500-2.500L20 17M15.500 9.200h.01"],
+  ["screen", "屏幕", "M3.500 5h17v11.500h-17zM9 20h6M12 16.500V20"],
+  ["camera", "摄像头", "M3.500 7h11.500v10H3.500zM15 11l5.500-3v8L15 13"],
+  ["apps", "应用", "M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM16.500 13.500v6M13.500 16.500h6"],
+  ["general", "通用", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"],
+];
+
+/** Every page of the settings stays in the document; only one shows. */
+function openSettings(id) {
+  ui.setPage = SET_PAGES.some(([k]) => k === id) ? id : "remind";
+  document.querySelectorAll("[data-set-page]").forEach((b) => b.setAttribute("aria-selected", b.dataset.setPage === ui.setPage));
+  document.querySelectorAll(".set-page").forEach((p) => p.classList.toggle("hidden", p.id !== `set-${ui.setPage}`));
+}
+
+/** Rows that do nothing while the switch they hang on is off. */
+const greyOut = () => document.querySelectorAll("[data-needs]").forEach((row) => (row.inert = !document.getElementById(`cfg-${row.dataset.needs}`).checked));
+
 function renderSettingsView(state) {
   const host = document.getElementById("view-settings");
   const c = state.config || {};
@@ -1514,17 +1535,74 @@ function renderSettingsView(state) {
       <input type="checkbox" id="cfg-${id}" ${checked ? "checked" : ""} />
     </div>`;
 
+  const page = (id, html) => `<div class="set-page ${ui.setPage === id ? "" : "hidden"}" id="set-${id}" role="tabpanel" aria-labelledby="set-tab-${id}">${html}</div>`;
   host.innerHTML = say(`
-    <section class="desk-card lang-card">
-      <h3>语言</h3>
-      <div class="seg-picker" role="group" aria-label="界面语言">${LANGS.map(([id, name]) => `<button type="button" data-lang-pick="${id}" class="${id === getLang() ? "active" : ""}" translate="no" lang="${id}">${name}</button>`).join("")}</div>
-      <span class="scene-sub">带你把计时、画面分析、番茄钟、待办和摆件都设好，大约一分钟</span>
-      <button type="button" class="btn-ghost" id="btn-tour">新手教程</button>
-    </section>
-
-    <section class="desk-card" style="margin-bottom:14px;">
-      <div class="desk-head"><h3>外观主题</h3><small>切换界面与桌面摆件风格</small></div>
-      <div class="theme-gallery" style="margin-bottom:0;">
+    <aside class="set-side">
+      <div class="set-nav" role="tablist" aria-label="设置分类">
+        ${SET_PAGES.map(([id, name, icon]) => `<button type="button" role="tab" id="set-tab-${id}" aria-controls="set-${id}" aria-selected="${ui.setPage === id}" data-set-page="${id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg><span>${name}</span></button>`).join("")}
+      </div>
+      <div class="set-extra">
+        <div class="seg-picker" role="group" aria-label="界面语言">${LANGS.map(([id, name]) => `<button type="button" data-lang-pick="${id}" class="${id === getLang() ? "active" : ""}" translate="no" lang="${id}">${name}</button>`).join("")}</div>
+        <button type="button" class="btn-ghost" id="btn-tour">新手教程</button>
+        <span class="scene-sub">改动会自动保存</span>
+      </div>
+    </aside>
+    <div class="set-main">
+    ${page("remind", `
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>计时与休息</h3></div>
+          <div class="form-row">
+            <span>计时方式</span>
+            <select id="cfg-strategy">
+              <option value="adaptive" ${c.strategy !== "fixed" ? "selected" : ""}>按用眼负荷调整</option>
+              <option value="fixed" ${c.strategy === "fixed" ? "selected" : ""}>固定时间</option>
+            </select>
+          </div>
+          ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分")}
+          ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒")}
+          ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
+          ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
+          <div class="form-row">
+            <div><div>番茄钟期间的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒；番茄钟结束时会建议休息</div></div>
+            <select id="cfg-pom_remind">
+              ${POM_REMIND.map(([v, name]) => `<option value="${v}" ${(c.pom_remind || "smart") === v ? "selected" : ""}>${name}</option>`).join("")}
+            </select>
+          </div>
+        </section>
+        <section class="desk-card">
+          <div class="desk-head"><h3>声音</h3></div>
+          ${checkField("sound", "播放提示音", c.sound !== false)}
+          <div class="form-row" data-needs="sound">
+            <div><div>提示音色</div><div class="scene-sub">每个主题各记一种，当前是「${WORLDS[curTheme].name}」</div></div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select id="cfg-sound_preset">
+                ${presets.map((p) => `<option value="${p.code}" ${c.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
+              </select>
+              <button type="button" class="btn-ghost" id="btn-test-sound" style="padding:5px 9px;font-size:12px;">试听</button>
+            </div>
+          </div>
+          <div data-needs="sound">
+            ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
+          </div>
+        </section>
+      </div>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>什么时候提醒</h3><small>习惯数据只存在这台电脑上</small></div>
+          ${checkField("pre_due", "快到时间时，趁你停手提醒", c.pre_due !== false, "比如刚切换窗口、停下打字或暂停视频")}
+          ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
+          ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
+          ${checkField("game_cue", "游戏中停手时，用提示音提醒", Boolean(c.game_cue), "连续 10 秒没操作才响一次，不弹窗，也不影响全屏")}
+          ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
+          ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
+          ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
+        </section>
+      </div>`)}
+    ${page("look", `
+      <section class="desk-card wide-card">
+        <div class="desk-head"><h3>外观主题</h3><small>切换界面与桌面摆件风格</small></div>
+        <div class="theme-gallery">
         ${GALLERY.map(
           (w) => `
           <button type="button" class="theme-card ${curTheme === w.id ? "active" : ""}" data-theme-pick="${w.id}">
@@ -1540,111 +1618,75 @@ function renderSettingsView(state) {
             <span class="scene-sub">${w.desc}</span>
           </button>`
         ).join("")}
-      </div>
-    </section>
-
-    <section class="desk-card" style="margin-bottom:14px;">
-      <div class="desk-head"><h3>主页布局</h3><small>点一下就换</small></div>
-      <div class="layout-row">
+        </div>
+      </section>
+      <section class="desk-card wide-card">
+        <div class="desk-head"><h3>主页布局</h3></div>
+        <div class="layout-row">
         ${LAYOUTS.map(([id, name, desc]) => `
           <button type="button" class="layout-card ${(c.home_layout || "even") === id ? "active" : ""}" data-layout-pick="${id}">
             <span class="layout-sketch sketch-${id}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
             <span><b>${name}</b><span class="scene-sub">${desc}</span></span>
           </button>`).join("")}
-      </div>
-    </section>
-
-    <div class="settings-grid">
-      <section class="desk-card">
-        <div class="desk-head"><h3>启动与氛围</h3></div>
-        ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
-        ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
-        ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
-        <div class="form-row">
-          <div><div>时区</div><div class="scene-sub">用来估算日出日落，不联网。自动就是跟随电脑，也可以自己选</div></div>
-          <select id="cfg-zone"><option value="">${state.sky?.local.here ? `自动（${state.sky.local.here}）` : "自动"}</option>${(state.zones || []).map((z) => `<option value="${z.id}" ${c.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>
-        </div>
-        ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
-      </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>计时与休息</h3></div>
-        <div class="form-row">
-          <span>计时方式</span>
-          <select id="cfg-strategy">
-            <option value="adaptive" ${c.strategy !== "fixed" ? "selected" : ""}>按用眼负荷调整</option>
-            <option value="fixed" ${c.strategy === "fixed" ? "selected" : ""}>固定时间</option>
-          </select>
-        </div>
-        ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分")}
-        ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒")}
-        ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
-        ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
-        ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
-        <div class="form-row">
-          <div><div>番茄钟期间的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒；番茄钟结束时会建议休息</div></div>
-          <select id="cfg-pom_remind">
-            ${POM_REMIND.map(([v, name]) => `<option value="${v}" ${(c.pom_remind || "smart") === v ? "selected" : ""}>${name}</option>`).join("")}
-          </select>
         </div>
       </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>什么时候提醒</h3><small>习惯数据只存在这台电脑上</small></div>
-        ${checkField("pre_due", "快到时间时，趁你停手提醒", c.pre_due !== false, "比如刚切换窗口、停下打字或暂停视频")}
-        ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
-        ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
-        ${checkField("game_cue", "游戏中停手时，用提示音提醒", Boolean(c.game_cue), "连续 10 秒没操作才响一次，不弹窗，也不影响全屏")}
-        ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
-        ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
-        ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
-      </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>声音与画面</h3></div>
-        ${checkField("sound", "播放提示音", c.sound !== false)}
-        <div class="form-row">
-          <div><div>提示音色</div><div class="scene-sub">每个主题各记一种，当前是「${WORLDS[curTheme].name}」</div></div>
-          <div style="display:flex;gap:6px;align-items:center;">
-            <select id="cfg-sound_preset">
-              ${presets.map((p) => `<option value="${p.code}" ${c.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
-            </select>
-            <button type="button" class="btn-ghost" id="btn-test-sound" style="padding:5px 9px;font-size:12px;">试听</button>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>景色</h3></div>
+          ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
+          ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
+          <div class="form-row">
+            <div><div>时区</div><div class="scene-sub">用来估算日出日落，不联网。自动就是跟随电脑，也可以自己选</div></div>
+            <select id="cfg-zone"><option value="">${state.sky?.local.here ? `自动（${state.sky.local.here}）` : "自动"}</option>${(state.zones || []).map((z) => `<option value="${z.id}" ${c.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>
           </div>
-        </div>
-        ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
-        ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
-        ${checkField("motion", "播放动画", c.motion !== false, "关闭后背景、摆件和切换效果都会静止")}
-        <div class="form-row">
-          <div><div>动画帧率</div><div class="scene-sub">越高越顺，也越耗电</div></div>
-          <select id="cfg-fps">${RATES.map((n) => `<option value="${n}" ${(c.fps || 60) === n ? "selected" : ""}>${n} 帧</option>`).join("")}</select>
-        </div>
-        ${checkField("visual_trial", "把画面内容计入负荷", c.visual_trial !== false, "看小字、画面偏亮时会早些提醒；不保存截图")}
-        <div class="form-row">
-          <div><div>屏幕亮度</div><div class="scene-sub">${state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
-          <select id="cfg-backlight">${[["auto", "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
-        </div>
-        ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
-        ${checkField("game_kind", "猜游戏类型（测试）", c.game_kind !== false, "只统计按键属于哪一类，不记录按了什么；目前不影响提醒")}
-      </section>
-
-      <section class="desk-card">
-        <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-        ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
-        ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
-        ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
-        <div class="form-row">
-          <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
-          <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
-        </div>
-      </section>
-
-      ${cameraCard(state, { stepField, checkField })}
-
+        </section>
+      </div>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>动画</h3></div>
+          ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
+          ${checkField("motion", "播放动画", c.motion !== false, "关闭后背景、摆件和切换效果都会静止")}
+          <div class="form-row" data-needs="motion">
+            <div><div>动画帧率</div><div class="scene-sub">越高越顺，也越耗电</div></div>
+            <select id="cfg-fps">${RATES.map((n) => `<option value="${n}" ${(c.fps || 60) === n ? "selected" : ""}>${n} 帧</option>`).join("")}</select>
+          </div>
+          ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
+        </section>
+      </div>`)}
+    ${page("screen", `
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>画面分析</h3></div>
+          ${checkField("visual_trial", "把画面内容计入负荷", c.visual_trial !== false, "看小字、画面偏亮时会早些提醒；不保存截图")}
+          <div data-needs="visual_trial">
+            ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
+          </div>
+          <div class="form-row">
+            <div><div>屏幕亮度</div><div class="scene-sub">${state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
+            <select id="cfg-backlight">${[["auto", "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+          </div>
+          ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
+          ${checkField("game_kind", "猜游戏类型（测试）", c.game_kind !== false, "只统计按键属于哪一类，不记录按了什么；目前不影响提醒")}
+        </section>
+      </div>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
+          ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
+          <div data-needs="auto_dim">
+            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+          </div>
+          <div class="form-row">
+            <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
+            <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
+          </div>
+        </section>
+      </div>`)}
+    ${page("camera", cameraCard(state, { stepField, checkField }))}
+    ${page("apps", `
       <section class="desk-card wide-card">
         <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
-        <div class="scene-sub" style="margin-bottom:4px;">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
-        <div class="scene-sub" style="margin-bottom:4px;">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         <div id="off-list"></div>
         <div class="kind-add">
           <input type="text" class="field-input" id="off-app" list="off-apps" maxlength="120" placeholder="选择或输入程序名" />
@@ -1659,20 +1701,33 @@ function renderSettingsView(state) {
                </div>`
             : ""
         }
-      </section>
-    </div>
-
-    <section class="desk-card settings-foot">
-      <div>
-        <b>所有改动都会自动保存</b>
-        <div class="scene-sub" id="reset-note"></div>
+        <details class="set-more"><summary>这些开关是什么意思</summary>
+          <div class="scene-sub">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
+          <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
+        </details>
+      </section>`)}
+    ${page("general", `
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>启动</h3></div>
+          ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
+        </section>
       </div>
-      <button type="button" class="btn-ghost" data-reset="reset_config">恢复默认设置</button>
-      <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
-    </section>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>重新开始</h3></div>
+          <div class="set-resets">
+            <button type="button" class="btn-ghost" data-reset="reset_config">恢复默认设置</button>
+            <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
+          </div>
+          <div class="scene-sub" id="reset-note"></div>
+        </section>
+      </div>`)}
+    </div>
     <div class="save-toast" id="settings-save-msg" role="status"></div>
   `);
 
+  greyOut();
   renderApps(c);
   showDimming(state);
   patchCamera(state);
@@ -1696,6 +1751,7 @@ function renderSettingsView(state) {
   });
 
   host.onchange = async (ev) => {
+    greyOut();
     if (ev.target.dataset.kindOf) return setKind(ev.target.dataset.kindOf, ev.target.value);
     const eye = ev.target.dataset.offEye;
     if (eye) return setOff(eye, [...(ui.state.config.app_off?.[eye] || []).filter((k) => !k.startsWith("camera")), ...(ev.target.value ? [ev.target.value] : [])]);
@@ -1721,6 +1777,15 @@ function renderSettingsView(state) {
     const langBtn = ev.target.closest("[data-lang-pick]");
     if (langBtn) return chooseLang(langBtn.dataset.langPick);
     if (ev.target.closest("#btn-tour")) return startTour();
+    const tab = ev.target.closest("[data-set-page]");
+    if (tab) {
+      if (tab.dataset.setPage === ui.setPage) return;
+      if (ui.armed) armReset("");
+      openSettings(tab.dataset.setPage);
+      document.querySelector(".view-scroll").scrollTop = 0;
+      replay(document.getElementById(`set-${ui.setPage}`), "view-enter");
+      return playSnap(ui.state?.desk?.theme || 0);
+    }
     const layoutBtn = ev.target.closest("[data-layout-pick]");
     if (layoutBtn) {
       const res = await dispatch("save_config", { config: { home_layout: layoutBtn.dataset.layoutPick } });
@@ -1802,7 +1867,7 @@ function takeBack() {
 /** Saved for all windows; this one loads again and comes back to the same page. */
 async function chooseLang(lang, tourStep = "") {
   if (lang === getLang()) return;
-  try { sessionStorage.back = JSON.stringify({ view: ui.view, step: tourStep, top: document.querySelector(".view-scroll").scrollTop, look: { ...document.body.dataset } }); } catch { /* a private window */ }
+  try { sessionStorage.back = JSON.stringify({ view: ui.view, page: ui.setPage, step: tourStep, top: document.querySelector(".view-scroll").scrollTop, look: { ...document.body.dataset } }); } catch { /* a private window */ }
   await performAction("save_config", { config: { lang } });
   switchLang(lang);
 }
@@ -2010,7 +2075,10 @@ async function boot() {
   const back = takeBack();
   if (back) Object.assign(document.body.dataset, back.look); // no other colours and no other page in between
   buildShell();
-  if (back) showOnly((ui.view = back.view));
+  if (back) {
+    showOnly((ui.view = back.view));
+    ui.setPage = back.page;
+  }
   ui.inTauri = await isTauri();
   nameWindows();
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });

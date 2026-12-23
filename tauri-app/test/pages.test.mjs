@@ -271,6 +271,29 @@ test("pages", opts, async (t) => {
     await healthy(page, "grounds");
   });
 
+  await t.test("the parts of the settings", async () => {
+    const page = await browser.page(1240, 800);
+    await page.open("index.html?theme=4&view=settings");
+    const parts = await page.run(`[...document.querySelectorAll("[data-set-page]")].map((b) => b.dataset.setPage)`);
+    assert.equal(parts.length, 6);
+    for (const [w, h] of [[1240, 800], [980, 700], [700, 800]]) {
+      await page.size(w, h);
+      for (const part of parts) {
+        await page.run(`document.querySelector('[data-set-page="${part}"]').click()`);
+        await sleep(30);
+        assert.deepEqual(await page.run(`(() => {
+          const open = [...document.querySelectorAll(".set-page:not(.hidden)")], box = document.querySelector(".view-scroll");
+          return [open.map((p) => p.id), document.querySelector('[data-set-page][aria-selected="true"]').dataset.setPage, box.scrollWidth <= box.clientWidth + 1, open[0].getBoundingClientRect().height > 60];
+        })()`), [[`set-${part}`], part, true, true], `${part} at ${w}x${h}`);
+      }
+    }
+    // Rows that hang on a switch go grey with it, and every setting still saves from a part that is not open
+    assert.deepEqual(await page.run(`(() => { const row = document.getElementById("cfg-volume").closest("[data-needs]"), was = row.inert; document.getElementById("cfg-sound").click(); return [was, row.inert]; })()`), [false, true]);
+    await sleep(200);
+    assert.equal(await page.run(`document.getElementById("settings-save-msg").textContent`), "已自动保存");
+    await healthy(page, "settings");
+  });
+
   await t.test("settings keep themselves", async () => {
     const page = await browser.page(1240, 900);
     await page.open("index.html?theme=4&view=settings");
