@@ -244,6 +244,7 @@ function buildShell() {
                 </div>
               </div>
 
+              <div class="metric-lbl hidden" id="blind-note"></div>
               <div class="signals-grid" id="signals-grid">
                 <div class="metric-box"><div class="metric-lbl">操作强度</div><div class="metric-val" id="m-val-0">适中</div><div id="m-spark-0"></div></div>
                 <div class="metric-box"><div class="metric-lbl">高亮面积</div><div class="metric-val" id="m-val-1">34%</div><div id="m-spark-1"></div></div>
@@ -919,6 +920,12 @@ function updateMainBody(state) {
   const showCharts = state.desk.show_charts !== false;
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
   document.getElementById("signals-grid").classList.toggle("hidden", !showCharts);
+  const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
+  blind.classList.toggle("hidden", !sig.paused);
+  if (sig.paused) {
+    blind.textContent = t("没有在分析画面：{a}", { a: t(sig.paused) });
+    document.getElementById("btn-toggle-capture").textContent = t("屏幕分析暂停中");
+  }
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];

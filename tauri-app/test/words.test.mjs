@@ -53,6 +53,20 @@ test("the background process", () => {
   setLang("zh");
 });
 
+test("why the screen is not being read", () => {
+  setLang("en");
+  const reasons = spoken(core("core/vision.py").match(/^REASONS=\{[^}]*\}/m)[0].replaceAll("HDR", "Hdr")).map((s) => s.replace("Hdr", "HDR"));
+  assert.ok(reasons.length > 15);
+  const bridge = core("bridge.py");
+  const paused = spoken(bridge.slice(bridge.indexOf("self.blind_why = ("), bridge.indexOf("def backlight_level")));
+  assert.equal(paused.length, 3);
+  const more = ["有效", "无更新，等待首帧", "前台未确认或已排除", "应用已排除", "等待可以分析的应用", "正在开始", "图形接口异常 · HRESULT 887A0005", "采样异常 · 2",
+    "本次采样结束", "采样协议异常，请重新编译 native", "前台窗口已切换，等待新帧", "已急停 · 移除 STOP 后需手动开启", "屏幕分析程序不可用，请运行 native/build.cmd", "屏幕分析暂停中"];
+  assert.deepEqual([...reasons, ...paused, ...more].filter((s) => HAN.test(t(s))), []);
+  assert.equal(t("没有在分析画面：{a}", { a: t("桌面锁定") }), "Not reading the screen: The desktop is locked");
+  setLang("zh");
+});
+
 test("what the dimmed screen is said to do", () => {
   const dim = { amount: 0.12, state: "on", why: ["night", "tired"], problem: "" };
   assert.equal(dimLine(dim), "现在调暗了 12%，因为天黑了，眼睛也有点累");

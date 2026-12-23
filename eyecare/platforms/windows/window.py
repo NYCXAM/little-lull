@@ -45,7 +45,12 @@ class State:
 
     @property
     def full(self):
-        return self.bounds==self.monitor_bounds
+        """Covers its screen. Some games overshoot it by their hidden frame; so does any maximised window, which is not full screen."""
+        if self.bounds==self.monitor_bounds:return True
+        if not self.monitor_bounds or self.window_style & 0x01000000:return False
+        l,t,r,b=self.bounds
+        x,y,right,bottom=self.monitor_bounds
+        return l<=x and t<=y and r>=right and b>=bottom
 
     @property
     def confined(self):

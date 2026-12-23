@@ -121,6 +121,7 @@ class HeadlessController:
 
         self.monitor = None
         self.capture_requested = False
+        self.blind_s, self.blind_why = 0, ""  # how long the screen has not been read, and why
         self.retry_after = 0.0
         self.off_reason = "off"
         self.capture_health = Backoff()
@@ -381,8 +382,9 @@ class HeadlessController:
     def _observe(self, now, ctx, exe, s, pad, level, *, full=False, shell_state=Availability.AVAILABLE, dpi=96):
         c = self.live.c
         game_block = ctx in GAMES and not c["capture_games"]  # full screen alone is not known yet here
-        safe_shell = shell_state == Availability.AVAILABLE or (
-            full and shell_state in (Availability.BUSY, Availability.FULLSCREEN)
+        # Busy only says that something covers a screen, perhaps not the one in use. The window in front is still fair.
+        safe_shell = shell_state in (Availability.AVAILABLE, Availability.BUSY) or (
+            full and shell_state == Availability.FULLSCREEN
         )
         blocked = (
             not safe_shell
@@ -431,6 +433,13 @@ class HeadlessController:
             allow_full=not blocked,
             dpi=dpi,
             backlight=self._light(),
+        )
+        self.blind_s = 0 if self.signals.cached or not self.capture_requested else self.blind_s + 1
+        self.blind_why = (
+            "Windows 正在演示或已锁屏" if shell_state == Availability.BLOCKED
+            else "有独占全屏的程序在运行" if not safe_shell
+            else "已设为玩游戏时不分析画面" if game_block
+            else self.signals.status
         )
 
     def backlight_level(self):
@@ -1145,6 +1154,7 @@ class HeadlessController:
                     scene=self.last_scene_card,
                     status=self.signals.status,
                     capture_requested=self.capture_requested,
+                    paused=self.blind_why if self.blind_s >= 5 else "",
                     values=self.last_values,
                     history=self.history_60[-60:],
                     input_text=self.signals.input_text,

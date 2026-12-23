@@ -18,8 +18,15 @@ struct StableOutput {
 };
 
 bool captureState(QUERY_USER_NOTIFICATION_STATE state,bool full){
-    return state==QUNS_ACCEPTS_NOTIFICATIONS ||
-        (full && (state==QUNS_BUSY || state==QUNS_RUNNING_D3D_FULL_SCREEN));
+    // Busy: something covers a screen, perhaps not the one in use. Only what is in front gets read anyway.
+    return state==QUNS_ACCEPTS_NOTIFICATIONS || state==QUNS_BUSY ||
+        (full && state==QUNS_RUNNING_D3D_FULL_SCREEN);
+}
+
+// Some games overshoot the screen by their hidden frame. So does any maximised window, which is not full screen.
+bool covers(const RECT& window,const RECT& screen,bool maximised){
+    return EqualRect(&window,&screen) || (!maximised && window.left<=screen.left && window.top<=screen.top &&
+        window.right>=screen.right && window.bottom>=screen.bottom);
 }
 
 bool safeDesktop(){
@@ -30,7 +37,7 @@ bool safeDesktop(){
     RECT r{};
     bool full=GetEnvironmentVariableW(L"EYE_FULLSCREEN",nullptr,0)>0 && front &&
         GetMonitorInfoW(MonitorFromWindow(front,MONITOR_DEFAULTTONULL),&mi) &&
-        GetWindowRect(front,&r) && EqualRect(&r,&mi.rcMonitor);
+        GetWindowRect(front,&r) && covers(r,mi.rcMonitor,IsZoomed(front));
     if(!captureState(state,full))return false;
     auto desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
     wchar_t name[128]{};DWORD bytes=0;
