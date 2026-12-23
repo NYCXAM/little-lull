@@ -105,10 +105,27 @@ export class Presence {
 }
 
 /**
- * Did the light go out? A webcam cannot say how bright a room is: on a Logitech C270 the picture moved between
- * 50 and 100 with the lamp on all the time, the reported exposure never changed, and asking for a fixed one could
- * not be seen to work. A lamp going out still stands out, so only that is looked for.
+ * How light the room is, compared with this person's usual light: "dark", "dim" or "usual".
+ * Both numbers are the brightness of the picture at the same fixed exposure (about 30 ms suits a lit room at night);
+ * at its own exposure the camera makes up for part of the change. Measured on one Logitech C270 at night:
+ * all lamps 46 and 47, some lamps 42, none 4. So dark is certain, and dim only counts when it is well below usual.
+ * Daylight was never tried.
  */
+export function roomLight(luma, usual) {
+  const part = luma / usual;
+  return part < 0.35 ? "dark" : part < 0.75 ? "dim" : "usual";
+}
+
+/**
+ * The room's light, measured in "this screen, all white": the screen shows black, then white, at one fixed exposure.
+ * Black alone is the room, white less black is the screen. Measured once, at night: 1.4 with the lamps on, 0.2 without.
+ * The second screen stayed on both times and is part of "the room" here, so the lamps-off value is not a dark room:
+ * a real calibration has to turn every screen black.
+ * The two black readings of one run were 15% apart, so this gives steps, not a scale.
+ */
+export const roomInScreens = (black, white) => (white > black ? black / (white - black) : NaN);
+
+/** Did the light go out? Works while the camera sets its own exposure, so nothing has to be fixed or calibrated. */
 export class Dark {
   constructor() {
     this.list = [];

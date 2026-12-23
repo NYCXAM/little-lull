@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Distance, Presence, Screens, Dark } from "./signals.js";
+import { Blinks, Distance, Presence, Screens, Dark, roomLight, roomInScreens } from "./signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -29,7 +29,18 @@ test("typing means somebody is there", () => {
   assert.equal(p.tick(21000, false, true), false);
 });
 
-test("a lamp going out is noticed, the camera's own ups and downs are not", () => {
+test("room light next to the usual, with the values measured on a real camera", () => {
+  assert.deepEqual([47.4, 42, 4.3].map((v) => roomLight(v, 46.4)), ["usual", "usual", "dark"]);
+  assert.equal(roomLight(25, 46.4), "dim");
+});
+
+test("the white screen as a yardstick, with the values measured on a real camera", () => {
+  assert.ok(Math.abs(roomInScreens(47.9, 81.9) - 1.4) < .05); // lamps on
+  assert.ok(Math.abs(roomInScreens(8.5, 50.6) - .2) < .05); // lamps off
+  assert.ok(Number.isNaN(roomInScreens(90, 90))); // daylight drowns the screen
+});
+
+test("a lamp going out is noticed, fewer lamps are not", () => {
   const run = (levels) => {
     const d = new Dark();
     return levels.map((v, i) => d.tick(i * 100, v));

@@ -41,6 +41,13 @@ class PlayOrWatchTests(unittest.TestCase):
         out = [rule.tick(1, still(releases=4) if i % 40 < 12 else still()) for i in range(300)]
         self.assertEqual(set(out[PlayOrWatch.FIRST:]), {"视频"})
 
+    def test_a_game_that_hides_its_counts_is_not_a_film(self):
+        rule = PlayOrWatch()
+        out = [rule.tick(1, still(session_slots=14 if i % 10 < 7 else 0)) for i in range(120)]
+        self.assertEqual(set(out[PlayOrWatch.FIRST:]), {"游戏"})
+        out = [rule.tick(2, still(session_slots=8 if i % 60 < 3 else 0)) for i in range(300)]
+        self.assertEqual(set(out[PlayOrWatch.FIRST:]), {"视频"})
+
     def test_made_up_sessions(self):
         for truth, group, skip in (("游戏", simulate.GAMES, {"挂机、自走棋"}), ("视频", simulate.VIDEOS, set())):
             for name, make in group.items():

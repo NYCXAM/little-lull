@@ -17,6 +17,8 @@
   #say { font-size: 22px; font-weight: 600; min-height: 72px; }
   #left { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; min-height: 70px; }
   td, th { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid #2c413d; vertical-align: top; }
+  #patch { position: fixed; inset: 0; background: #000; cursor: none; }
+  #patch[hidden] { display: none; }
   .ok { color: #7fd3b0; } .no { color: #ffb38a; }
 </style>
 <main>
@@ -32,5 +34,6 @@
     <table id="results"></table>
   </section>
 </main>
+<div id="patch" hidden></div>
 <script type="module" src="page.js"></script>
 </html>

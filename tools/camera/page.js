@@ -4,7 +4,7 @@ import { Blinks, Distance, Presence, Screens, median, Dark } from "./signals.js"
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const fake = query.get("fake");
-const lightOnly = query.get("only") === "light";
+const only = query.get("only"); // "light" or "screen": one of the short tests
 const SPEED = Number(fake) || 1; // the stand-in can run faster than a person
 const clock = () => performance.now() * SPEED;
 const FPS = 15;
@@ -104,44 +104,88 @@ const STEPS = [
     } },
 ];
 
-const near = (log) => median(log.slice(-Math.ceil(log.length / 2)).map((r) => r.luma)); // the settled half of a step
-const percent = (a, b) => `${Math.round((100 * a) / b)}%`;
-const faces = (log) => percent(log.filter((r) => r.yaw !== null).length, log.length);
-const light = { locked: false };
+const light = { levels: [], locked: false };
 
-/** Hold the exposure still, at a length that shows the room neither black nor white. */
-async function lockExposure() {
+/** Ask for a fixed exposure, or for the camera's own (no time given). */
+async function expose(time) {
   const track = stream?.getVideoTracks()[0];
   const can = track?.getCapabilities?.() ?? {};
-  light.can = { modes: can.exposureMode, time: can.exposureTime, now: track?.getSettings().exposureTime };
-  if (!can.exposureMode?.includes("manual") || !can.exposureTime) return;
-  const { min, max } = can.exposureTime;
-  let time = Math.min(max, Math.max(min, track.getSettings().exposureTime || 300));
-  for (let i = 0; i < 6; i++) {
-    await track.applyConstraints({ advanced: [{ exposureMode: "manual", exposureTime: time }] });
-    await pause(700);
-    if (now.luma > 60 && now.luma < 180) break;
-    time = Math.min(max, Math.max(min, now.luma <= 60 ? time * 2 : time / 2));
+  light.can = { modes: can.exposureMode, time: can.exposureTime };
+  if (!can.exposureMode?.includes("manual") || !can.exposureTime) return false;
+  const wanted = time ? { exposureMode: "manual", exposureTime: Math.min(can.exposureTime.max, Math.max(can.exposureTime.min, time)) } : { exposureMode: "continuous" };
+  light.locked = Boolean(time);
+  return track.applyConstraints({ advanced: [wanted] }).then(() => true, () => false);
+}
+
+/** The settled brightness over the next seconds. */
+async function settled(seconds) {
+  const from = trace.length;
+  for (let s = seconds; s > 0 && detector; s--) {
+    $("left").textContent = s;
+    await pause(1000);
   }
-  light.locked = true;
-  light.time = time;
+  return median(trace.slice(from + Math.floor((trace.length - from) / 2)).map((r) => r[5]));
 }
 
-/** Give the camera back the way it was. */
-async function freeExposure() {
-  if (light.locked) await stream?.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureMode: "continuous" }] }).catch(() => {});
-  light.locked = false;
-}
-
-/** The light on its own: one time off, whenever the person is ready. */
+/** One level of light, read three ways. A short and a long fixed exposure must differ, or fixing it does not work. */
+const level = (name, say) => ({
+  say: `${say}弄好以后按空格。`,
+  wait: true,
+  s: 0,
+  async start() {
+    const row = { name, auto: await settled(8) };
+    if (await expose(312)) row.long = await settled(4);
+    if (await expose(78)) row.short = await settled(4);
+    await expose();
+    light.levels.push(row);
+  },
+  judge: () => {
+    const { auto, long, short } = light.levels.at(-1);
+    return [true, `${name}：自动曝光 ${auto?.toFixed(0)}，固定长曝光 ${long?.toFixed(0) ?? "不支持"}，固定短曝光 ${short?.toFixed(0) ?? "不支持"}`];
+  },
+});
+/**
+ * The screen as a lamp of known strength: black, grey, white, black, at two fixed exposures.
+ * White less black is what the screen adds; black alone is the room.
+ */
+const patches = (name, say) => ({
+  say: `${say}这个窗口放在主屏上。弄好以后按空格，屏幕会慢慢变白再变黑，大约 25 秒，看着屏幕别动。`,
+  wait: true,
+  s: 0,
+  async start() {
+    const patch = $("patch");
+    await document.documentElement.requestFullscreen?.().catch(() => {}); // the space bar allows it
+    patch.hidden = false;
+    const row = { name, full: Boolean(document.fullscreenElement), rows: [] };
+    let shade = 0;
+    for (const next of [0, 186, 255, 0]) { // 186 gives half the light of 255
+      for (let i = 1; i <= 24; i++) { // no sudden white in a dark room
+        const v = Math.round(shade + ((next - shade) * i) / 24);
+        patch.style.background = `rgb(${v},${v},${v})`;
+        await pause(60);
+      }
+      shade = next;
+      const got = { shade };
+      for (const time of [312, 625]) if (await expose(time)) got[time] = await settled(2.5);
+      row.rows.push(got);
+    }
+    await expose();
+    patch.hidden = true;
+    await document.exitFullscreen?.().catch(() => {});
+    light.levels.push(row);
+  },
+  judge: () => {
+    const { rows, full } = light.levels.at(-1);
+    const text = rows.map((r) => `${{ 0: "黑", 186: "灰", 255: "白" }[r.shade]} ${r[312]?.toFixed(1) ?? "?"}/${r[625]?.toFixed(1) ?? "?"}`).join("，");
+    return [full && rows[2][625] > rows[0][625], `${name}：${text}`];
+  },
+});
+const SCREEN = [patches("开灯", "把灯打开。"), patches("关灯", "把灯全部关掉。")];
 const LIGHT = [
-  { say: "灯开着，坐好看屏幕。", s: 5, judge: (log) => [true, `开灯，自动曝光：画面亮度 ${(light.on = near(log)).toFixed(0)}，看到脸 ${faces(log)}`] },
-  { say: "灯先别关，正在锁定曝光。", s: 5, start: lockExposure,
-    judge: (log) => [light.locked, light.locked ? `开灯，锁定曝光：画面亮度 ${(light.onLocked = near(log)).toFixed(0)}` : "这个摄像头不让锁定曝光"] },
-  { say: "现在把灯关掉。关好以后按空格。", wait: true, s: 6,
-    judge: (log) => (light.locked ? [near(log) < light.onLocked * 0.6, `关灯，锁定曝光：画面亮度 ${near(log).toFixed(0)}，是开灯时的 ${percent(near(log), light.onLocked)}`] : [false, `关灯：画面亮度 ${near(log).toFixed(0)}`]) },
-  { say: "保持关灯，再等几秒。", s: 10, start: freeExposure,
-    judge: (log) => [near(log) < light.on * 0.7, `关灯，自动曝光：画面亮度 ${near(log).toFixed(0)}，是开灯时的 ${percent(near(log), light.on)}，看到脸 ${faces(log)}`] },
+  level("全开", "把房间的灯全部打开。"),
+  level("开一部分", "只留一部分灯，比平时暗一些。"),
+  level("全关", "把灯全部关掉，屏幕照常亮着。"),
+  level("再次全开", "把灯重新全部打开。"),
 ];
 
 async function tick() {
@@ -196,10 +240,10 @@ async function run() {
   $("stop").hidden = false;
   const timer = setInterval(tick, 1000 / FPS / SPEED);
   const rows = [];
-  const steps = lightOnly ? LIGHT : STEPS;
+  const steps = { light: LIGHT, screen: SCREEN }[only] ?? STEPS;
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    $("say").textContent = `${i + 1}/${steps.length} ${step.say}`;
+    $("say").textContent = `第 ${i + 1} 步（共 ${steps.length} 步）：${step.say}`;
     detector.step = i;
     if (step.wait && !fake) await new Promise((done) => {
       const press = (ev) => ev.code === "Space" && (ev.preventDefault(), removeEventListener("keydown", press), done());
@@ -207,6 +251,7 @@ async function run() {
     });
     else await pause(fake ? 600 : 2500); // time to read it and move
     await step.start?.();
+    if (!detector) return clearInterval(timer);
     now.log = [];
     for (let s = step.s; s > 0 && detector; s--) {
       $("left").textContent = s;
@@ -214,7 +259,7 @@ async function run() {
     }
     if (!detector) return clearInterval(timer);
     const [ok, text] = step.judge(now.log);
-    if (!lightOnly && i === 0 && !ok) {
+    if (!only && i === 0 && !ok) {
       $("say").textContent = text;
       await pause(4000);
       if (!detector) return clearInterval(timer);
@@ -226,11 +271,11 @@ async function run() {
     $("results").innerHTML = rows.map((r) => `<tr><td class="${r.ok ? "ok" : "no"}">${r.ok ? "通过" : "没通过"}</td><td>${r.text}</td></tr>`).join("");
   }
   clearInterval(timer);
-  await freeExposure();
+  if (light.locked) await expose();
   close();
   $("left").textContent = "";
   $("say").textContent = "测完了，摄像头已关闭。";
-  await fetch("/result", { method: "POST", body: JSON.stringify({ rows, cost: mean(costs), light: lightOnly ? light : undefined, trace }) }).catch(() => {});
+  await fetch("/result", { method: "POST", body: JSON.stringify({ rows, cost: mean(costs), light: only ? light : undefined, trace }) }).catch(() => {});
   document.body.dataset.done = JSON.stringify(rows);
 }
 
@@ -241,9 +286,9 @@ function close() {
 }
 
 $("go").onclick = run;
-if (lightOnly) $("say").textContent = "只测开灯和关灯，大约半分钟。先让灯开着，再点\"打开摄像头\"。";
+if (only) $("say").textContent = `${only === "light" ? "只测灯光，共 4 步" : "白屏校准，共 2 步"}，每步等你按空格才开始。点"打开摄像头"开始。`;
 $("stop").onclick = async () => {
-  await freeExposure();
+  if (light.locked) await expose();
   close();
   $("say").textContent = "摄像头已关闭。";
 };

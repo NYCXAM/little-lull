@@ -25,10 +25,13 @@ class PlayOrWatch:
     @staticmethod
     def second(s, controller=False):
         """(deliberate presses, strong sign of play, any movement) of one second."""
-        steering = bool(s.move_keys >= 6 or s.cursor == 0 and s.moving >= 8 or controller)
+        # A game running with administrator rights: Windows hides the counts and only tells in which of the
+        # 20 slices of this second something was touched.
+        hidden = s.session_slots if not (s.releases or s.clicks or s.moving) else 0
+        steering = bool(s.move_keys >= 6 or s.cursor == 0 and s.moving >= 8 or controller or hidden >= 6)
         # Keys alone, with no movement key held and the mouse at rest, are somebody writing a comment.
         writing = s.releases >= 2 and not s.clicks and s.moving < 3 and not steering
-        return 0 if writing else min(6, s.releases + s.clicks), steering, s.moving >= 3 and not writing
+        return 0 if writing else min(6, s.releases + s.clicks), steering, (s.moving >= 3 or hidden > 0) and not writing
 
     def tick(self, key, s, *, controller=False):
         """"游戏", "视频" or "" while undecided. Call once a second while something moves on a full screen."""
