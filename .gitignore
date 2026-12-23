@@ -20,3 +20,6 @@ __pycache__/
 /site/dist/
 /tauri-app/src-tauri/target/
 tools/play/recordings/
+tools/camera/screens.exe
+tools/camera/vendor/
+tools/play/public/

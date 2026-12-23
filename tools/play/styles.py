@@ -1,4 +1,5 @@
 """How well the trial game styles (MOBA, shooter, racing) hold up on the made-up sessions. python tools/play/styles.py"""
+import sys
 from collections import Counter
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ from eyecare.core.scenes import GameKind
 
 # aim: a mark that stays in the exact middle; mid and rim: how much the middle and the edge of the picture move
 PICTURES = {"没有画面": None, "普通画面": (0, .3, .35), "中间有准星": (30, .3, .35), "中间稳、四周快": (0, .1, .45)}
+sys.stdout.reconfigure(errors="replace")  # a console without Chinese must not stop it
 for name, make in sim.GAMES.items():
     line = []
     for look, p in PICTURES.items():

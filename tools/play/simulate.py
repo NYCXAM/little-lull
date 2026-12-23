@@ -38,7 +38,7 @@ def spells(on, off):
             yield False
 
 
-def action(keys, clicks, move, held, hidden, lull=(30, 6), pad=False):
+def action(keys, clicks, move, held, hidden, lull=(30, 6), pad=False, skills=0):
     def make():
         k, c, m, h = (v * u(.6, 1.4) for v in (keys, clicks, move, held))
         busy = spells(*lull)
@@ -49,7 +49,7 @@ def action(keys, clicks, move, held, hidden, lull=(30, 6), pad=False):
                 yield quiet(cursor=0, pad_active=some(6)), chance(.9)
             else:
                 yield quiet(releases=some(k), clicks=some(c), moving=min(20, some(m * u(.4, 1.5))), turns=some(m / 5),
-                            move_keys=min(20, some(h * u(.3, 1.5))), cursor=1 - hidden, rights=some(c * .6)), False
+                            move_keys=min(20, some(h * u(.3, 1.5))), cursor=1 - hidden, rights=some(c * .6), skills=some(skills)), False
     return make
 
 
@@ -102,7 +102,7 @@ def feed():
 
 
 GAMES = {
-    "MOBA": action(1.2, 1.6, 12, 0, 0, (40, 9)),
+    "MOBA": action(1.2, 1.6, 12, 0, 0, (40, 9), skills=.6),
     "射击（键鼠）": action(1.1, .9, 11, 9, 1, (30, 5)),
     "射击（等复活、看队友）": action(1.1, .9, 11, 9, 1, (45, 30)),
     "竞速（键盘）": action(.9, 0, 0, 13, 0, (60, 6)),
@@ -159,6 +159,7 @@ def score(make, truth, rule, sessions=40, seconds=900, seed=0):
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="replace")  # a console without Chinese must not stop it
     seed = sys.argv[1] if len(sys.argv) > 1 else "a"
     print("画面都是全屏、一直在动。每行 40 段，每段 15 分钟。数据是模拟的。\n")
     for truth, group in (("游戏", GAMES), ("视频", VIDEOS)):

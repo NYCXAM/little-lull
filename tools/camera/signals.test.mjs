@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Blinks, Distance, Presence, Screens, Dark } from "./signals.js";
+import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
+
+test("blinks are counted, resting eyes are not", () => {
+  for (const o of [{}, { usual: 0.35 }, { shake: 0.07 }]) {
+    const r = blinkRun({ fps: 15, perMinute: 14, ...o });
+    assert.ok(r.found / r.real > 0.93 && r.extra / r.real < 0.05, JSON.stringify(r));
+  }
+  const b = new Blinks();
+  for (let t = 1; t < 30000; t += 66) b.tick(t, t > 10000 && t < 20000 ? 0.95 : 0.1);
+  assert.equal(b.times.length, 0);
+});
+
+test("distance from the iris, and after calibrating another lens", () => {
+  const d = new Distance(640, 55);
+  for (let i = 0; i < 45; i++) d.tick(14.4);
+  assert.ok(Math.abs(d.cm - 50) < 1);
+  d.calibrate(60);
+  assert.ok(Math.abs(d.cm - 60) < 0.01);
+});
+
+test("typing means somebody is there", () => {
+  const p = new Presence();
+  p.tick(0, true);
+  assert.equal(p.tick(19000, false), false);
+  assert.equal(p.tick(20000, false), true);
+  assert.equal(p.tick(21000, false, true), false);
+});
+
+test("a lamp going out is noticed, the camera's own ups and downs are not", () => {
+  const run = (levels) => {
+    const d = new Dark();
+    return levels.map((v, i) => d.tick(i * 100, v));
+  };
+  const hold = (v, s) => Array(s * 10).fill(v);
+  assert.ok(!run([...hold(100, 10), ...hold(50, 10), ...hold(101, 10)]).includes(true));
+  const out = run([...hold(104, 12), ...hold(12, 1), ...hold(45, 15), ...hold(100, 5)]);
+  assert.equal(out[12 * 10 + 20], true);
+  assert.equal(out[27 * 10], true); // brightened by the camera, still dark
+  assert.equal(out.at(-1), false);
+});
+
+test("two screens", () => {
+  const share = (r, k) => r.time[k] / (r.time.main + r.time.both + r.time.second);
+  const run = (name) => lookRun(PLANS[name]);
+  assert.equal(run("只看主屏").changed, 0);
+  for (const name of ["快速来回，各 1 秒", "来回看，各 2 秒", "来回看，各 4 秒", "对照着抄，主 8 副 3"]) {
+    const r = run(name);
+    assert.ok(share(r, "second") < 0.02 && r.changed <= 3, `${name} ${JSON.stringify(r)}`);
+  }
+  assert.ok(share(run("副屏看视频，偶尔回头 1 秒"), "second") > 0.8);
+});
+
+test("losing the face changes nothing", () => {
+  const s = new Screens();
+  for (let t = 0; t < 60000; t += 100) assert.equal(s.tick(t, null), "main");
+});

@@ -25,6 +25,7 @@ def beep(times):
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # a console without Chinese must not stop it
     p = argparse.ArgumentParser()
     p.add_argument("label", choices=("游戏", "视频", "试录"))
     p.add_argument("--minutes", type=float, default=5)
