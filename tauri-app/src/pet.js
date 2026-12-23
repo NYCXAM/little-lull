@@ -2,6 +2,7 @@
  * One small animal per theme. It sits with you, yawns once you have been at it for long,
  * and curls up while you rest or are away.
  */
+import {say} from './i18n.js'
 import {egret} from './scenes/egret.js'
 
 const NAMES=['小狐狸','耳廓狐','小海獭','黑猫','白鹭','橘猫','灰猫','水豚','柴犬','宇航猫','小松鼠']
@@ -127,7 +128,7 @@ export function mountPet(host, theme, live, on = true) {
   host.dataset.pet = key;
   host.classList.toggle("hidden", !on);
   const tag = host instanceof SVGElement ? "g" : 'svg viewBox="0 0 110 96"';
-  host.innerHTML = on ? `<${tag} class="pet pet-${mood}" role="img" aria-label="${NAMES[theme]}"><title>${NAMES[theme]}${SAYS[mood]}</title>${draw(theme, mood)}</${tag.slice(0, 3).trim()}>` : "";
+  host.innerHTML = say(on ? `<${tag} class="pet pet-${mood}" role="img" aria-label="${NAMES[theme]}"><title>${NAMES[theme]}${SAYS[mood]}</title>${draw(theme, mood)}</${tag.slice(0, 3).trim()}>` : "");
 }
 
 export function strokePet(host) {

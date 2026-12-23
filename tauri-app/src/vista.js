@@ -1,5 +1,6 @@
 /** The current scene across the whole window, with its scenes and times of day to choose from. */
 import { WORLDS, keepTime, renderHeroWorld } from "./worlds.js";
+import { say } from "./i18n.js";
 import { strokePet } from "./pet.js";
 import { seatInScene } from "./seat.js";
 import { PHASES, SCENES, viewOf } from "./sky.js";
@@ -22,11 +23,11 @@ export function openVista(getState, save, onClose) {
     host.className = `vista-view ${WORLDS[view.theme].tone === "dark" || view.phase === "night" ? "is-dark" : ""} ${state.live.paused ? "paused" : ""}`;
     const scenes = SCENES[view.theme];
     const button = (kind, id, name, on) => `<button data-${kind}="${id}" class="${on ? "on" : ""}">${name}</button>`;
-    host.innerHTML = `
+    host.innerHTML = say(`
       <button class="vista-close" data-close title="关闭（Esc）" aria-label="关闭">×</button>
       <div class="vista-frame">${renderHeroWorld(view.theme, { progress: 0.4, resting: false, paused: state.live.paused, task: state.live.coarse_task, ...view }).replace("xMaxYMid slice", "xMidYMid meet")}<div class="pet-host"></div></div>
       ${scenes.length > 1 ? `<div class="vista-row">${button("scene", "", "跟着时间换", !view.picked)}${scenes.map((s) => button("scene", s.id, s.name, view.picked && s.id === view.scene.id)).join("")}</div>` : ""}
-      <div class="vista-row">${button("phase", "", "此刻", !view.held)}${PHASES.map(([id, name]) => button("phase", id, name, view.held === id)).join("")}</div>`;
+      <div class="vista-row">${button("phase", "", "此刻", !view.held)}${PHASES.map(([id, name]) => button("phase", id, name, view.held === id)).join("")}</div>`);
     keepTime(host.querySelector(".hero-svg"));
     seat();
   }

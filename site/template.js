@@ -1,0 +1,195 @@
+/** The markup of the product page, written once for both languages. */
+import { NAME, REPO } from "../tauri-app/src/brand.js";
+import { WORDS } from "./words.js";
+
+const KEYS = [12, 11, 10, 7];
+const cue = ({ badge, what, why }, buttons = "") => `<div class="cue-card"><small>${badge}</small><strong>${what}</strong><p>${why}</p>${buttons}</div>`;
+const lines = (n) => "<i></i>".repeat(n);
+
+export function page(lang) {
+  const w = WORDS[lang];
+  const name = NAME[lang];
+  const tile = (id, art) => `
+        <article class="tile t-${id}">
+          <div class="scene" aria-hidden="true">${art}</div>
+          <h3>${w.uses[id][0]}</h3><p>${w.uses[id][1]}</p>
+        </article>`;
+  return `<!doctype html>
+<html lang="${lang === "zh" ? "zh-CN" : "en"}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${name}</title>
+  <meta name="description" content="${w.about}" />
+  <meta property="og:title" content="${name}" />
+  <meta property="og:description" content="${w.about}" />
+  <link rel="alternate" hreflang="zh-CN" href="../zh/" />
+  <link rel="alternate" hreflang="en" href="../en/" />
+</head>
+<body>
+  <nav>
+    <a class="name" href="#top">${name}</a>
+    <span class="hour" aria-hidden="true"><i></i><b id="clock">06:00</b></span>
+    <a class="at" href="#how">${w.nav.how}</a>
+    <a class="at" href="#uses">${w.nav.uses}</a>
+    <a class="at" href="#widget">${w.nav.widget}</a>
+    <a class="at" href="#try">${w.nav.try}</a>
+    <a class="at" href="#privacy">${w.nav.privacy}</a>
+    <a id="lang" href="../${lang === "zh" ? "en" : "zh"}/" lang="${lang === "zh" ? "en" : "zh-CN"}" hreflang="${lang === "zh" ? "en" : "zh-CN"}">${w.other}</a>
+  </nav>
+
+  <header id="top" data-sky="dark">
+    <div id="view"></div>
+    <div id="air"></div>
+    <div class="front">
+      <div class="words">
+        <h1>${w.title}</h1>
+        <p>${w.lead}</p>
+        <p class="go"><a class="main" href="#try">${w.goTry}</a><a href="${REPO}">${w.goHub}</a></p>
+      </div>
+      <div id="piece"></div>
+    </div>
+  </header>
+
+  <section id="places">
+    <div class="line">
+      <h2>${w.themesTitle}</h2>
+      <div class="now"><b id="where"></b><button id="next" type="button">${w.nextScene}</button><span id="hours"></span></div>
+    </div>
+    <p class="lead">${w.themesLead}</p>
+    <div id="themes"></div>
+  </section>
+
+  <section id="how">
+    <h2>${w.howTitle}</h2>
+    <p class="lead">${w.howLead}</p>
+    <div id="stage" class="s0" aria-hidden="true">
+      <div class="wall"></div>
+      <div class="editor"><header>${lines(3)}<span>${w.doc}</span></header><p><span id="typed"></span><i class="caret"></i></p></div>
+      <div class="keys">${KEYS.map((n) => `<div>${"<i></i>".repeat(n)}</div>`).join("")}</div>
+      <div class="pulse"><span>${w.keyboard}</span><div id="beats"></div><b class="busy">${w.busy}</b><b class="quiet">${w.quiet}<em id="still">1</em></b></div>
+      <div class="rings">${lines(3)}</div>
+      ${cue(w.cue, `<p class="acts"><span class="yes">${w.cue.yes}</span><span>${w.cue.swap}</span><span>${w.cue.later}</span></p>`)}
+      <div class="rest"><div class="nap"></div><strong id="left">1:00</strong><span>${w.restLine}</span></div>
+    </div>
+    <ol id="steps">${w.steps.map(([a, b]) => `<li><button type="button"><i></i><b>${a}</b>${b}</button></li>`).join("")}</ol>
+  </section>
+
+  <section id="uses">
+    <h2>${w.usesTitle}</h2>
+    <p class="lead">${w.usesLead}</p>
+    <div class="tiles">
+      ${tile("game", `<div class="wall"></div><div class="win"><div class="world"></div><i class="aim"></i><i class="hp"></i><u>30 / 90</u><em>${w.noPopup}</em></div>${cue(w.over)}`)}
+      ${tile("video", `<div class="wall"></div><div class="win"><div class="film"></div><span class="bar"><i></i></span><b class="play"></b></div>${cue(w.paused)}`)}
+      ${tile("small", `<div class="sheet">${`${w.tiny} `.repeat(6)}</div><div class="lens"><div>${w.tiny} ${w.tiny}</div></div><div class="short"><i></i><span>${w.minutes.replace("{n}", 30)}</span><span>${w.minutes.replace("{n}", 21)}</span></div>`)}
+      ${tile("pomodoro", `<div id="dial"></div>`)}
+      ${tile("away", `<div class="wall"></div><div class="lock"><b><span>12:04</span><span>12:15</span></b><em><span>${w.lockAway}</span><span>${w.lockDone}</span></em></div>`)}
+      ${tile("scene", `<div class="win"><div class="k0">${lines(7)}</div><div class="k1">${lines(5)}</div><div class="k2">${lines(20)}</div><div class="k3">${lines(8)}</div></div><p class="guess">${w.scenes.map((s) => `<b>${s}</b>`).join("")}</p>`)}
+      ${tile("night", `<div class="ui"><div class="skies"><i></i><i></i><i></i></div><div class="panes">${lines(3)}</div></div><b class="orb"></b>`)}
+    </div>
+  </section>
+
+  <section id="load">
+    <div class="half">
+      <div>
+        <h2>${w.loadTitle}</h2>
+        <p class="lead">${w.loadLead}</p>
+        <p class="q" id="q1">${w.looking}</p>
+        <div class="choice" role="group" aria-labelledby="q1" data-pick="page"></div>
+        <p class="q" id="q2">${w.hands}</p>
+        <div class="choice" role="group" aria-labelledby="q2" data-pick="hand"></div>
+      </div>
+      <div class="answer" aria-live="polite">
+        <p>${w.round}</p>
+        <p class="big"><span id="mins"></span> ${w.unit}</p>
+        <div class="track"><i id="round"></i></div>
+        <p class="ends"><span>0</span><span>${w.half}</span></p>
+        <p id="early"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="widget" data-sky="dark">
+    <div class="wall"></div>
+    <div class="half">
+      <div>
+        <h2>${w.widgetTitle}</h2>
+        <p class="lead">${w.widgetLead}</p>
+        <div class="choice" id="hang">${Object.entries(w.modules).map(([id, label]) => `<button type="button" data-hang="${id}">${label}</button>`).join("")}</div>
+        <p class="small">${w.widgetNote}</p>
+      </div>
+      <iframe id="real" title="${w.widgetTitle}" src="about:blank"></iframe>
+    </div>
+    <div class="shelf"><p>${w.shelf}</p><div id="shelf"></div></div>
+  </section>
+
+  <section id="pets" data-sky="dark">
+    <h2>${w.petsTitle}</h2>
+    <p class="lead">${w.petsLead}</p>
+    <div class="sat">
+      <label for="sat">${w.sat} <output id="satFor"></output></label>
+      <input id="sat" type="range" min="0" max="40" value="6" />
+      <button id="nap" type="button" aria-pressed="false">${w.nap}</button>
+      <b id="mood" aria-live="polite"></b>
+    </div>
+    <div id="hill"></div>
+  </section>
+
+  <section id="day" data-sky="dark">
+    <div class="half">
+      <div>
+        <h2>${w.dayTitle}</h2>
+        <p class="lead">${w.dayLead}</p>
+        <p id="read" aria-live="polite"></p>
+      </div>
+      <div class="chart">
+        <p class="key"><span><i></i>${w.use}</span><span><i></i>${w.extra}</span><small>${w.sample}</small></p>
+        <div id="bars"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" data-sky="dark">
+    <h2>${w.tryTitle}</h2>
+    <p class="lead">${w.tryLead}</p>
+    <div id="tour" class="choice"></div>
+    <p id="hint" aria-live="polite">${w.tryHint}</p>
+    <div id="screen"><iframe title="${w.frame}" src="about:blank"></iframe></div>
+    <p class="small">${w.trySmall} <a href="../demo/index.html?lang=${lang}" target="_blank" rel="noopener">${w.tryAlone}</a></p>
+  </section>
+
+  <section id="privacy" data-sky="dark">
+    <h2>${w.privacyTitle}</h2>
+    <div class="two">
+      <div><h3>${w.sees}</h3><ul>${w.seesList.map((s) => `<li>${s}</li>`).join("")}</ul><p>${w.seesNote}</p></div>
+      <div><h3>${w.wont}</h3><ul class="no">${w.wontList.map((s) => `<li>${s}</li>`).join("")}</ul></div>
+    </div>
+  </section>
+
+  <footer data-sky="dark">
+    <div class="wall"></div>
+    <div class="nap"></div>
+    <p class="bye">${w.bye}</p>
+    <p class="fine"><span>${w.foot}</span><a href="${REPO}">GitHub</a></p>
+  </footer>
+  <script type="module" src="../page.js"></script>
+</body>
+</html>`;
+}
+
+/** The bare address: on to the visitor's language, or the one they switched to last time. */
+export const door = () => `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${NAME.zh} · ${NAME.en}</title>
+  <meta name="description" content="${WORDS.zh.about} ${WORDS.en.about}" />
+  <script>
+    var kept = null;
+    try { kept = localStorage.getItem("site-lang"); } catch (e) {}
+    location.replace((kept || (/^zh/i.test(navigator.language) ? "zh" : "en")) + "/" + location.search + location.hash);
+  </script>
+</head>
+<body><p><a href="zh/">中文</a> · <a href="en/">English</a></p></body>
+</html>`;

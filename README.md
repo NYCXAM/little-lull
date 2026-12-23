@@ -9,6 +9,8 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 
 “设置 → 主页布局”有五种：沉浸、赏景、宽景、均衡、信息。沉浸模式只留景色和时间，点一下画面看全部，按 Esc 收起。
 
+第一次打开会有一个八步的新手教程，每一步直接在界面上设好；以后在“设置”最上面可以再看一遍。中文和英文也在那里切换。
+
 ## 目录
 
 | 目录 | 内容 |
@@ -18,10 +20,12 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 | `eyecare/bridge.py` | 后台进程，只在本机 127.0.0.1 上给界面提供数据 |
 | `native` | 两个 C++ 小程序：`capture.exe` 把画面变成数字，`input.dll` 统计键鼠次数 |
 | `tauri-app/src` | 界面、桌面摆件、提醒卡片。风景和动物在 `scenes`，日夜和换景在 `sky.js`，昼夜配色在 `shade.js` 和 `shades.css` |
+| `tauri-app/src/i18n.js`、`en.js` | 英文。代码里照常写中文，显示时按 `en.js` 换成英文，后台拼出来的句子也一样；漏掉的由 `test/words.test.mjs` 找出来 |
+| `tauri-app/src/brand.js` | 软件的中英文名字，只在这里改（安装包里的初始名在 `tauri.conf.json`） |
 | `tauri-app/src-tauri` | 窗口、托盘、单实例、启动后台 |
 | `tools/scenes` | 训练场景识别用的样张和脚本 |
 | `tests`、`tauri-app/test` | 后台和界面的测试 |
-| `site` | 产品页的源文件，直接用应用里的风景和界面；在 `tauri-app` 里运行 `npm run site`，成品在 `site/dist` |
+| `site` | 产品页的源文件，直接用应用里的风景和界面，文案在 `words.js`。在 `tauri-app` 里运行 `npm run site`，成品在 `site/dist`；`npm run site:view` 在本机打开看。地址后面加 `/zh/` 是中文，`/en/` 是英文，不加就按访客的语言跳转 |
 | `docs/DEVELOPMENT_BRIEF.md` | 最初的设想 |
 
 ## 编译

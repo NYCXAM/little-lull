@@ -4,22 +4,22 @@ const NEED = 1000; // narrower than this the app does not fit, so the whole fram
 const TALL = 860;
 
 const go = (doc, view) => doc.querySelector(`[data-nav="${view}"]`).click();
-const STOPS = [
-  { name: "开始一次休息", hint: "休息开始了。看看远处就好，想停就点“提前结束”。", run: (doc) => doc.getElementById("btn-start-rest").click() },
-  { name: "拧一下番茄钟", hint: "按住圆环上的圆点转，转过一圈就是一个多小时。", ring: ".pom-svg" },
-  { name: "纠正它认错的事", hint: "它觉得你在写代码。不对的话，点“不对？”选一个，下次就记得。", ring: "#scene-fix" },
-  { name: "让风景铺满窗口", hint: "这是沉浸布局。点一下画面看全部信息，按 Esc 收起。", async run(doc) {
+const STOPS = {
+  rest: { run: (doc) => doc.getElementById("btn-start-rest").click() },
+  dial: { ring: ".pom-svg" },
+  fix: { ring: "#scene-fix" },
+  immerse: { async run(doc) {
     go(doc, "settings");
     for (let i = 0; i < 40 && !doc.querySelector('[data-layout-pick="immerse"]'); i++) await new Promise((r) => setTimeout(r, 50));
     doc.querySelector('[data-layout-pick="immerse"]').click();
     await new Promise((r) => setTimeout(r, 250));
     go(doc, "main");
   } },
-  { name: "看看统计", hint: "这里有今天的小结、用眼时间线和最费眼的时段。", run: (doc) => go(doc, "analytics") },
-  { name: "换个主题", hint: "点一个色块，界面、风景、摆件和小动物都会一起换。", run: (doc) => go(doc, "settings"), ring: "[data-theme-pick]:not(.active)" },
-];
+  stats: { run: (doc) => go(doc, "analytics") },
+  theme: { run: (doc) => go(doc, "settings"), ring: "[data-theme-pick]:not(.active)" },
+};
 
-export function startTour({ theme }) {
+export function startTour({ theme, words, lang }) {
   const screen = $("screen");
   const demo = screen.firstElementChild;
 
@@ -36,21 +36,21 @@ export function startTour({ theme }) {
       await new Promise((r) => setTimeout(r, 150));
       done(doc);
     };
-    demo.src = `demo/index.html?theme=${theme()}&t=${Date.now()}`;
+    demo.src = `../demo/index.html?lang=${lang}&theme=${theme()}&t=${Date.now()}`;
   });
 
-  $("tour").innerHTML = STOPS.map((s, i) => `<button type="button" data-stop="${i}">${s.name}</button>`).join("");
+  $("tour").innerHTML = Object.keys(STOPS).map((id) => `<button type="button" data-stop="${id}">${words.stops[id][0]}</button>`).join("");
   let turn = 0;
   $("tour").addEventListener("click", async (ev) => {
-    const i = ev.target.dataset.stop;
-    if (!i) return;
+    const id = ev.target.dataset.stop;
+    if (!id) return;
     const mine = ++turn;
     for (const b of $("tour").children) b.setAttribute("aria-pressed", b === ev.target);
-    $("hint").textContent = STOPS[i].hint;
+    $("hint").textContent = words.stops[id][1];
     const doc = await load();
     if (mine !== turn) return; // another stop was picked meanwhile
-    await STOPS[i].run?.(doc);
-    if (STOPS[i].ring) doc.querySelector(STOPS[i].ring)?.classList.add("tour-ring");
+    await STOPS[id].run?.(doc);
+    if (STOPS[id].ring) doc.querySelector(STOPS[id].ring)?.classList.add("tour-ring");
     screen.scrollIntoView({ block: "nearest" });
   });
 

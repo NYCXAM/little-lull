@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -164,6 +165,25 @@ fn spawn_bridge(bridge_arc: Arc<Mutex<BridgeInfo>>, child_arc: Arc<Mutex<Option<
                 }
             });
         }
+    }
+}
+
+/// The tray's entries, kept so that their text can follow the chosen language.
+struct TrayMenu(Vec<MenuItem<tauri::Wry>>);
+
+/// Window titles by label, and the tray's entries from top to bottom, in the interface's language.
+#[tauri::command]
+fn set_words(app: tauri::AppHandle, items: State<TrayMenu>, titles: HashMap<String, String>, menu: Vec<String>) {
+    for (label, title) in &titles {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_title(title);
+        }
+    }
+    for (item, text) in items.0.iter().zip(&menu) {
+        let _ = item.set_text(text);
+    }
+    if let (Some(tray), Some(name)) = (app.tray_by_id("main"), titles.get("main")) {
+        let _ = tray.set_tooltip(Some(name));
     }
 }
 
@@ -425,6 +445,7 @@ pub fn run() {
         .manage(AppState { bridge, child, widget_home: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
+            set_words,
             open_main,
             toggle_widget,
             resize_widget,
@@ -446,9 +467,11 @@ pub fn run() {
             let quit_i = MenuItem::with_id(app, "quit", "退出歇一会", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_i, &widget_i, &quit_i])?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            app.manage(TrayMenu(vec![open_i, widget_i, quit_i]));
+
+            let mut tray_builder = TrayIconBuilder::with_id("main")
                 .menu(&menu)
-                .tooltip("歇一会 · Adaptive Eye Care")
+                .tooltip("歇一会")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => open_main(app.clone()),
                     "widget" => {

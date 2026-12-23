@@ -6,6 +6,7 @@
  * art, which keeps an always-on-top widget cheap to repaint. Every drawing keeps a margin
  * inside its viewBox so neither the shadow nor a moving part reaches the window edge.
  */
+import { t } from "./i18n.js";
 import { VINYL_DISCS } from "./worlds.js";
 import { widgetDetails } from "./scenes/details.js";
 import { renderSculpt, patchSculpt } from "./scenes/sculpts.js";
@@ -402,7 +403,8 @@ export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task,
   const q = (slot) => svgEl.querySelector(`[data-slot="${slot}"]`);
   const text = (slot, value) => {
     const el = q(slot);
-    if (el && el.textContent !== value) el.textContent = value;
+    const said = t(value);
+    if (el && el.textContent !== said) el.textContent = said;
   };
   const set = (slot, name, value) => {
     const el = q(slot);

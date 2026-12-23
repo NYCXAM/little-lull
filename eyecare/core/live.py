@@ -38,7 +38,8 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={},fps=60)
+             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
+             lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -68,7 +69,7 @@ def upgrade(saved):
     # Legacy files stored the first three activities in catalog order.
     for item,old in zip(catalog,saved.get("activities",[])):
         item.update(old)
-    c.update(saved,activities=catalog)
+    c.update(dict(lang="zh",toured=True)|saved,activities=catalog)  # files from before English and the tour
     if saved.get("preferences_version",1)<2:
         if c["strategy"]=="rotate":c["strategy"]="adaptive"
         c.update(visual_percent=100,preferences_version=2,capture_authorized=False,capture_start=False)

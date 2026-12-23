@@ -21,12 +21,14 @@ import { mountPomodoroDial } from "./pomodoro.js";
 import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
+import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
 import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
 import { shadeLike } from "./shade.js";
+import { openTour } from "./tour.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -140,12 +142,12 @@ async function dispatch(action, payload = {}) {
 
 function buildShell() {
   const root = document.getElementById("app-root");
-  root.innerHTML = `
+  root.innerHTML = say(`
     <div class="ambient" id="ambient" aria-hidden="true"></div>
     <header class="topbar" id="titlebar">
       <div class="brand">
         <div class="brand-badge" id="brand-badge">◎</div>
-        <span>歇一会</span>
+        <span translate="no">${appName()}</span>
       </div>
 
       <nav class="nav-center" aria-label="主导航">
@@ -381,7 +383,7 @@ function buildShell() {
       <!-- VIEW 3: SETTINGS -->
       <section id="view-settings" class="hidden"></section>
     </div>
-  `;
+  `);
 
   ui.pomDial = mountPomodoroDial(document.getElementById("pom-dial-container"), {
     onSetMinutes: (mins) => dispatch("desk_pom_set", { minutes: mins }),
@@ -457,7 +459,7 @@ function wireStaticEvents() {
   });
   document.getElementById("home-back").addEventListener("click", () => immerse(true));
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !document.querySelector(".vista-view") && !ev.target.closest?.("input, textarea, select")) immerse(true);
+    if (ev.key === "Escape" && !document.querySelector(".vista-view, .tour") && !ev.target.closest?.("input, textarea, select")) immerse(true);
   });
   document.getElementById("brief-start").addEventListener("click", () => document.getElementById("btn-start-rest").click());
   document.getElementById("hero-vista").addEventListener("click", () => {
@@ -624,13 +626,13 @@ function wireStaticEvents() {
   noteEl.addEventListener("input", () => {
     ui.noteDirty = true;
     fitNote();
-    document.getElementById("note-status").textContent = "保存中...";
+    document.getElementById("note-status").textContent = t("保存中...");
     clearTimeout(ui.noteSaveTimer);
     ui.noteSaveTimer = setTimeout(async () => {
       await dispatch("desk_note_save", { text: noteEl.value });
       ui.noteDirty = false;
       const st = document.getElementById("note-status");
-      if (st) st.textContent = "已保存";
+      if (st) st.textContent = t("已保存");
     }, 550);
   });
 
@@ -743,13 +745,13 @@ function updateHero(state) {
   document.getElementById("hero-map").classList.toggle("paused", live.paused);
   if (heroKey !== ui.lastHeroKey) {
     ui.lastHeroKey = heroKey;
-    document.getElementById("hero-art").innerHTML = renderHeroWorld(theme, {
+    document.getElementById("hero-art").innerHTML = say(renderHeroWorld(theme, {
       progress,
       paused: live.paused,
       resting: Boolean(live.rest),
       task: live.coarse_task,
       ...view,
-    });
+    }));
     keepTime(document.getElementById("hero-art"));
     document.getElementById("hero-map").style.setProperty("--focus", view.scene.focus);
   }
@@ -760,7 +762,7 @@ function updateHero(state) {
     spots.map((s) => `<button data-spot="${s.id}" aria-label="换到${s.name}"><i></i><span>${s.name}</span></button>`).join(""));
   for (const b of spotRow.children) b.classList.toggle("on", b.dataset.spot ? b.dataset.spot === view.scene.id : !view.picked);
   seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id);
-  document.getElementById("hero-kicker").textContent = live.paused
+  document.getElementById("hero-kicker").textContent = t(live.paused
     ? "提醒已暂停"
     : live.focus_left > 0
     ? `免打扰还剩 ${fmtClock(live.focus_left)}`
@@ -768,15 +770,15 @@ function updateHero(state) {
     ? "你没有在操作，计时已暂停"
     : state.desk.holding
     ? "距离下次休息 · 番茄钟期间先不打扰"
-    : "距离下次休息";
+    : "距离下次休息");
   document.getElementById("hero-digits").textContent = fmtClock(live.estimate);
-  document.getElementById("hero-mode-tag").textContent = state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时";
+  document.getElementById("hero-mode-tag").textContent = t(state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
 
   const tasks = state.desk.tasks || [];
   const activeTask = state.desk.active_task >= 0 ? tasks[state.desk.active_task] : null;
   const tagEl = document.getElementById("hero-focus-task");
   if (activeTask && !activeTask.done) {
-    tagEl.textContent = `当前：${activeTask.text}`;
+    tagEl.textContent = t("当前：{a}", { a: activeTask.text });
     tagEl.classList.remove("hidden");
   } else {
     tagEl.classList.add("hidden");
@@ -795,8 +797,8 @@ function updateHero(state) {
   } else {
     debtRail.classList.add("hidden");
   }
-  document.getElementById("hero-elapsed").textContent = `已用 ${fmtClock(live.streak)}`;
-  document.getElementById("hero-target").textContent = `目标 ${fmtClock(live.target)}`;
+  document.getElementById("hero-elapsed").textContent = t(`已用 ${fmtClock(live.streak)}`);
+  document.getElementById("hero-target").textContent = t(`目标 ${fmtClock(live.target)}`);
 
   ui.legible ??= keepLegible(document.getElementById("hero-map"), [
     ...document.querySelectorAll("#hero-map .hero-line"),
@@ -857,7 +859,7 @@ function updateMainBody(state) {
     const pet = document.getElementById("rest-pet");
     const petOn = state.config.pet !== false;
     mountPet(pet, theme, live, petOn);
-    document.getElementById("rest-body").innerHTML = `
+    document.getElementById("rest-body").innerHTML = say(`
       ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
       <div class="rest-clock">${fmtClock(left)}</div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
@@ -868,7 +870,7 @@ function updateMainBody(state) {
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="complete">${live.rest.milestone ? "结束休息" : "提前结束"}</button>
         <button class="btn-ghost" data-ract="interrupt">中断</button>
-      </div>`;
+      </div>`);
     return;
   }
   restBox.classList.add("hidden");
@@ -878,9 +880,9 @@ function updateMainBody(state) {
   updateHero(state);
 
   document.getElementById("scene-tile").textContent = taskIcon(live.scene || live.coarse_task);
-  document.getElementById("scene-title").textContent = sig.scene?.title || live.coarse_task;
+  document.getElementById("scene-title").textContent = t(sig.scene?.title || live.coarse_task);
   const subParts = [sig.scene?.evidence, sig.scene?.detail].filter(Boolean);
-  document.getElementById("scene-sub").textContent = subParts.join(" · ") || "根据当前应用和操作判断";
+  document.getElementById("scene-sub").textContent = t(subParts.join(" · ") || "根据当前应用和操作判断");
 
   const fix = document.getElementById("scene-fix");
   fix.classList.toggle("hidden", !sig.scene?.can_correct);
@@ -893,17 +895,17 @@ function updateMainBody(state) {
   const pin = document.getElementById("scene-pin");
   pin.classList.toggle("hidden", !sig.scene?.pin);
   Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
-  pin.textContent = `这个应用一直算「${sig.scene?.title}」`;
+  pin.textContent = t(`这个应用一直算「${sig.scene?.title}」`);
 
-  document.getElementById("btn-toggle-capture").textContent = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
+  document.getElementById("btn-toggle-capture").textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
-  document.getElementById("btn-toggle-charts").textContent = showCharts ? "收起曲线" : "显示曲线";
+  document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
   document.getElementById("signals-grid").classList.toggle("hidden", !showCharts);
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
     const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-    document.getElementById("m-val-0").textContent = live.level_label || "适中";
+    document.getElementById("m-val-0").textContent = t(live.level_label || "适中");
     document.getElementById("m-val-1").textContent = pctStr(vals[1]);
     document.getElementById("m-val-2").textContent = pctStr(vals[2]);
     document.getElementById("m-val-3").textContent = pctStr(vals[3]);
@@ -913,9 +915,9 @@ function updateMainBody(state) {
     }
   }
 
-  document.getElementById("dom-pill").textContent = `主要来源：${PLAIN_DOM[st.dominant_dim] || st.dominant_label || "连续用眼"}`;
-  document.getElementById("stamina-note").textContent =
-    st.overtime > 0 ? `已超时 ${fmtDur(st.overtime)}` : `剩余精力 ${st.stamina_pct}%`;
+  document.getElementById("dom-pill").textContent = t(`主要来源：${PLAIN_DOM[st.dominant_dim] || st.dominant_label || "连续用眼"}`);
+  document.getElementById("stamina-note").textContent =t(
+    st.overtime > 0 ? `已超时 ${fmtDur(st.overtime)}` : `剩余精力 ${st.stamina_pct}%`);
 
   const capPct = Math.round((st.cap_ratio ?? 1) * 100);
   const fillPct = Math.max(0, Math.min(capPct, Math.round((st.remaining_ratio ?? 0) * capPct)));
@@ -933,29 +935,29 @@ function updateMainBody(state) {
 
   updateLoadShares(theme, (live.shares || []).filter((s) => s.ratio > 0.005));
 
-  document.getElementById("reason-box").textContent = live.reason || "正在根据画面和操作估算。";
+  document.getElementById("reason-box").textContent = t(live.reason || "正在根据画面和操作估算。");
   const debtBanner = document.getElementById("debt-banner");
   if (st.debt_note && !(live.reason || "").includes(st.debt_note)) {
-    debtBanner.textContent = st.debt_note;
+    debtBanner.textContent = t(st.debt_note);
     debtBanner.classList.remove("hidden");
   } else {
     debtBanner.classList.add("hidden");
   }
 
-  document.getElementById("stats-strip").innerHTML = `
+  document.getElementById("stats-strip").innerHTML = say(`
     <span>今日用眼<b>${fmtDur(live.daily)}</b></span>
     <span>有效休息<b>${live.today_effective} 次</b></span>
     <span>上次休息<b>${live.last_break ? fmtDur(live.last_break.seconds) : "暂无"}</b></span>
-  `;
+  `);
 
   const brief = { today: fmtDur(live.daily), left: `${Math.max(0, Math.round(st.stamina_pct))}%`, rests: `${live.today_effective} 次` };
-  for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = v;
+  for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = t(v);
 
   setHTML(document.getElementById("footer-ornament"), renderOrnament(theme));
   const ch = live.choice || { name: "室内远眺", seconds: 70 };
   document.getElementById("proposal-icon").textContent = activityIcon(ch.name);
-  document.getElementById("proposal-name").textContent = `${ch.name} · ${ch.seconds} 秒`;
-  document.getElementById("brief-rest").textContent = `建议休息：${ch.name} ${ch.seconds} 秒`;
+  document.getElementById("proposal-name").textContent = t(`${ch.name} · ${ch.seconds} 秒`);
+  document.getElementById("brief-rest").textContent = t(`建议休息：${ch.name} ${ch.seconds} 秒`);
 
   updateBanners(state);
 }
@@ -974,7 +976,7 @@ function updateLoadShares(theme, shares) {
     }
     seg.style.flexGrow = s.ratio;
     seg.style.background = loadColor(theme, s.name);
-    seg.title = `${loadName(s.name)} ${Math.round(s.ratio * 100)}%`;
+    seg.title = t(`${loadName(s.name)} ${Math.round(s.ratio * 100)}%`);
   });
   setHTML(
     document.getElementById("load-legend"),
@@ -1037,7 +1039,7 @@ function updateChips(desk) {
   const html = keys
     .map((k) => `<button class="chip-toggle ${cur.includes(k) ? "on" : ""}" data-attach-chip="${k}">${cur.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
     .join("");
-  if (box.innerHTML !== html) box.innerHTML = html;
+  setHTML(box, html);
 }
 
 function showScale(scale) {
@@ -1069,7 +1071,7 @@ function fitNote() {
 function updateDesk(state) {
   const desk = state.desk;
   const theme = themeId(desk.theme);
-  document.getElementById("desk-rounds").textContent = `今日 ${desk.rounds || 0} 轮`;
+  document.getElementById("desk-rounds").textContent = t(`今日 ${desk.rounds || 0} 轮`);
 
   if (ui.pomDial) {
     ui.pomDial.update({ theme, minutes: desk.minutes, left: desk.left, running: desk.running });
@@ -1081,7 +1083,7 @@ function updateDesk(state) {
     ui.lastPomTick = -1;
   }
   const fresh = !desk.running && desk.left >= desk.minutes * 60;
-  document.getElementById("btn-pom-toggle").textContent = desk.running ? "暂停" : fresh ? "开始" : "继续";
+  document.getElementById("btn-pom-toggle").textContent = t(desk.running ? "暂停" : fresh ? "开始" : "继续");
   document.querySelectorAll("[data-pom-min]").forEach((b) => {
     b.classList.toggle("on", Number(b.dataset.pomMin) === desk.minutes);
     b.disabled = desk.running;
@@ -1089,7 +1091,7 @@ function updateDesk(state) {
   const remind = document.getElementById("pom-remind");
   const mode = state.config.pom_remind || "smart";
   if (document.activeElement !== remind) remind.value = mode;
-  document.getElementById("pom-remind-help").textContent = POM_REMIND_HELP[mode];
+  document.getElementById("pom-remind-help").textContent = t(POM_REMIND_HELP[mode]);
 
   const tasks = desk.tasks || [];
   const doneCount = tasks.filter((t) => t.done).length;
@@ -1100,7 +1102,7 @@ function updateDesk(state) {
           (t, i) => `
       <div class="todo-item ${ui.popTodo === i ? "pop" : ""} ${t.done ? "is-done" : ""} ${desk.active_task === i && !t.done ? "is-focus" : ""}" data-tidx="${i}">
         <button class="todo-check" data-tact="toggle">${t.done ? "✓" : ""}</button>
-        <span class="todo-text">${esc(t.text)}</span>
+        <span class="todo-text">${own(esc(t.text))}</span>
         ${!t.done ? `<button class="todo-act" data-tact="focus" title="设为当前专注事项">${desk.active_task === i ? "★" : "☆"}</button>` : ""}
         <button class="todo-act" data-tact="delete" title="删除">×</button>
       </div>`
@@ -1136,7 +1138,7 @@ function updateDesk(state) {
   };
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
-    stage.innerHTML = `<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`;
+    stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
   } else {
     patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   }
@@ -1298,7 +1300,7 @@ function timelineCard(state) {
                          <div class="tl-fb-row">
                            <button class="btn-ghost" data-annotate="${selected.id}" data-alabel="correct" style="padding:4px 9px;font-size:12px;">识别准确</button>
                            <select class="field-input" data-annotate-pick="${selected.id}" style="padding:3px 6px;font-size:12px;">
-                             <option value="">改为…</option>${choices.filter((t) => t !== nameOf(selected)).map((t) => `<option>${t}</option>`).join("")}</select>
+                             <option value="">改为…</option>${choices.filter((t) => t !== nameOf(selected)).map((t) => `<option value="${t}">${t}</option>`).join("")}</select>
                          </div>`
                       : `<div><b>${esc(selected.time_label)} · ${esc(selected.title)}</b></div>
                          <div style="margin-top:4px;color:var(--muted);">${esc(selected.detail || "")}</div>`
@@ -1376,7 +1378,7 @@ const progress = (m, min, unit) => `已有 ${m?.samples || 0} ${unit}${(m?.sampl
 function renderAnalyticsView(state) {
   const host = document.getElementById("view-analytics");
   if (!host.querySelector(".analytics-grid")) {
-    host.innerHTML = `<div class="analytics-grid">
+    host.innerHTML = say(`<div class="analytics-grid">
       <div class="analytics-col">
         <section class="desk-card" data-insight="recap"></section>
         <section class="desk-card" data-insight="timeline"></section>
@@ -1385,7 +1387,7 @@ function renderAnalyticsView(state) {
         <section class="desk-card" data-insight="hours"></section>
         <div id="analytics-more" class="analytics-col"></div>
       </div>
-    </div>`;
+    </div>`);
   }
   renderInsights(state);
   const an = state.analytics;
@@ -1486,7 +1488,14 @@ function renderSettingsView(state) {
       <input type="checkbox" id="cfg-${id}" ${checked ? "checked" : ""} />
     </div>`;
 
-  host.innerHTML = `
+  host.innerHTML = say(`
+    <section class="desk-card lang-card">
+      <h3>语言</h3>
+      <div class="seg-picker" role="group" aria-label="界面语言">${LANGS.map(([id, name]) => `<button type="button" data-lang-pick="${id}" class="${id === getLang() ? "active" : ""}" translate="no" lang="${id}">${name}</button>`).join("")}</div>
+      <span class="scene-sub">带你把计时、画面分析、番茄钟、待办和摆件都设好，大约一分钟</span>
+      <button type="button" class="btn-ghost" id="btn-tour">新手教程</button>
+    </section>
+
     <section class="desk-card" style="margin-bottom:14px;">
       <div class="desk-head"><h3>外观主题</h3><small>切换界面与桌面摆件风格</small></div>
       <div class="theme-gallery" style="margin-bottom:0;">
@@ -1527,7 +1536,7 @@ function renderSettingsView(state) {
         ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
         <div class="form-row">
           <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网。没有你的城市就选最近的，或按时区估算</div></div>
-          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((g) => `<optgroup label="${g.region}">${g.names.map((n) => `<option ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("")}</select>
+          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((g) => `<optgroup label="${g.region}">${g.names.map((n) => `<option value="${n}" ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("")}</select>
         </div>
         ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
       </section>
@@ -1600,7 +1609,7 @@ function renderSettingsView(state) {
         <div class="kind-add">
           <input type="text" class="field-input" id="kind-app" list="kind-apps" maxlength="120" placeholder="选择或输入程序名" />
           <datalist id="kind-apps">${ui.apps.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
-          <select id="kind-new" aria-label="这个应用的类型">${(state.scene_choices || []).map((t) => `<option ${t === "用 AI" ? "selected" : ""}>${t}</option>`).join("")}</select>
+          <select id="kind-new" aria-label="这个应用的类型">${(state.scene_choices || []).map((t) => `<option value="${t}" ${t === "用 AI" ? "selected" : ""}>${t}</option>`).join("")}</select>
           <button type="button" class="btn-ghost" id="btn-kind-add">添加</button>
         </div>
       </section>
@@ -1629,7 +1638,7 @@ function renderSettingsView(state) {
       <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
     </section>
     <div class="save-toast" id="settings-save-msg" role="status"></div>
-  `;
+  `);
 
   renderKinds(c.app_kinds);
   host.querySelectorAll("select").forEach((sel) => {
@@ -1673,6 +1682,9 @@ function renderSettingsView(state) {
       });
       return;
     }
+    const langBtn = ev.target.closest("[data-lang-pick]");
+    if (langBtn) return chooseLang(langBtn.dataset.langPick);
+    if (ev.target.closest("#btn-tour")) return startTour();
     const layoutBtn = ev.target.closest("[data-layout-pick]");
     if (layoutBtn) {
       const res = await dispatch("save_config", { config: { home_layout: layoutBtn.dataset.layoutPick } });
@@ -1725,6 +1737,40 @@ function renderSettingsView(state) {
   };
 }
 
+/** What the system shows of the app: window titles and the tray. */
+function nameWindows() {
+  const name = appName();
+  document.title = name;
+  tauriCall("set_words", {
+    titles: { main: name, widget: `${name} · ${t("桌面摆件")}`, cue: `${name} · ${t("提醒")}` },
+    menu: [t("打开主界面"), t("显示 / 隐藏桌面摆件"), t("退出{a}", { a: name })],
+  });
+}
+
+/** Saved for all windows; this one loads again and comes back to the same page. */
+async function chooseLang(lang, tourStep = "") {
+  if (lang === getLang()) return;
+  try { sessionStorage.back = JSON.stringify([ui.view, tourStep]); } catch { /* a private window */ }
+  await performAction("save_config", { config: { lang } });
+  switchLang(lang);
+}
+
+/** The parts it points at are on the home page, so go there and open up 沉浸 for as long as it runs. */
+function startTour(step = 0) {
+  document.querySelector('[data-nav="main"]').click();
+  ui.opened = ui.state.config.home_layout === "immerse";
+  arrange();
+  openTour({
+    state: () => ui.state,
+    dispatch,
+    lang: chooseLang,
+    widget: async (open) => {
+      if (ui.inTauri) await tauriCall("toggle_widget", { open });
+      await dispatch("desk_widget_config", { widget_open: open });
+    },
+  }, step);
+}
+
 /** What the page says now, in the form the background process keeps it. */
 function settingsOnPage() {
   const el = (id) => document.getElementById(`cfg-${id}`);
@@ -1760,7 +1806,7 @@ async function saveSettings() {
 
 function settingsNote(text) {
   const note = document.getElementById("settings-save-msg");
-  note.textContent = text;
+  note.textContent = t(text);
   note.classList.add("on");
   clearTimeout(ui.noteTimer);
   ui.noteTimer = setTimeout(() => note.classList.remove("on"), 1800);
@@ -1775,16 +1821,16 @@ async function setKind(app, kind) {
 
 function renderKinds(kinds) {
   const list = Object.entries(kinds || {}).sort(([a], [b]) => a.localeCompare(b));
-  document.getElementById("kind-list").innerHTML = list
+  document.getElementById("kind-list").innerHTML = say(list
     .map(([app, kind]) => `
       <div class="form-row" data-kind-of="${esc(app)}">
-        <span class="kind-name">${esc(app)}</span>
+        <span class="kind-name">${own(esc(app))}</span>
         <span class="kind-set">
-          <select aria-label="${esc(app)} 的类型">${(ui.state?.scene_choices || []).map((t) => `<option ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select>
+          <select aria-label="${esc(app)} 的类型">${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select>
           <button type="button" class="btn-ghost" data-kind-drop="${esc(app)}" aria-label="不再指定 ${esc(app)}">×</button>
         </span>
       </div>`)
-    .join("");
+    .join(""));
 }
 
 const RESETS = {
@@ -1806,9 +1852,9 @@ function armReset(kind) {
   document.querySelectorAll("[data-reset]").forEach((b) => {
     const on = b.dataset.reset === kind;
     b.classList.toggle("is-danger", on);
-    b.textContent = on ? "确定，继续" : RESETS[b.dataset.reset].label;
+    b.textContent = t(on ? "确定，继续" : RESETS[b.dataset.reset].label);
   });
-  document.getElementById("reset-note").textContent = RESETS[kind]?.ask || "";
+  document.getElementById("reset-note").textContent = t(RESETS[kind]?.ask || "");
 }
 
 /** Swap themes with a circle that opens from the pointer. */
@@ -1832,7 +1878,7 @@ function revealFrom(ev, update) {
 }
 
 function applyState(state) {
-  if (!state) return;
+  if (!state || followLang(state.config)) return;
   ui.state = state;
   const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
@@ -1875,8 +1921,10 @@ function applyState(state) {
 }
 
 async function boot() {
+  startLang();
   buildShell();
   ui.inTauri = await isTauri();
+  nameWindows();
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
   new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
@@ -1904,10 +1952,18 @@ async function boot() {
     listen("widget-visible", (ev) => ui.state?.desk.widget_open !== ev.payload && dispatch("desk_widget_config", { widget_open: ev.payload }));
   }
 
-  if (params.has("view")) {
-    const btn = document.querySelector(`[data-nav="${params.get("view")}"]`);
+  let view = params.get("view");
+  let step = params.get("tour") ?? (state?.config?.toured === false ? 0 : "");
+  try {
+    if (sessionStorage.back) [view, step] = JSON.parse(sessionStorage.back);
+    delete sessionStorage.back;
+  } catch { /* a private window */ }
+  if (view) {
+    const btn = document.querySelector(`[data-nav="${view}"]`);
     if (btn) btn.click();
   }
+
+  if (step !== "" && state) startTour(Number(step) || 0);
 
   const refresh = async () => applyState(await fetchState());
   onPeer((msg) => msg.type === "changed" && refresh());

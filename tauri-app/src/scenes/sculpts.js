@@ -2,6 +2,7 @@
  * Desktop widgets of the newer themes, all 320 x 306. They share one set of data slots
  * (time, meta, rest, bar, tide, picon), so patchSculpt() keeps every one of them up to date.
  */
+import { t } from "../i18n.js";
 import { widgetDetails } from "./details.js";
 import { makeKit } from "./kit.js";
 import { willow } from "./trees.js";
@@ -116,7 +117,7 @@ function teaGlass(id, d) {
       ${pauseBtn(d, 278, 268, "#3f2616", "#eef0b8", "#eef0b8", `<path d="M258 186h40v58h-40z" fill="#4f7d45"/><path d="M256 180q0 -8 22 -8t22 8v9h-44z" fill="#3f6638"/><path d="M260 191q18 3 36 0M260 239q18 3 36 0" fill="none" stroke="#b8bd78" stroke-width="1.4"/>
 <rect x="267" y="198" width="22" height="36" rx="5" fill="#e3dfba"/>
 <rect x="269" y="200" width="18" height="32" rx="3" fill="none" stroke="#a59860" stroke-width=".9"/>
-<text text-anchor="middle" font-family="KaiTi,STKaiti,serif" font-size="11.5" font-weight="500" fill="#475434"><tspan x="278" y="214">龙</tspan><tspan x="278" y="227">井</tspan></text>`)}`,
+<text translate="no" text-anchor="middle" font-family="KaiTi,STKaiti,serif" font-size="11.5" font-weight="500" fill="#475434"><tspan x="278" y="214">龙</tspan><tspan x="278" y="227">井</tspan></text>`)}`,
   });
 }
 
@@ -280,6 +281,6 @@ export function patchSculpt(svg, pct, paused) {
   set(q("ring"), "stroke-dasharray", `${pct} 200`);
   set(q("picon"), "d", paused ? PLAY : PAUSE);
   const title = q("ptitle");
-  const words = paused ? "继续提醒" : "暂停提醒";
+  const words = t(paused ? "继续提醒" : "暂停提醒");
   if (title && title.textContent !== words) title.textContent = words;
 }

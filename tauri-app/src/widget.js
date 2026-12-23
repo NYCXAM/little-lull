@@ -7,6 +7,7 @@ import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
 import { wireTouch, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
+import { followLang, say, startLang, t } from "./i18n.js";
 import { fmtClock, themeId } from "./format.js";
 import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
@@ -73,7 +74,7 @@ async function dispatch(action, payload = {}) {
 }
 
 function buildStage() {
-  $("widget-root").innerHTML = `
+  $("widget-root").innerHTML = say(`
     <div class="widget-stage" id="widget-stage">
       <div class="widget-hover-bar" id="w-hover-bar">
         <button type="button" class="wh-btn" data-hact="edit" title="编辑摆件：大小、内容和顺序">✎</button>
@@ -89,7 +90,7 @@ function buildStage() {
       </div>
       <div class="w-art"><div id="w-sculpt-wrap"></div><div class="pet-host" id="w-pet"></div></div>
       <div class="widget-attachments" id="w-attachments"></div>
-    </div>`;
+    </div>`);
   new ResizeObserver(() => {
     drawTies();
     syncWindowSize();
@@ -139,7 +140,7 @@ const cardSignature = (theme, keys, desk) => `${theme}|${keys.map((k) => `${k}:$
 function buildCards(theme, keys, desk) {
   const box = $("w-attachments");
   box.className = `widget-attachments ${WORLDS[theme].attachClass}`;
-  box.innerHTML = keys
+  box.innerHTML = say(keys
     .map((k) => {
       const { layouts, label } = MODULES[k];
       const kind = layoutOf(desk, k);
@@ -153,7 +154,7 @@ function buildCards(theme, keys, desk) {
         <div class="att-body"></div>
       </div>`;
     })
-    .join("");
+    .join(""));
   st.patches = {};
   for (const card of box.children) {
     const key = card.dataset.key;
@@ -161,7 +162,8 @@ function buildCards(theme, keys, desk) {
     st.patches[key] = mountModule(key, card.querySelector(".att-body"), layoutOf(desk, key).id, {
       dispatch,
       note: (text) => {
-        if (noteEl.textContent !== text) noteEl.textContent = text;
+        const said = t(text);
+        if (noteEl.textContent !== said) noteEl.textContent = said;
       },
     });
   }
@@ -226,15 +228,15 @@ function patchEditor(desk, attached) {
   $("widget-stage").classList.toggle("is-editing", st.editing);
   $("w-hover-bar").classList.toggle("hidden", st.editing);
   if (!st.editing) return;
-  const chips = Object.keys(MODULES)
+  const chips = say(Object.keys(MODULES)
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
-    .join("");
+    .join(""));
   if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;
-  $("w-hint").textContent = attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容";
+  $("w-hint").textContent = t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容");
 }
 
 function render(state) {
-  if (!state) return;
+  if (!state || followLang(state.config)) return;
   st.state = state;
   const { desk, live } = state;
   const theme = themeId(desk.theme);
@@ -257,7 +259,7 @@ function render(state) {
   };
   if (st.theme !== theme) {
     st.theme = theme;
-    $("w-sculpt-wrap").innerHTML = renderSculpturalWidget(theme, art);
+    $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
   } else {
     patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art);
   }
@@ -379,6 +381,7 @@ function wireEvents() {
 }
 
 async function boot() {
+  startLang();
   buildStage();
   wireEvents();
   st.inTauri = await isTauri();

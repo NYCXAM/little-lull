@@ -1,4 +1,6 @@
 /** Text helpers and plain names shared by the main window, the widget and the reminder card. */
+import { say } from "./i18n.js";
+
 export const esc = (s) =>
   String(s ?? "")
     .replace(/&/g, "&amp;")
@@ -43,12 +45,12 @@ const LOAD_NAMES = {
 export const loadName = (key) => LOAD_NAMES[key] || key;
 
 const htmlCache = new WeakMap();
-/** Replace markup only when it changed, so scroll, hover and clicks survive the 1 s refresh. */
+/** Replace markup, in the reader's language, only when it changed, so scroll, hover and clicks survive the 1 s refresh. */
 export function setHTML(el, html) {
   if (htmlCache.get(el) === html) return false;
   htmlCache.set(el, html);
   const scroll = [...el.querySelectorAll("[data-keep-scroll]")].map((n) => n.scrollTop);
-  el.innerHTML = html;
+  el.innerHTML = say(html);
   el.querySelectorAll("[data-keep-scroll]").forEach((n, i) => (n.scrollTop = scroll[i] || 0));
   return true;
 }

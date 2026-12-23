@@ -4,6 +4,7 @@
  */
 import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
+import { followLang, say, startLang } from "./i18n.js";
 import { themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
 import { wireTouch, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
@@ -75,7 +76,7 @@ async function act(action, payload = {}) {
 }
 
 function render(state) {
-  if (!state) return;
+  if (!state || followLang(state.config)) return;
   currentState = state;
   const theme = themeId(state.desk.theme);
   document.body.dataset.theme = String(theme);
@@ -112,7 +113,7 @@ function render(state) {
       : prompt.debrief ? "游戏结束"
       : prompt.pre_due_note ? "现在正好有空"
       : "该休息了";
-    root.innerHTML = `
+    root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <span style="font-size:12px;font-weight:700;color:var(--accent);">${badge}</span>
@@ -126,11 +127,11 @@ function render(state) {
           <button class="btn-ghost" data-cact="snooze" style="padding:8px 10px;font-size:12px;">稍后</button>
           <button class="btn-ghost" data-cact="ignore" style="padding:8px 10px;font-size:12px;">忽略</button>
         </div>
-      </div>`;
+      </div>`);
     resetDismissTimer(14000);
   } else if (pending) {
     const mins = Math.max(1, Math.round(pending.away_s / 60));
-    root.innerHTML = `
+    root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
         <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">回到电脑</div>
         <div style="font-size:15px;font-weight:700;margin-bottom:4px;">刚才约 ${mins} 分钟没操作，是去休息了吗？</div>
@@ -139,10 +140,10 @@ function render(state) {
           <button class="btn-primary" data-cact="ret_yes" style="flex:1;padding:8px 12px;font-size:12.5px;">刚休息过</button>
           <button class="btn-ghost" data-cact="ret_no" style="padding:8px 12px;font-size:12.5px;">在看手机</button>
         </div>
-      </div>`;
+      </div>`);
     resetDismissTimer(9000);
   } else {
-    root.innerHTML = `
+    root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <span style="font-size:15px;font-weight:700;">现在眼睛累吗？</span>
@@ -152,7 +153,7 @@ function render(state) {
           ${["不累", "有点累", "很累"].map((t, i) => `<button class="btn-ghost" data-cact="eyes" data-answer="${i}" style="flex:1;padding:8px 6px;font-size:13px;">${t}</button>`).join("")}
         </div>
         <div style="font-size:11.5px;color:var(--muted);margin-top:8px;">用来检查负荷估得准不准，一天最多问两次。</div>
-      </div>`;
+      </div>`);
     clearTimeout(dismissTimer); // the bridge takes the question back by itself
   }
   fitWindow();
@@ -179,6 +180,7 @@ function wire() {
 }
 
 async function boot() {
+  startLang();
   wireTouch(() => themeId(currentState?.desk?.theme));
   wire();
   inTauri = await isTauri();

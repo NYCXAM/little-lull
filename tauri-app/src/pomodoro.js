@@ -5,6 +5,7 @@
  */
 import { playDialTick } from "./audio.js";
 import { fmtClock } from "./format.js";
+import { say, t } from "./i18n.js";
 
 export const MIN_MINUTES = 5;
 export const MAX_MINUTES = 180;
@@ -25,7 +26,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
 
   container.classList.add("pom-dial-host");
   container.classList.toggle("is-compact", compact);
-  container.innerHTML = `
+  container.innerHTML = say(`
     <svg class="pom-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="slider" tabindex="0"
          aria-label="番茄钟时长（分钟）" aria-valuemin="${MIN_MINUTES}" aria-valuemax="${MAX_MINUTES}">
       <g class="pom-deco"></g>
@@ -43,7 +44,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
       <div class="pom-digits">25:00</div>
       <div class="pom-sub">拖动调整</div>
     </div>
-  `;
+  `);
 
   const svg = container.querySelector(".pom-svg");
   const deco = container.querySelector(".pom-deco");
@@ -102,7 +103,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     laps.setAttribute("opacity", full ? 0.28 + 0.16 * (full - 1) : 0);
     knobWrap.setAttribute("transform", `rotate(${(ratio * 360).toFixed(1)} ${cx} ${cy})`);
     digits.textContent = fmtClock(shownSec);
-    sub.textContent = dragging ? `${state.minutes} 分钟` : state.running ? "专注中" : shownSec < state.minutes * 60 ? "已暂停" : "拖动调整";
+    sub.textContent = t(dragging ? `${state.minutes} 分钟` : state.running ? "专注中" : shownSec < state.minutes * 60 ? "已暂停" : "拖动调整");
     svg.setAttribute("aria-valuenow", state.minutes);
     container.classList.toggle("is-dragging", dragging);
     container.classList.toggle("is-running", state.running);

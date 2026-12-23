@@ -4,6 +4,7 @@
  * mount() builds a card body once and returns a function that patches it every second.
  */
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
+import { own, say, t } from "./i18n.js";
 import { esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
@@ -45,10 +46,10 @@ function mountPomodoro(body, kind, { dispatch, note }) {
   const step = (d) => `<button type="button" class="btn-ghost wm-icon" data-pom-step="${d}" title="${d < 0 ? "减" : "加"} 5 分钟">${d < 0 ? "−" : "+"}</button>`;
   const toggle = `<button type="button" class="btn-primary" data-wmod="pom_toggle"></button>`;
   const reset = `<button type="button" class="btn-ghost wm-icon" data-wmod="pom_reset" title="重新开始">↺</button>`;
-  body.innerHTML =
+  body.innerHTML =say(
     kind === "ring" ? `<div class="wm-dial"></div><div class="wm-btns">${toggle}${reset}</div>`
     : kind === "line" ? `<div class="wm-line"><b class="wm-num" data-t></b><div class="wm-bar"><i></i></div>${step(-5)}${step(5)}${reset}${toggle}</div>`
-    : `<b class="wm-num is-big" data-t></b><div class="wm-btns">${step(-5)}${toggle}${step(5)}</div>`;
+    : `<b class="wm-num is-big" data-t></b><div class="wm-btns">${step(-5)}${toggle}${step(5)}</div>`);
   const dial = kind === "ring"
     ? mountPomodoroDial(body.querySelector(".wm-dial"), { compact: true, onSetMinutes: (minutes) => dispatch("desk_pom_set", { minutes }) })
     : null;
@@ -62,7 +63,7 @@ function mountPomodoro(body, kind, { dispatch, note }) {
     desk = state.desk;
     const fresh = !desk.running && desk.left >= desk.minutes * 60;
     note(desk.rounds ? `今日 ${desk.rounds} 轮` : "");
-    button.textContent = desk.running ? "暂停" : fresh ? "开始" : "继续";
+    button.textContent = t(desk.running ? "暂停" : fresh ? "开始" : "继续");
     dial?.update({ theme: themeId(desk.theme), minutes: desk.minutes, left: desk.left, running: desk.running });
     if (dial) return;
     body.querySelector("[data-t]").textContent = fmtClock(desk.left);
@@ -76,7 +77,7 @@ function mountPomodoro(body, kind, { dispatch, note }) {
 function mountTodo(body, kind, { note }) {
   const row = (t, i) => `<div class="todo-item ${t.done ? "is-done" : ""}" data-wtidx="${i}">
     <button type="button" class="todo-check" data-wmod="todo_toggle">${t.done ? "✓" : ""}</button>
-    <span class="todo-text">${esc(t.text)}</span></div>`;
+    <span class="todo-text">${own(esc(t.text))}</span></div>`;
   if (kind === "one") {
     return (state) => {
       const { tasks = [], active_task: star } = state.desk;
@@ -86,9 +87,9 @@ function mountTodo(body, kind, { note }) {
       setHTML(body, i < 0 ? `<div class="wm-sub">都做完了</div>` : row(tasks[i], i));
     };
   }
-  body.innerHTML = `<div class="todo-input-row"><input type="text" class="field-input" id="w-todo-inp" placeholder="记一件事" maxlength="80" />
+  body.innerHTML =say( `<div class="todo-input-row"><input type="text" class="field-input" id="w-todo-inp" placeholder="记一件事" maxlength="80" />
     <button type="button" class="btn-ghost wm-icon" data-wmod="todo_add" title="添加">+</button></div>
-    <div class="wm-todos"></div><div class="wm-foot"></div>`;
+    <div class="wm-todos"></div><div class="wm-foot"></div>`);
   const list = body.querySelector(".wm-todos");
   const foot = body.querySelector(".wm-foot");
   return (state, { undo }) => {
@@ -102,8 +103,8 @@ function mountTodo(body, kind, { note }) {
 }
 
 function mountNote(body, _kind, { dispatch }) {
-  body.innerHTML = `<textarea class="quick-note" id="w-note" placeholder="记点什么…"></textarea>
-    <div class="note-grip" title="拖动调整高度，双击恢复自动"></div>`;
+  body.innerHTML =say( `<textarea class="quick-note" id="w-note" placeholder="记点什么…"></textarea>
+    <div class="note-grip" title="拖动调整高度，双击恢复自动"></div>`);
   const area = body.firstElementChild;
   const grip = body.lastElementChild;
   let timer = 0;
@@ -218,12 +219,12 @@ function mountMix(body, kind) {
 }
 
 function mountRest(body, kind) {
-  body.innerHTML = `<div class="wm-rest ${kind === "row" ? "is-row" : ""}"><div><b data-n></b><span data-s></span></div>
+  body.innerHTML =say( `<div class="wm-rest ${kind === "row" ? "is-row" : ""}"><div><b data-n></b><span data-s></span></div>
     <div class="wm-btns"><button type="button" class="btn-primary" data-wact="start_rest">开始</button>
-    <button type="button" class="btn-ghost" data-wmod="replace">换一个</button></div></div>`;
+    <button type="button" class="btn-ghost" data-wmod="replace">换一个</button></div></div>`);
   return ({ live }) => {
-    body.querySelector("[data-n]").textContent = live.choice?.name || "室内远眺";
-    body.querySelector("[data-s]").textContent = `${live.choice?.seconds || 60} 秒`;
+    body.querySelector("[data-n]").textContent = t(live.choice?.name || "室内远眺");
+    body.querySelector("[data-s]").textContent = t(`${live.choice?.seconds || 60} 秒`);
   };
 }
 

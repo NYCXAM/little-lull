@@ -1,7 +1,7 @@
 // Opens the real pages (vite build, demo data) in a hidden Edge and talks to it over its debugging port.
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { build } from "vite";
@@ -11,12 +11,16 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 export const hasBrowser = Boolean(EDGE);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launch() {
+/** The app's pages; with `site`, the product page with the app under demo/, the way `npm run site` lays them out. */
+export async function launch({ site: withSite = false } = {}) {
   const work = mkdtempSync(join(tmpdir(), "eyecare-pages-"));
   const root = join(work, "dist");
-  await build({ root: resolve(import.meta.dirname, ".."), logLevel: "error", build: { outDir: root } });
+  const app = resolve(import.meta.dirname, "..");
+  if (withSite) await build({ configFile: resolve(app, "../site/vite.config.js"), logLevel: "error", build: { outDir: root } });
+  await build({ root: app, base: "./", logLevel: "error", build: { outDir: withSite ? join(root, "demo") : root } });
   const server = http.createServer((req, res) => {
-    const file = resolve(root, "." + new URL(req.url, "http://x").pathname);
+    const path = new URL(req.url, "http://x").pathname;
+    const file = resolve(root, "." + path + (path.endsWith("/") ? "index.html" : ""));
     if (!file.startsWith(root) || !existsSync(file)) return res.writeHead(404).end();
     res.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(readFileSync(file));
   });
@@ -25,7 +29,7 @@ export async function launch() {
   const profile = join(work, "profile");
   // Without the second line Edge starts itself again as another process, which would outlive the test.
   const edge = spawn(EDGE, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
-    "--edge-skip-compat-layer-relaunch", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
+    "--edge-skip-compat-layer-relaunch", "--lang=zh-CN", "--accept-lang=zh-CN", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
   process.on("exit", () => edge.kill());
   const portFile = join(profile, "DevToolsActivePort");
   while (!existsSync(portFile) || !readFileSync(portFile, "utf8").includes("\n")) await sleep(50);
@@ -75,6 +79,11 @@ export async function launch() {
           await mouse("mousePressed", x, y);
           await mouse("mouseReleased", x, y);
           await sleep(60);
+        },
+        /** A PNG of what is on screen, for looking at by hand. */
+        async shot(file) {
+          const { data } = await send("Page.captureScreenshot", { format: "png" });
+          writeFileSync(file, Buffer.from(data, "base64"));
         },
         async key(key, code) {
           for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });

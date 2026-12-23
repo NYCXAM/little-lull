@@ -5,6 +5,7 @@
  */
 
 import { fmtDur, themeId } from "./format.js";
+import { getLang, t } from "./i18n.js";
 
 let _tauriInvoke = null;
 let _bridge = { port: 0, token: "", ready: false, baseUrl: "" };
@@ -240,12 +241,12 @@ function buildDemoState() {
       holding: false,
       widget_open: false,
       tasks: [
-        { text: "写完周报", done: false, rounds: 1 },
-        { text: "回邮件", done: true, rounds: 2 },
-        { text: "订回杭州的机票", done: false, rounds: 0 },
+        { text: t("写完周报"), done: false, rounds: 1 },
+        { text: t("回邮件"), done: true, rounds: 2 },
+        { text: t("订回杭州的机票"), done: false, rounds: 0 },
       ],
       active_task: 0,
-      note: "晚间写代码记得调低屏幕亮度，每完成一轮番茄钟顺便远眺 70 秒。",
+      note: t("晚间写代码记得调低屏幕亮度，每完成一轮番茄钟顺便远眺 70 秒。"),
       minutes: 25,
       left: 1500,
       running: false,
@@ -286,15 +287,15 @@ function buildDemoState() {
       },
       peak_30: null,
       recap_daily: [
-        "今日平均连续用眼 23 分钟，比近 7 天均值减少 5 分钟。",
-        "今天看小字较多（占 42%），休息时更适合看看远处。",
-        "「游戏结束后」提醒你，你最愿意休息（82%，11 次）。",
+        "今天平均每次连续用眼 23 分钟，比近 7 天平均减少了 5 分钟。",
+        "今天有 42% 的时间在看密集文字，休息时多看看远处。",
+        "「游戏结束后」提醒你最容易接受（11 次里有 9 次去休息了）。",
       ],
       recap_weekly: [
-        "本周平均连续使用时间比上周减少 7 分钟（31 分 → 24 分）。",
-        "晚上看偏亮画面的时间比上周减少 9%（现在占 34%）。",
-        "「游戏结束后」提醒你最愿意休息（82%），「到时间直接提醒」最不愿意（31%）。",
-        "本周 94% 的休息都休息够了（比上周 +8%）。",
+        "本周平均每次连续用眼比上周减少了 7 分钟（31 分 → 24 分）。",
+        "晚上看偏亮画面的时间比上周变少了（43% → 34%）。",
+        "「游戏结束后」提醒你最容易接受（82%），「到时间直接提醒」最不容易（31%）。",
+        "本周开始的休息里，有 94% 休息够了时间（上周 86%）。",
       ],
       timeline_round: [
         {
@@ -336,7 +337,7 @@ function buildDemoState() {
       },
     },
     config: {
-      adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 600, cooldown_s: 900,
+      lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 600, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
       visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
@@ -465,6 +466,8 @@ function applyDemoAction(action, p = {}) {
     if ("widget_open" in p) s.desk.widget_open = Boolean(p.widget_open);
   } else if (action === "desk_sound_toggle") {
     s.desk.sound = !s.desk.sound;
+  } else if (action === "toggle_capture") {
+    s.signals.capture_requested = !s.signals.capture_requested;
   } else if (action === "toggle_pause") {
     s.live.paused = !s.live.paused;
   } else if (action === "set_focus") {
