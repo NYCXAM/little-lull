@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
-from eyecare.core.daylight import options
+from eyecare.core.daylight import ZONES, options
 from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.focus import LABEL, classify
 from eyecare.core.scenes import CHOICES
@@ -36,6 +36,8 @@ def validate(c):
     kinds = c.get("app_kinds", {})
     if type(kinds) is not dict or not all(type(k) is str and k == k.casefold() and v in CHOICES for k, v in kinds.items()):
         raise ValueError("app_kinds")
+    if c.get("zone", "") not in ("", *ZONES):
+        raise ValueError("zone")
     off = c.get("app_off", {})
     if type(off) is not dict or not all(type(k) is str and k == k.casefold() and type(v) is list and set(v) <= set(APP_OFF) for k, v in off.items()):
         raise ValueError("app_off")

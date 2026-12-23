@@ -4,8 +4,7 @@ import json
 import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
-from eyecare.core.daylight import MOVED, options
-from eyecare.core.dimmer import DIM_MAX
+from eyecare.core.daylight import CITY_ZONE, options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
 from eyecare.core.focus import classify, LABEL
@@ -37,9 +36,9 @@ def defaults():
     c.update(startup=False,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
-             presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=DIM_MAX,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+             presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
+             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
              lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
         a["day"]=True
@@ -88,7 +87,7 @@ def upgrade(saved):
     # A one-title opt-in does not authorize overlays on other games.
     c.pop("sf6_cue",None)
     c.pop("home_time",None)
-    c["city"]=MOVED.get(c["city"],c["city"])
+    if city:=c.pop("city",""):c["zone"]=CITY_ZONE.get(city,"")  # the sun goes by time zone now
     c["min_break_s"]=min(c["min_break_s"],c["max_break_s"])
     return c
 

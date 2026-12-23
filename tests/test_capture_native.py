@@ -48,7 +48,7 @@ class Regions(unittest.TestCase):
         for paper,ink in ((255,40),(38,200)):  # a white page and a dark one
             row=bytes([ink]*8+[paper]*24)*160
             page=b"".join(row if y%24<10 else bytes([paper])*5120 for y in range(720))
-            plain,dim,less=[texture(1280,720,shade(page,k),dim=round(k*1000)%1000) for k in (1,.7,.85)]
+            plain,dim,less=[texture(1280,720,shade(page,k),dim=round(k*1000)%1000) for k in (1,.5,.75)]
             a,b,c,again=analyze(plain,dim,less,less)
             for i in (0,1,2,3,4,5,6,7,8,10):self.assertAlmostEqual(a[i],b[i],delta=.02,msg=f"{paper} {i}")
             self.assertGreater(a[7],.5)

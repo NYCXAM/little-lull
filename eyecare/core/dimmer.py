@@ -1,7 +1,7 @@
 """How much darker the whole screen should be right now. Decides only; the platform does the dimming."""
 from eyecare.core.vision import unit
 
-DIM_MAX=30  # percent; the user may choose less, never more
+DIM_MAX=50  # percent; the most the user may choose, 30 until then
 DARKER,LIGHTER,RETURN=.004,.01,.03  # change per second: unnoticed, a little quicker, back from an app that is left alone
 PREVIEW_S=4
 
@@ -19,7 +19,7 @@ def wanted(*,night,dark,load,page=None,monitor=None,room=None):
 
 
 class Dimming:
-    """Follows what is wanted slowly enough not to be seen. `shown` is the share of light taken away (0-0.3)."""
+    """Follows what is wanted slowly enough not to be seen. `shown` is the share of light taken away (0-0.5)."""
     def __init__(self):
         self.level=self.target=self.shown=0.
         self.page=None

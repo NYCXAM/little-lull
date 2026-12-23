@@ -285,13 +285,13 @@ test("pages", opts, async (t) => {
     await nav("settings");
     await sleep(150);
     assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value]`), [false, "45"]);
-    // One app's own switches: starts without reminders, each switch by itself, adding it twice changes nothing
+    // One app's own switches: starts with nothing off, each switch by itself, adding it twice changes nothing
     const offs = `[...document.querySelectorAll("[data-off-of]")].map((e) => [e.dataset.offOf, ...[...e.querySelectorAll("[aria-pressed=true]")].map((b) => b.dataset.offSwitch)])`;
     const add = (name) => page.run(`(() => { document.getElementById("off-app").value = "${name}"; document.getElementById("btn-off-add").click(); })()`);
     await add("Zoom");
     await sleep(120);
-    assert.deepEqual(await page.run(offs), [["zoom.exe", "remind"]]);
-    for (const k of ["dim", "watch", "remind"]) {
+    assert.deepEqual(await page.run(offs), [["zoom.exe"]]);
+    for (const k of ["remind", "dim", "watch", "remind"]) {
       await page.run(`document.querySelector('[data-off-switch="${k}"]').click()`);
       await sleep(120);
     }
@@ -304,15 +304,18 @@ test("pages", opts, async (t) => {
     await page.run(`document.querySelector("[data-off-drop]").click()`);
     await sleep(120);
     assert.deepEqual(await page.run(offs), []);
-    // An app's kind: add, change, take away
-    const kinds = `[...document.querySelectorAll("[data-kind-of]")].map((e) => [e.dataset.kindOf, e.querySelector("select").value])`;
-    await page.run(`(() => { document.getElementById("kind-app").value = "claude.exe"; document.getElementById("btn-kind-add").click(); })()`);
+    // Its kind sits in the same row: set, change, leave to the guess again, and gone with the row
+    const kinds = `[...document.querySelectorAll("[data-kind-of]")].map((e) => [e.dataset.kindOf, e.value])`;
+    const pick = (kind) => page.run(`(() => { const e = document.querySelector("[data-kind-of]"); e.value = "${kind}"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await add("claude.exe");
     await sleep(120);
-    assert.deepEqual(await page.run(kinds), [["claude.exe", "用 AI"]]);
-    await page.run(`(() => { const e = document.querySelector("[data-kind-of] select"); e.value = "写代码"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
-    await sleep(120);
-    assert.deepEqual(await page.run(kinds), [["claude.exe", "写代码"]]);
-    await page.run(`document.querySelector("[data-kind-drop]").click()`);
+    assert.deepEqual(await page.run(kinds), [["claude.exe", ""]]);
+    for (const kind of ["用 AI", "写代码", "", "写代码"]) {
+      await pick(kind);
+      await sleep(120);
+      assert.deepEqual(await page.run(kinds), [["claude.exe", kind]]);
+    }
+    await page.run(`document.querySelector("[data-off-drop]").click()`);
     await sleep(120);
     assert.deepEqual(await page.run(kinds), []);
     // The same from the main page: correct it once, then make it hold

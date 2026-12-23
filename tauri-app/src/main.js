@@ -420,10 +420,7 @@ function wireStaticEvents() {
     if (nav.dataset.nav !== ui.view) playNav(themeId(ui.state?.desk?.theme), tabs.indexOf(nav.dataset.nav) - tabs.indexOf(ui.view));
     ui.view = nav.dataset.nav;
     if (ui.state) arrange();
-    document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === ui.view));
-    document.getElementById("view-main").classList.toggle("hidden", ui.view !== "main");
-    document.getElementById("view-analytics").classList.toggle("hidden", ui.view !== "analytics");
-    document.getElementById("view-settings").classList.toggle("hidden", ui.view !== "settings");
+    showOnly(ui.view);
     replay(document.getElementById(`view-${ui.view}`), "view-enter");
     if (ui.view === "analytics" && ui.state) renderAnalyticsView(ui.state);
     if (ui.view !== "settings") growBars(true);
@@ -1563,8 +1560,8 @@ function renderSettingsView(state) {
         ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
         ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
         <div class="form-row">
-          <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网。没有你的城市就选最近的，或按时区估算</div></div>
-          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((g) => `<optgroup label="${g.region}">${g.names.map((n) => `<option value="${n}" ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("")}</select>
+          <div><div>时区</div><div class="scene-sub">用来估算日出日落，不联网。自动就是跟随电脑，也可以自己选</div></div>
+          <select id="cfg-zone"><option value="">${state.sky?.local.here ? `自动（${state.sky.local.here}）` : "自动"}</option>${(state.zones || []).map((z) => `<option value="${z.id}" ${c.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>
         </div>
         ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
       </section>
@@ -1633,7 +1630,7 @@ function renderSettingsView(state) {
       <section class="desk-card">
         <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
         ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
-        ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 30, 5, "%")}
+        ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
         ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
         <div class="form-row">
           <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
@@ -1641,24 +1638,14 @@ function renderSettingsView(state) {
         </div>
       </section>
 
-      <section class="desk-card">
-        <div class="desk-head"><h3>应用类型</h3><small>总是认错时，在这里直接指定</small></div>
-        <div class="scene-sub" style="margin-bottom:4px;">指定后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
-        <div id="kind-list"></div>
-        <div class="kind-add">
-          <input type="text" class="field-input" id="kind-app" list="kind-apps" maxlength="120" placeholder="选择或输入程序名" />
-          <datalist id="kind-apps">${ui.apps.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
-          <select id="kind-new" aria-label="这个应用的类型">${(state.scene_choices || []).map((t) => `<option value="${t}" ${t === "用 AI" ? "selected" : ""}>${t}</option>`).join("")}</select>
-          <button type="button" class="btn-ghost" id="btn-kind-add">添加</button>
-        </div>
-      </section>
-
       <section class="desk-card wide-card">
-        <div class="desk-head"><h3>单独设置应用</h3><small>点亮的就是在这个应用里关掉的</small></div>
+        <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
         <div class="scene-sub" style="margin-bottom:4px;">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。</div>
+        <div class="scene-sub" style="margin-bottom:4px;">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         <div id="off-list"></div>
         <div class="kind-add">
-          <input type="text" class="field-input" id="off-app" list="kind-apps" maxlength="120" placeholder="选择或输入程序名" />
+          <input type="text" class="field-input" id="off-app" list="off-apps" maxlength="120" placeholder="选择或输入程序名" />
+          <datalist id="off-apps">${ui.apps.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
           <button type="button" class="btn-ghost" id="btn-off-add">添加</button>
         </div>
         ${
@@ -1683,8 +1670,7 @@ function renderSettingsView(state) {
     <div class="save-toast" id="settings-save-msg" role="status"></div>
   `);
 
-  renderKinds(c.app_kinds);
-  renderOff(c.app_off);
+  renderApps(c);
   showDimming(state);
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
@@ -1706,14 +1692,9 @@ function renderSettingsView(state) {
   });
 
   host.onchange = async (ev) => {
-    const row = ev.target.closest("[data-kind-of]");
-    if (row) return setKind(row.dataset.kindOf, ev.target.value);
+    if (ev.target.dataset.kindOf) return setKind(ev.target.dataset.kindOf, ev.target.value);
     if (ev.target.id.startsWith("cfg-") && ev.target.id !== "cfg-sound_preset") saveSettings();
   };
-  document.getElementById("kind-app").addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && !ev.isComposing) document.getElementById("btn-kind-add").click();
-  });
-
   document.getElementById("off-app").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && !ev.isComposing) document.getElementById("btn-off-add").click();
   });
@@ -1768,13 +1749,6 @@ function renderSettingsView(state) {
       return;
     }
     if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
-    const drop = ev.target.closest("[data-kind-drop]");
-    if (drop) return setKind(drop.dataset.kindDrop, "");
-    if (ev.target.closest("#btn-kind-add")) {
-      const app = document.getElementById("kind-app");
-      if (app.value.trim() && (await setKind(app.value.trim(), document.getElementById("kind-new").value))) app.value = "";
-      return;
-    }
     if (ev.target.closest("#btn-test-sound")) {
       previewSound();
       return;
@@ -1804,10 +1778,24 @@ function nameWindows() {
   });
 }
 
+function showOnly(view) {
+  document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === view));
+  for (const id of ["main", "analytics", "settings"]) document.getElementById(`view-${id}`).classList.toggle("hidden", id !== view);
+}
+
+/** What was on show before the page loaded again for another language: page, tour step, scroll, colours. Read once. */
+function takeBack() {
+  try {
+    const back = JSON.parse(sessionStorage.back || "null");
+    delete sessionStorage.back;
+    return back;
+  } catch { return null; /* a private window */ }
+}
+
 /** Saved for all windows; this one loads again and comes back to the same page. */
 async function chooseLang(lang, tourStep = "") {
   if (lang === getLang()) return;
-  try { sessionStorage.back = JSON.stringify([ui.view, tourStep]); } catch { /* a private window */ }
+  try { sessionStorage.back = JSON.stringify({ view: ui.view, step: tourStep, top: document.querySelector(".view-scroll").scrollTop, look: { ...document.body.dataset } }); } catch { /* a private window */ }
   await performAction("save_config", { config: { lang } });
   switchLang(lang);
 }
@@ -1841,7 +1829,7 @@ function settingsOnPage() {
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
-    ...Object.fromEntries(["strategy", "pom_remind", "city", "backlight"].map((k) => [k, el(k).value])),
+    ...Object.fromEntries(["strategy", "pom_remind", "zone", "backlight"].map((k) => [k, el(k).value])),
     ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max"].map((k) => [k, num(k)])),
     fps: Number(el("fps").value),
     adaptive_s: target,
@@ -1868,51 +1856,42 @@ function settingsNote(text) {
   ui.noteTimer = setTimeout(() => note.classList.remove("on"), 1800);
 }
 
-async function setKind(app, kind) {
-  const res = await dispatch("set_app_kind", { app, kind });
-  settingsNote(res?.ok === false ? "这个程序名用不了" : "已自动保存");
-  renderKinds(ui.state?.config?.app_kinds);
-  return res?.ok !== false;
-}
-
-function renderKinds(kinds) {
-  const list = Object.entries(kinds || {}).sort(([a], [b]) => a.localeCompare(b));
-  document.getElementById("kind-list").innerHTML = say(list
-    .map(([app, kind]) => `
-      <div class="form-row" data-kind-of="${esc(app)}">
-        <span class="kind-name">${own(esc(app))}</span>
-        <span class="kind-set">
-          <select aria-label="${esc(app)} 的类型">${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select>
-          <button type="button" class="btn-ghost" data-kind-drop="${esc(app)}" aria-label="不再指定 ${esc(app)}">×</button>
-        </span>
-      </div>`)
-    .join(""));
-}
-
 // What can be switched off for one app, in the order shown.
 const OFF = [["remind", "不提醒"], ["watch", "不检测"], ["dim", "不调亮度"]];
 
-async function setOff(app, off) {
-  const res = await dispatch("set_app_off", { app, off });
+async function setApp(action, payload) {
+  const res = await dispatch(action, payload);
   settingsNote(res?.ok === false ? "这个程序名用不了" : "已自动保存");
-  renderOff(ui.state?.config?.app_off);
+  renderApps(ui.state?.config);
   return res?.ok !== false;
 }
 
-/** A new app starts without reminders; one already listed keeps its switches. */
-function addOff(name) {
-  const app = name.toLowerCase().replace(/^[^.]+$/, "$&.exe");
-  return setOff(app, ui.state?.config?.app_off?.[app] || ["remind"]);
+/** An empty kind leaves it to the guess again; the app stays listed with its switches. */
+async function setKind(app, kind) {
+  if (!ui.state?.config?.app_off?.[app]) await dispatch("set_app_off", { app, off: [] });
+  return setApp("set_app_kind", { app, kind });
 }
 
-function renderOff(apps) {
-  const list = Object.entries(apps || {}).sort(([a], [b]) => a.localeCompare(b));
-  document.getElementById("off-list").innerHTML = say(list
-    .map(([app, off]) => `
-      <div class="form-row" data-off-of="${esc(app)}">
+const setOff = (app, off) => setApp("set_app_off", { app, off });
+
+/** A new app is only listed; one already there keeps its switches. */
+function addOff(name) {
+  const app = name.toLowerCase().replace(/^[^.]+$/, "$&.exe");
+  return setOff(app, ui.state?.config?.app_off?.[app] || []);
+}
+
+/** Every app with something of its own: what it is, and what is switched off in it. */
+function renderApps(c) {
+  const kinds = c?.app_kinds || {};
+  const off = c?.app_off || {};
+  document.getElementById("off-list").innerHTML = say([...new Set([...Object.keys(kinds), ...Object.keys(off)])]
+    .sort((a, b) => a.localeCompare(b))
+    .map((app) => `
+      <div class="form-row app-row" data-off-of="${esc(app)}">
         <span class="kind-name">${own(esc(app))}</span>
         <span class="kind-set">
-          ${OFF.map(([k, name]) => `<button type="button" class="chip-toggle ${off.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${off.includes(k)}">${name}</button>`).join("")}
+          <select data-kind-of="${esc(app)}" aria-label="${esc(app)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
+          ${OFF.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
           <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(app)}">×</button>
         </span>
       </div>`)
@@ -1928,7 +1907,7 @@ function showDimming(state) {
 const RESETS = {
   reset_config: {
     label: "恢复默认设置",
-    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、应用类型、单独设置的应用和屏幕分析授权都会保留。",
+    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、单独设置的应用和屏幕分析授权都会保留。",
     done: "已恢复默认设置",
   },
   reset_learning: {
@@ -2015,7 +1994,10 @@ function applyState(state) {
 
 async function boot() {
   startLang();
+  const back = takeBack();
+  if (back) Object.assign(document.body.dataset, back.look); // no other colours and no other page in between
   buildShell();
+  if (back) showOnly((ui.view = back.view));
   ui.inTauri = await isTauri();
   nameWindows();
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
@@ -2044,11 +2026,14 @@ async function boot() {
 
   let view = params.get("view");
   let step = params.get("tour") ?? (state?.config?.toured === false ? 0 : "");
-  try {
-    if (sessionStorage.back) [view, step] = JSON.parse(sessionStorage.back);
-    delete sessionStorage.back;
-  } catch { /* a private window */ }
-  if (view) {
+  if (back) {
+    step = back.step;
+    if (back.view === "settings" && state) {
+      ui.apps = await fetchOpenApps();
+      renderSettingsView(state);
+    }
+    document.querySelector(".view-scroll").scrollTop = back.top;
+  } else if (view) {
     const btn = document.querySelector(`[data-nav="${view}"]`);
     if (btn) btn.click();
   }

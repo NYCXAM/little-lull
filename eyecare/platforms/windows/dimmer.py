@@ -8,7 +8,7 @@ import threading
 import time
 import winreg
 
-DARKEST=.7
+DARKEST=.5
 STEP_S=.04
 SILENT_S=15  # without a word from the app for this long the picture goes back to normal
 Matrix=c.c_float*25

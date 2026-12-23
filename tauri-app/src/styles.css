@@ -859,7 +859,9 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .kind-add { display: flex; gap: 6px; margin-top: 10px; }
 .kind-add select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--wash); }
 .kind-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kind-set { display: flex; gap: 6px; flex-shrink: 0; }
+.kind-set { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+.app-row { flex-wrap: wrap; }
+.app-row .kind-set { flex-wrap: wrap; flex-shrink: 1; justify-content: flex-end; margin-left: auto; }
 .kind-set .btn-ghost { padding: 4px 9px; }
 .wide-card { grid-column: 1 / -1; }
 

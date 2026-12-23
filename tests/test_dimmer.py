@@ -40,7 +40,7 @@ class Wanted(unittest.TestCase):
 
 class Following(unittest.TestCase):
     def setUp(self):
-        self.c = defaults() | dict(auto_dim=True)
+        self.c = defaults() | dict(auto_dim=True, dim_max=DIM_MAX)
         self.d = Dimming()
 
     def test_comes_slowly_and_stops_at_the_limit(self):
@@ -54,18 +54,29 @@ class Following(unittest.TestCase):
         run(self.d, self.c, 300, page=1.)
         self.assertEqual(run(self.d, self.c, 1, hold="full"), [0])
         self.assertEqual(self.d.state, "full")
-        self.assertAlmostEqual(run(self.d, self.c, 12)[-1], .3)
+        self.assertAlmostEqual(run(self.d, self.c, 20)[-1], .5)
         self.assertEqual(run(self.d, self.c, 1, hold="off"), [0])
         self.assertLess(run(self.d, self.c, 5)[-1], .03)  # switched on anew, it starts from nothing
 
     def test_flipping_between_light_and_dark_windows_does_not_pump(self):
         run(self.d, self.c, 300, page=.5)
         shown = [self.d.tick(self.c, **SEEN, page=(.9 if i // 5 % 2 else .1)) for i in range(200)][60:]
-        self.assertLess(max(shown) - min(shown), .06)
+        self.assertLess(max(shown) - min(shown), .1)
+        self.assertLess(max(abs(b - a) for a, b in zip(shown, shown[1:])), .011)  # nothing that looks like a blink
+
+    def test_reading_its_own_darkened_picture_does_not_make_it_swing(self):
+        for page in (.35, .7, .97):  # 256 steps of grey, darkened by us, then scaled back with the matrix's three digits
+            d, seen = Dimming(), []
+            for i in range(400):
+                left = 1 - d.shown
+                read = min(1, round((page + .01 * (-1) ** i) * left * 255) / 255 / (round(left, 3) or 1))
+                seen.append(d.tick(self.c, **SEEN, page=read))
+            self.assertEqual(len(set(seen[250:])), 1, page)
+            self.assertEqual(seen, sorted(seen))
 
     def test_preview_shows_the_most_for_a_moment(self):
         self.d.preview = 4
-        self.assertEqual(run(self.d, self.c, 5, hold="off"), [.3] * 4 + [0])
+        self.assertEqual(run(self.d, self.c, 5, hold="off"), [.5] * 4 + [0])
 
 
 class FakeMag:
@@ -102,7 +113,7 @@ class Matrix(unittest.TestCase):
 
     def test_glides_within_bounds_and_leaves_no_trace(self):
         self.d.set(.9)  # far too much
-        self.until(lambda: abs(self.mag.now[0] - .7) < .001)
+        self.until(lambda: abs(self.mag.now[0] - .5) < .001)
         self.assertGreater(len(self.mag.log), 10)
         self.assertEqual(self.mag.log, sorted(self.mag.log, reverse=True))
         self.d.close()
@@ -184,7 +195,7 @@ class InTheApp(unittest.TestCase):
         self.assertEqual(m.c["app_off"], {"obs64.exe": []})
         c.perform("set_app_off", dict(app="obs64.exe", off=None))
         self.assertEqual(m.c["app_off"], {})
-        for bad in (dict(dim_max=40), dict(auto_dim=1), dict(app_off={"X.exe": []}), dict(app_off={"x.exe": ["y"]})):
+        for bad in (dict(dim_max=55), dict(auto_dim=1), dict(app_off={"X.exe": []}), dict(app_off={"x.exe": ["y"]})):
             with self.assertRaises(ValueError):
                 validate(defaults() | bad)
 

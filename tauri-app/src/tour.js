@@ -61,9 +61,9 @@ const STEPS = [
   {
     title: "最后几个习惯",
     text: "",
-    body: ({ config, sound_presets: sounds = [], cities = [] }) =>
+    body: ({ config, sound_presets: sounds = [], zones = [], sky }) =>
       field("提醒的声音", `<span class="tour-row"><select data-change="sound">${sounds.map((p) => `<option value="${p.code}" ${config.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select><button type="button" class="btn-ghost" data-listen>试听</button></span>`)
-      + field("你在哪座城市", `<select data-change="city"><option value="">按时区估算</option>${cities.map((g) => `<optgroup label="${g.region}">${g.names.map((n) => `<option value="${n}" ${config.city === n ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("")}</select>`)
+      + field("时区", `<select data-change="zone"><option value="">${sky?.local.here ? `自动（${sky.local.here}）` : "自动"}</option>${zones.map((z) => `<option value="${z.id}" ${config.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>`)
       + `<div class="tour-ticks">${tick("startup", "开机时自动启动", config.startup, "安静地待在托盘里")}
         ${tick("post_game", "打完一局游戏后建议休息", config.post_game !== false, "游戏进行中不会弹窗")}
         ${tick("pet", "显示小动物", config.pet !== false, "你坐久了它会打哈欠")}</div>`,
@@ -181,7 +181,7 @@ export function openTour(app, from = 0) {
     if (change === "sound") {
       await app.dispatch("desk_set_sound", { preset: ev.target.value });
       playCueMelody(app.state().config, "start", { force: true });
-    } else if (change === "city") await app.dispatch("save_config", { config: { city: ev.target.value } });
+    } else if (change === "zone") await app.dispatch("save_config", { config: { zone: ev.target.value } });
     else if (key === "widget") await app.widget(ev.target.checked);
     else if (key) await app.dispatch("save_config", { config: { [key]: ev.target.checked } });
   });

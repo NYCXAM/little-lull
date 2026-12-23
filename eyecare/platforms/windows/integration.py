@@ -69,3 +69,12 @@ def notification_state():
         return Availability.BLOCKED
     return {2: Availability.BUSY, 3: Availability.FULLSCREEN,
             5: Availability.AVAILABLE}.get(state.value, Availability.BLOCKED)
+
+
+def time_zone():
+    """Windows' name for the zone the computer is set to, the same in every language."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation") as key:
+            return winreg.QueryValueEx(key,"TimeZoneKeyName")[0].split("\0")[0]
+    except OSError:
+        return ""

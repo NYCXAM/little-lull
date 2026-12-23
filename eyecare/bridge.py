@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.audio import PRESET_LABELS, audible
-from eyecare.core.daylight import REGIONS, daylight, options, sky
+from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming
 from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
@@ -96,7 +96,13 @@ class HeadlessController:
         self.desk_path = self.data_dir / "desk.json"
 
         now = datetime.now().replace(microsecond=0)
-        c = upgrade(read(self.pref_path)) if (not testing and self.pref_path.exists()) else defaults()
+        saved = read(self.pref_path) if (not testing and self.pref_path.exists()) else None
+        c = upgrade(saved) if saved else defaults()
+        if self.backend:
+            zone = self.backend.time_zone()
+            settle(zone)
+            if saved and saved.get("city") and c["zone"] == NEAR.get(zone, zone):
+                c["zone"] = ""  # the city was at home, so following the computer is the same and keeps up with travel
         history = read(self.state_path) if (not testing and self.state_path.exists()) else {}
 
         self.live = Live(c, now, history)
@@ -510,6 +516,8 @@ class HeadlessController:
         now, before, exe, s, pad, slot = data
         if self.exiting:
             return
+        if self.backend and not now.second:
+            settle(self.backend.time_zone())  # the computer may have travelled
         m = self.live
         # Check rest milestone timer
         if m.rest and self.deadline_mono is not None and time.monotonic() >= self.deadline_mono:
@@ -903,7 +911,10 @@ class HeadlessController:
                 if not app or not (off is None or type(off) is list and set(off) <= set(APP_OFF)):
                     return dict(ok=False, error="app or switches")
                 rest = {k: v for k, v in m.c["app_off"].items() if k != app}
-                m.change_settings(deepcopy(m.c) | dict(app_off=rest if off is None else rest | {app: [k for k in APP_OFF if k in off]}))
+                change = dict(app_off=rest if off is None else rest | {app: [k for k in APP_OFF if k in off]})
+                if off is None:
+                    change["app_kinds"] = {k: v for k, v in m.c["app_kinds"].items() if k != app}  # nothing special about it any more
+                m.change_settings(deepcopy(m.c) | change)
                 if self.monitor:
                     self._stop_monitor(retry=True, protected=True)  # comes back at once, knowing what to leave out
                 if not self.testing:
@@ -1210,7 +1221,7 @@ class HeadlessController:
                 ),
                 sky=dict(local=sky(m.c, now)),
                 scene_choices=CHOICES,
-                cities=[dict(region=r, names=list(names)) for r, names in REGIONS.items()],
+                zones=zones(now.date()),
                 config=m.c,
                 startup_error=self.startup_error,
                 sound_presets=[dict(code=k, label=v) for k, v in PRESET_LABELS],

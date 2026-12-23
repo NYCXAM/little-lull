@@ -2,9 +2,9 @@ from datetime import datetime, timedelta, timezone
 import unittest
 
 from eyecare.core.checkin import Checkin
-from eyecare.core.daylight import CITIES, MOVED, REGIONS, daylight, sky
+from eyecare.core.daylight import CITY_ZONE, NEAR, ZONES, daylight, settle, sky, zone_offset
 from eyecare.core.inputs import Summary
-from eyecare.core.live import Live, category, defaults, upgrade
+from eyecare.core.live import Live, category, defaults, upgrade, validate
 from eyecare.core.scenes import CHOICES, GameKind, Scenes, app_key, page_kinds
 from eyecare.core.vision import Frame, TextBaseline, visual_rate
 
@@ -177,25 +177,54 @@ class AppKindTests(unittest.TestCase):
 
 
 class SkyTests(unittest.TestCase):
-    def test_cities_are_few_and_reach_every_common_zone(self):
-        self.assertEqual(sum(len(g) for g in REGIONS.values()), len(CITIES))
-        self.assertLessEqual(len(REGIONS["中国"]), 6)
-        for hours in (-10, -9, -8, -7, -6, -5, -3, 0, 1, 2, 3, 4, 5, 5.5, 6, 7, 8, 9, 10, 11, 12):
-            zone = timezone(timedelta(hours=hours))
-            near = [lon for _, lon in CITIES.values() if abs(lon / 15 - hours) <= 1.3]
-            self.assertTrue(near, hours)
-            for day in (datetime(2026, 6, 21, 12, tzinfo=zone), datetime(2026, 12, 21, 12, tzinfo=zone)):
-                self.assertLess(sky({}, day)["rise"], sky({}, day)["set"])
-        self.assertTrue(set(MOVED.values()) <= set(CITIES) and not set(MOVED) & set(CITIES))
-        old = upgrade(defaults() | dict(city="深圳", home_time=True))
-        self.assertEqual(old["city"], "广州")
-        self.assertNotIn("home_time", old)
+    def tearDown(self):
+        settle("")
 
-    def test_sun_and_home(self):
+    def test_every_zone_has_a_day(self):
+        for zone in [*ZONES, *NEAR, "UTC+12", ""]:
+            settle(zone)
+            for month in (6, 12):
+                day = datetime(2026, month, 21, 12, tzinfo=timezone(timedelta(minutes=zone_offset(NEAR.get(zone, zone), datetime(2026, month, 21).date()) if NEAR.get(zone, zone) in ZONES else 720)))
+                for c in ({}, dict(zone=zone) if zone in ZONES else {}):
+                    here = sky(c, day)
+                    self.assertGreater(here["set"] - here["rise"], 5 * 60, (zone, c))
+                    self.assertLess(here["set"] - here["rise"], 20 * 60, (zone, c))
+                    self.assertNotEqual((here["rise"], here["set"]), (420, 1080), (zone, c))
+
+    def test_summer_time(self):
+        def ahead(zone, *day):
+            return zone_offset(zone, datetime(2026, *day).date())
+        self.assertEqual([ahead("Eastern Standard Time", *d) for d in ((3, 7), (3, 8), (10, 31), (11, 1))], [-300, -240, -240, -300])
+        self.assertEqual([ahead("GMT Standard Time", *d) for d in ((3, 28), (3, 29), (10, 24), (10, 25))], [0, 60, 60, 0])
+        self.assertEqual([ahead("AUS Eastern Standard Time", *d) for d in ((1, 1), (4, 4), (4, 5), (10, 3), (10, 4))], [660, 660, 600, 600, 660])
+        self.assertEqual(ahead("China Standard Time", 7, 1), 480)
+
+    def test_old_cities_become_their_zone(self):
+        self.assertEqual(len(CITY_ZONE), 55)
+        self.assertTrue(set(CITY_ZONE.values()) | set(NEAR.values()) <= set(ZONES))
+        for city, zone in (("深圳", "China Standard Time"), ("乌鲁木齐", "China West"), ("纽约", "Eastern Standard Time"), ("", ""), ("亚特兰蒂斯", "")):
+            old = {k: v for k, v in defaults().items() if k != "zone"} | dict(city=city, home_time=True)
+            c = upgrade(old)
+            self.assertEqual(c["zone"], zone)
+            self.assertFalse({"city", "home_time"} & set(c))
+            validate(c)
+            self.assertEqual(upgrade(c)["zone"], zone)
+        with self.assertRaises(ValueError):
+            validate(defaults() | dict(zone="Mars"))
+
+    def test_sun_at_home_and_elsewhere(self):
         east = datetime(2026, 12, 22, 9, 0, tzinfo=timezone(timedelta(hours=-5)))
-        here = sky(dict(city="纽约"), east)
-        self.assertAlmostEqual(here["rise"], 7 * 60 + 17, delta=4)
-        self.assertAlmostEqual(here["set"], 16 * 60 + 32, delta=4)
+        self.assertEqual(sky({}, east)["here"], "")
         guess = sky({}, east)
+        settle("Eastern Standard Time")
+        here = sky({}, east)  # New York itself: 7:17 and 16:32
+        self.assertAlmostEqual(here["rise"], 7 * 60 + 17, delta=15)
+        self.assertAlmostEqual(here["set"], 16 * 60 + 32, delta=20)
         self.assertLess(abs(guess["rise"] - here["rise"]), 25)
-        self.assertTrue(daylight(defaults() | dict(city="纽约"), east.replace(tzinfo=None))[1].startswith("纽约"))
+        self.assertEqual((here["now"], here["here"]), (540, "美国东部"))
+        self.assertEqual({**sky(dict(zone="Eastern Standard Time"), east)}, here)
+        far = sky(dict(zone="China Standard Time"), east)  # 22:00 there, long dark
+        self.assertEqual((far["now"], far["clock"]), (22 * 60, "22:00"))
+        self.assertLess(far["set"], 18 * 60)
+        self.assertTrue(daylight(defaults(), east)[0])
+        self.assertFalse(daylight(defaults() | dict(zone="China Standard Time"), east)[0])

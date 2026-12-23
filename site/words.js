@@ -104,7 +104,7 @@ export const WORDS = {
     goTry: "Try it on this page",
     goHub: "See it on GitHub",
     themesTitle: "Eleven places to sit for a while",
-    themesLead: "Pick one and this whole page changes with it. So does the app, where the light also follows sunrise and sunset in your city.",
+    themesLead: "Pick one and this whole page changes with it. So does the app, where the light also follows sunrise and sunset where you are.",
     nextScene: "Another view",
     howTitle: "It doesn’t just go off",
     howLead: "A break is due either way. What it does depends on whether you’re busy or have just stopped.",

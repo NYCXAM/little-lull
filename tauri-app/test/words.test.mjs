@@ -134,9 +134,16 @@ test("pages in English", opts, async (t) => {
   await t.test("switching in the settings", async () => {
     const page = await browser.page(1280, 860);
     await page.open("index.html?lang=zh&view=settings");
-    await page.run(`document.querySelector('[data-lang-pick="en"]').click()`);
-    await sleep(1500);
+    await page.run(`document.querySelector(".view-scroll").scrollTop = 500; document.querySelector('[data-lang-pick="en"]').click()`);
+    // Watch it load: at no moment may the home page or other colours show
+    const seen = new Set();
+    for (let i = 0; i < 50; i++) {
+      seen.add(await page.run(`document.querySelector(".nav-tab.active")?.dataset.nav`).catch(() => undefined));
+      await sleep(25);
+    }
+    assert.deepEqual([...seen].filter(Boolean), ["settings"]);
     assert.equal(await page.run(`document.querySelector(".nav-tab.active").textContent`), "Settings", "back on the same page, in English");
+    assert.equal(await page.run(`Math.round(document.querySelector(".view-scroll").scrollTop)`), 500, "and as far down");
     assert.deepEqual(await page.run(LEFT), []);
   });
 });

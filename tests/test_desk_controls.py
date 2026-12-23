@@ -135,6 +135,15 @@ class ControllerTest(unittest.TestCase):
                 c.perform("save_config", {"config": wrong})
         self.assertEqual(m.c["home_layout"], "view")
 
+    def test_an_app_taken_off_the_list_has_nothing_of_its_own_left(self):
+        c = self.c
+        c.perform("set_app_kind", dict(app="claude.exe", kind="用 AI"))
+        c.perform("set_app_kind", dict(app="cad.exe", kind="写代码"))
+        c.perform("set_app_off", dict(app="claude.exe", off=["dim"]))
+        self.assertEqual(c.live.c["app_kinds"]["claude.exe"], "用 AI")
+        c.perform("set_app_off", dict(app="claude.exe", off=None))
+        self.assertEqual((c.live.c["app_kinds"], c.live.c["app_off"]), ({"cad.exe": "写代码"}, {}))
+
     def test_app_kinds_are_set_changed_and_kept_on_reset(self):
         c, m = self.c, self.c.live
         c.last_app = "claude.exe"
