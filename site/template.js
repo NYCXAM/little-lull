@@ -86,6 +86,9 @@ export function page(lang) {
       ${tile("away", `<div class="wall"></div><div class="lock"><b><span>12:04</span><span>12:15</span></b><em><span>${w.lockAway}</span><span>${w.lockDone}</span></em></div>`)}
       ${tile("scene", `<div class="win"><div class="k0">${lines(7)}</div><div class="k1">${lines(5)}</div><div class="k2">${lines(20)}</div><div class="k3">${lines(8)}</div></div><p class="guess">${w.scenes.map((s) => `<b>${s}</b>`).join("")}</p>`)}
       ${tile("night", `<div class="ui"><div class="skies"><i></i><i></i><i></i></div><div class="panes">${lines(3)}</div></div><b class="orb"></b>`)}
+      ${tile("dim", `<div class="mon"><div class="wall"></div><div class="paper">${lines(6)}</div><b></b></div><p class="lum"><span>${w.bright}</span><i><u></u></i><em><span>100%</span><span>72%</span></em></p>`)}
+      ${tile("apps", `<ul>${w.appRows.map(([app, ...off]) => `<li><b>${app}</b><span>${w.appOff.map((s, i) => `<i class="${off.includes(i) ? "on" : ""}">${s}</i>`).join("")}</span></li>`).join("")}</ul>`)}
+      ${tile("setup", `<div class="wall"></div><div class="card"><header><b>中文</b><b>English</b></header><ol>${w.setupSteps.map((s) => `<li>${s}</li>`).join("")}</ol><strong>${w.setupDone}</strong></div>`)}
     </div>
   </section>
 
@@ -105,6 +108,18 @@ export function page(lang) {
         <div class="track"><i id="round"></i></div>
         <p class="ends"><span>0</span><span>${w.half}</span></p>
         <p id="early"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="camera">
+    <div class="half">
+      <div id="cam"></div>
+      <div>
+        <h2>${w.camTitle}</h2>
+        <p class="lead">${w.camLead}</p>
+        <div class="choice" id="camPick" role="group" aria-label="${w.camTitle}">${w.camPick.map((s, i) => `<button type="button" data-i="${i}">${s}</button>`).join("")}</div>
+        <dl id="camList" aria-live="polite"></dl>
       </div>
     </div>
   </section>

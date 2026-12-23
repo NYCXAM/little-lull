@@ -53,7 +53,8 @@ export function cameraCells(cam) {
   ];
 }
 
-const WITH = [
+/** What the camera changes: [what, without it, with it]. The product page shows the same list. */
+export const WITH = [
   ["什么时候提醒休息", "只看屏幕内容、键鼠和时间", "再加上眨眼、距离和房间亮度，最多占四成。状态好会晚一点提醒，疲劳时会早一点"],
   ["离开座位", "一段时间没操作才算离开", "座位空了约 20 秒就暂停计时，回来时问你有没有放松"],
   ["低头看书、看长文", "可能被当成离开", "看得到你，就接着计时"],
@@ -74,7 +75,7 @@ const LINKS = [
 const PRIVACY = "画面只在这台电脑的内存里看一眼就丢掉，不保存，不上传。距离和眨眼这些读数也不记录。保存在本机的只有校准结果，和你单独打开「哪个应用最费眼」后每个应用的累计数字。";
 
 /** Sixteen seconds at a desk, four for each thing the camera looks at: how far, how often the eyes blink, how light, anybody there. */
-const PICTURE = `
+export const PICTURE = `
   <figure class="cam-show">
   <svg class="cam-picture" viewBox="0 0 440 214" role="img" aria-label="摄像头看四样东西：离屏幕多远、眨眼多不多、房间亮不亮、人在不在">
     <defs>

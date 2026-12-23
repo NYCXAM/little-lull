@@ -134,6 +134,6 @@ new ResizeObserver(frame).observe($("view"));
 
 // Pictures rest while nobody can see them.
 const rest = new IntersectionObserver((list) => list.forEach((e) => e.target.classList.toggle("asleep", !e.isIntersecting)));
-for (const el of document.querySelectorAll("#top, #stage, .tile, #pets, footer")) rest.observe(el);
+for (const el of document.querySelectorAll("#top, #stage, .tile, #camera, #pets, footer")) rest.observe(el);
 
 startTour({ theme: () => now.theme, words, lang });

@@ -156,6 +156,46 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 .tile > :is(h3, p) { padding-inline: 12px; }
 .tile > p { color: var(--soft); margin-top: 4px; }
 .tile h3 { margin-top: 16px; }
+/* The whole screen gets darker, little by little */
+.t-dim .scene { background: #cfd9dc; }
+.mon { position: absolute; inset: 20px 34px 62px; border-radius: 12px; overflow: hidden; border: 7px solid #2a343c; background: #fff; }
+.mon .paper { position: absolute; inset: 14px 18% 0; padding: 14px; border-radius: 6px 6px 0 0; background: #fff; }
+.mon .paper i { display: block; height: 6px; margin-bottom: 9px; border-radius: 3px; background: #b9c5ca; }
+.mon .paper i:nth-child(3n) { width: 62%; }
+.mon b { position: absolute; inset: 0; background: #05080c; opacity: 0.4; animation: darker 12s ease-in-out infinite; }
+.lum { position: absolute; inset: auto 34px 16px; display: grid; grid-template-columns: auto 1fr 3.2em; gap: 12px; align-items: center; font-size: 14px; font-weight: 700; }
+.lum > i { height: 8px; border-radius: 9px; background: rgb(32 48 58 / 0.18); overflow: hidden; }
+.lum u { display: block; height: 100%; border-radius: 9px; background: var(--deep); transform: scaleX(0.72); transform-origin: 0 50%; animation: lower 12s ease-in-out infinite; }
+.lum em { position: relative; height: 1.7em; font-style: normal; }
+.lum em span { position: absolute; right: 0; animation: low 12s linear infinite; }
+.lum em span:first-child { opacity: 0; animation-name: full; }
+@keyframes darker { 0%, 12%, 96%, 100% { opacity: 0; } 62%, 88% { opacity: 0.4; } }
+@keyframes lower { 0%, 12%, 96%, 100% { transform: none; } 62%, 88% { transform: scaleX(0.72); } }
+@keyframes full { 0%, 34%, 95%, 100% { opacity: 1; } 38%, 92% { opacity: 0; } }
+@keyframes low { 0%, 34%, 95%, 100% { opacity: 0; } 38%, 92% { opacity: 1; } }
+/* What each app is spared */
+.t-apps .scene { background: #e8eef0; }
+.t-apps ul { position: absolute; inset: 0; list-style: none; display: grid; align-content: center; gap: 9px; padding: 14px 16px; }
+.t-apps li { padding: 9px 12px 11px; border-radius: 12px; background: #fff; box-shadow: 0 4px 12px rgb(20 50 60 / 0.1); font-size: 14px; line-height: 1.4; }
+.t-apps li span { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.t-apps i { padding: 2px 6.5px; border-radius: 99px; font-style: normal; font-size: 11.5px; white-space: nowrap; color: #55646d; background: #e8eef0; }
+.t-apps i.on { color: #fff; background: var(--deep); animation: spared 9s infinite backwards; }
+.t-apps li:nth-child(2) i.on { animation-delay: 0.9s; }
+.t-apps li:nth-child(3) i.on { animation-delay: 1.8s; }
+@keyframes spared { 0%, 9% { color: #55646d; background: #e8eef0; } 12%, 100% { color: #fff; background: var(--deep); } }
+/* The first minute */
+.t-setup .card { position: absolute; inset: 50% auto auto 50%; translate: -50% -50%; width: min(82%, 280px); padding: 14px 18px 16px; border-radius: 16px; background: #fff; box-shadow: 0 16px 36px rgb(10 30 40 / 0.35); font-size: 15px; }
+.t-setup header { display: flex; gap: 6px; font-size: 13px; }
+.t-setup header b { padding: 2px 12px; border-radius: 99px; background: #e8eef0; }
+:lang(zh) .t-setup header b:first-child, :lang(en) .t-setup header b:last-child { color: #fff; background: var(--deep); }
+.t-setup ol { list-style: none; display: grid; gap: 8px; margin: 13px 0 10px; }
+.t-setup li { position: relative; padding-left: 28px; line-height: 1.4; }
+.t-setup li::before { content: "✓"; position: absolute; left: 0; width: 19px; height: 19px; border-radius: 50%; text-align: center; font: 700 12px/19px sans-serif; color: #fff; background: var(--deep); animation: ticked 9s infinite backwards; }
+.t-setup li:nth-child(2)::before { animation-delay: 1.3s; }
+.t-setup li:nth-child(3)::before { animation-delay: 2.6s; }
+.t-setup strong { color: var(--deep); animation: set 9s infinite; }
+@keyframes ticked { 0%, 9% { color: transparent; background: #d6e0e3; } 12%, 100% { color: #fff; background: var(--deep); } }
+@keyframes set { 0%, 44% { opacity: 0; } 48%, 100% { opacity: 1; } }
 .scene { position: relative; height: 268px; overflow: hidden; border-radius: 15px; background: #dfe9ec; font-size: 14px; line-height: 1.5; container-type: inline-size; isolation: isolate; }
 .win { position: absolute; inset: 0; overflow: hidden; }
 .tile .cue-card { position: absolute; right: 16px; bottom: 16px; width: 236px; padding: 12px 15px; line-height: 1.5; font-size: 13px; opacity: 0; }
@@ -250,7 +290,7 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 @keyframes orb { 0%, 22%, 100% { background-color: #ffc04a; transform: none; box-shadow: inset 0 0 0 0 #ffeeb0; } 42%, 50% { background-color: #ff7b45; transform: translateY(80px); } 68%, 90% { background-color: transparent; transform: none; box-shadow: inset 10px -6px 0 0 #ffeeb0; } }
 
 /* Afternoon: how long a round lasts */
-#load { background: linear-gradient(var(--noon), var(--late)); padding-bottom: clamp(120px, 15vw, 220px); }
+#load { background: linear-gradient(var(--noon), var(--late)); }
 .q { margin-top: 26px; font-weight: 700; }
 .choice { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 9px; }
 .choice button { min-height: 44px; padding: 8px 18px; border-radius: 99px; border: 1.5px solid var(--edge); background: color-mix(in srgb, var(--card) 72%, transparent); font-size: 16px; cursor: pointer; transition: background-color 0.2s, transform 0.2s; }
@@ -265,6 +305,20 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 #early { margin-top: 14px; max-width: 28em; }
 
 /* Dusk: the desk piece, out on a real wallpaper */
+/* ---- The camera ---- */
+#camera { background: var(--late); padding-bottom: clamp(120px, 15vw, 220px); }
+#cam { --paper: #fffaf1; --ink: #20303a; --muted: #5d6b73; padding: 14px; border-radius: 28px; background: rgb(255 255 255 / 0.74); box-shadow: 0 24px 60px -28px rgb(120 70 20 / 0.5); transition: filter 0.4s, opacity 0.4s; }
+#cam .cam-picture { border-radius: 18px; }
+#cam .cam-steps { font-size: 15px; }
+.off #cam { filter: grayscale(1); opacity: 0.55; }
+.off #cam *, .asleep #cam * { animation-play-state: paused; }
+#camPick { margin-top: 24px; }
+#camList { margin: 18px 0 0; }
+#camList div { display: grid; grid-template-columns: 9em 1fr; gap: 4px 18px; padding: 11px 0; border-bottom: 1px solid var(--edge); animation: told 0.45s calc(var(--i) * 45ms) backwards; }
+#camList dt { font-weight: 700; line-height: 1.5; }
+#camList dd { margin: 0; color: var(--soft); line-height: 1.6; }
+@keyframes told { from { opacity: 0; transform: translateY(8px); } }
+
 #widget { background: linear-gradient(var(--late), var(--dusk) 22%, var(--eve)); padding-top: clamp(110px, 11vw, 150px); overflow: hidden; }
 #widget .half { align-items: start; }
 #widget .half > div { padding-top: clamp(0px, 7vw, 110px); }
@@ -352,7 +406,7 @@ footer .nap { width: 150px; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5)); }
   #themes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tile { grid-column: span 3; }
   :is(.t-game, .t-video, .t-scene, .t-night) { grid-column: span 6; }
-  .t-away { grid-column: span 6; }
+  :is(.t-away, .t-setup) { grid-column: span 6; }
   #hill { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 6px; }
   #hill button, #hill button:hover { transform: none; }
 }

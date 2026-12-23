@@ -3,7 +3,8 @@ import { mountPomodoroDial } from "../tauri-app/src/pomodoro.js";
 import { mountPet, strokePet } from "../tauri-app/src/pet.js";
 import { GALLERY } from "../tauri-app/src/worlds.js";
 import { playCueMelody } from "../tauri-app/src/audio.js";
-import { t } from "../tauri-app/src/i18n.js";
+import { say, t } from "../tauri-app/src/i18n.js";
+import { PICTURE, WITH } from "../tauri-app/src/camera-ui.js";
 import { still } from "./still.js";
 import { fill } from "./words.js";
 
@@ -46,17 +47,28 @@ export function startPlay({ words, lang, calm }) {
   }
   reckon();
 
+  // ---- With and without the camera: the app's own picture and its own list ----
+  $("cam").innerHTML = say(PICTURE);
+  const SHOW = [0, 1, 3, 4, 5]; // the rows that differ most
+  const compare = (i) => {
+    $("camera").classList.toggle("off", i === 0);
+    for (const b of $("camPick").children) b.setAttribute("aria-pressed", Number(b.dataset.i) === i);
+    $("camList").innerHTML = SHOW.map((k, n) => `<div style="--i:${n}"><dt>${t(WITH[k][0])}</dt><dd>${t(WITH[k][1 + i])}</dd></div>`).join("");
+  };
+  $("camPick").addEventListener("click", (ev) => ev.target.dataset.i && compare(Number(ev.target.dataset.i)));
+  compare(1);
+
   // ---- The desk piece is the app's widget window itself, loaded once it comes near ----
   let hung = ["pomodoro", "todo"];
   let near = false;
   const hang = () => {
     for (const b of $("hang").children) b.setAttribute("aria-pressed", hung.includes(b.dataset.hang));
-    if (near) $("real").contentWindow.location.replace(new URL(`../demo/widget.html?lang=${lang}&theme=${theme}&attach=${hung.join(",")}`, location.href));
+    if (near) $("real").contentWindow.location.replace(new URL(`../demo/widget.html?lang=${lang}&theme=${theme}&attach=${hung.join(",")}${hung.includes("camera") ? "&camera" : ""}`, location.href));
   };
   $("hang").addEventListener("click", (ev) => {
     const id = ev.target.dataset.hang;
     if (!id) return;
-    hung = hung.includes(id) ? hung.filter((k) => k !== id) : [...hung, id].slice(-3); // three fit beside the text
+    hung = hung.includes(id) ? hung.filter((k) => k !== id) : [id, ...hung].slice(0, 3); // three fit beside the text, the new one on top
     hang();
   });
   new IntersectionObserver(([e], seen) => {

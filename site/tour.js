@@ -15,6 +15,13 @@ const STOPS = {
     await new Promise((r) => setTimeout(r, 250));
     go(doc, "main");
   } },
+  guide: { ask: "&tour=0" },
+  settings: { run: (doc) => go(doc, "settings"), ring: ".set-nav" },
+  camera: { ask: "&camera", async run(doc) {
+    go(doc, "settings");
+    for (let i = 0; i < 40 && !doc.querySelector('[data-set-page="camera"]'); i++) await new Promise((r) => setTimeout(r, 50));
+    doc.querySelector('[data-set-page="camera"]').click();
+  }, ring: ".cam-master" },
   stats: { run: (doc) => go(doc, "analytics") },
   theme: { run: (doc) => go(doc, "settings"), ring: "[data-theme-pick]:not(.active)" },
 };
@@ -24,19 +31,19 @@ export function startTour({ theme, words, lang }) {
   const demo = screen.firstElementChild;
 
   /** A fresh copy every time, so a stop never meets what the last one left behind. */
-  const load = () => new Promise((done) => {
+  const load = (ask = "") => new Promise((done) => {
     demo.onload = async () => {
       const doc = demo.contentDocument;
       doc.head.insertAdjacentHTML("beforeend", `<style>
         #win-controls { display: none !important; }
-        .tour-ring { outline: 3px solid var(--accent) !important; outline-offset: 5px; border-radius: 12px; animation: tourRing 0.9s ease-in-out 5 alternate; }
-        @keyframes tourRing { to { outline-offset: 11px; } }
+        .site-ring { outline: 3px solid var(--accent) !important; outline-offset: 5px; border-radius: 12px; animation: siteRing 0.9s ease-in-out 5 alternate; }
+        @keyframes siteRing { to { outline-offset: 11px; } }
       </style>`);
       for (let i = 0; i < 60 && !doc.querySelector(".pom-svg"); i++) await new Promise((r) => setTimeout(r, 50));
       await new Promise((r) => setTimeout(r, 150));
       done(doc);
     };
-    demo.src = `../demo/index.html?lang=${lang}&theme=${theme()}&t=${Date.now()}`;
+    demo.src = `../demo/index.html?lang=${lang}&theme=${theme()}&t=${Date.now()}${ask}`;
   });
 
   $("tour").innerHTML = Object.keys(STOPS).map((id) => `<button type="button" data-stop="${id}">${words.stops[id][0]}</button>`).join("");
@@ -47,10 +54,10 @@ export function startTour({ theme, words, lang }) {
     const mine = ++turn;
     for (const b of $("tour").children) b.setAttribute("aria-pressed", b === ev.target);
     $("hint").textContent = words.stops[id][1];
-    const doc = await load();
+    const doc = await load(STOPS[id].ask);
     if (mine !== turn) return; // another stop was picked meanwhile
     await STOPS[id].run?.(doc);
-    if (STOPS[id].ring) doc.querySelector(STOPS[id].ring)?.classList.add("tour-ring");
+    if (STOPS[id].ring) doc.querySelector(STOPS[id].ring)?.classList.add("site-ring");
     screen.scrollIntoView({ block: "nearest" });
   });
 
