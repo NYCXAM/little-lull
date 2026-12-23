@@ -28,7 +28,7 @@ function rain(k) {
   a += rect(0, 220, 800, 60, "#6e523d") + rect(0, 220, 800, 5, "#a07d5e") + line("M0 250H800", "#5d4433", 1);
   // On the sill: books, plant, mug, candle
   a += wrap(302, 222, rect(-34, -9, 68, 9, "#3f6474") + rect(-30, -18, 62, 9, "#b96a4b") + rect(-32, -26, 58, 8, "#d8c393") + rect(-34, -7, 68, 1.500, "#e8dcc4") + rect(-30, -16, 62, 1.500, "#f0e2c8"));
-  a += wrap(706, 222, path("M-19 -27H19L14 2H-14Z", "#d8d2c4") + rect(-21, -31, 42, 6, "#ebe6da") + repeat(9, (i) => { const t = -66 + i * 16.500; return `<g transform="rotate(${t} 0 -28)">${path(`M0 -28Q-9 -50 0 ${-68 - (i % 3) * 10}Q9 -50 0 -28Z`, i % 2 ? "#4f7a5c" : "#6a9670")}${line(`M0 -30V${-60 - (i % 3) * 9}`, "#8fb58c", 0.8)}</g>`; }));
+  a += wrap(536, 222, path("M-19 -27H19L14 2H-14Z", "#d8d2c4") + rect(-21, -31, 42, 6, "#ebe6da") + repeat(9, (i) => { const t = -66 + i * 16.500; return `<g transform="rotate(${t} 0 -28)">${path(`M0 -28Q-9 -50 0 ${-68 - (i % 3) * 10}Q9 -50 0 -28Z`, i % 2 ? "#4f7a5c" : "#6a9670")}${line(`M0 -30V${-60 - (i % 3) * 9}`, "#8fb58c", 0.8)}</g>`; }));
   a += (k.dark ? k.lit(444, 196, 74, "#ffb45e", 0.55 * on) : "") + wrap(444, 222, rect(-9, -19, 18, 19, "#efe6d2", 'rx="2"') + line("M0 -19V-23", "#3a332f", 1.2) + `<g class="flame"><path d="M0 -36Q-5 -27 0 -23Q5 -27 0 -36Z" fill="#ffd27a"/></g>`);
   a += wrap(612, 222, circle(20, -13, 8, "none", `stroke="${k.tone("#d9e0dd")}" stroke-width="4"`) + path("M-16 -28H18Q18 0 8 0H-6Q-16 0 -16 -28Z", "#d9e0dd") + oval(1, -28, 17, 4, "#c2cbc7") + oval(1, -27.500, 14, 2.800, "#6b4630") + path("M-10 -16q5 -6 10 0q5 6 10 0", "none", `stroke="${k.tone("#6f8f9a")}" stroke-width="2"`) + `<g class="puffs"><path class="steam" d="M-4 -33q-6 -7 0 -14t0 -12M7 -33q-5 -6 0 -12" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></g>`);
   return a;
@@ -43,16 +43,16 @@ function onsen(k, { x }) {
   const pane = k.mix(k.tone("#d8c7a0"), "#ffd98f", Math.max(0.3, k.lamp));
   a += (k.dark ? k.lit(700, 152, 100, "#ffc26a", 0.5 * k.lamp) : "") + wrap(634, 182, rect(0, -44, 140, 44, "#6d4936") + repeat(6, (i) => `<rect x="${6 + i * 22}" y="-37" width="18" height="27" fill="${pane}"/><path d="M${15 + i * 22} -37v27M${6 + i * 22} -28h18M${6 + i * 22} -19h18" stroke="${k.tone("#5a3a2b")}" stroke-width="1"/>`) + path("M-16 -42L22 -72H118L156 -42Z", "#4b5259") + path("M-18 -43L22 -77H118L158 -43Q140 -48 118 -46Q70 -52 22 -46Q0 -49 -18 -43Z", "#fbfdff") + rect(48, -96, 44, 22, "#6d4936") + `<rect x="54" y="-91" width="32" height="13" fill="${pane}"/>` + path("M38 -94L56 -110H84L102 -94Q70 -100 38 -94Z", "#fbfdff")) + k.smoke(744, 74, 1);
   // Rock pool
-  a += path("M270 290Q286 214 420 206Q560 196 676 210Q800 222 830 290Z", "#6f7f88") + `<path d="M306 290Q326 226 430 219Q560 209 664 223Q764 234 784 290Z" fill="${k.grad(["#a9dcd8", "#4f9ca3"])}"/>`;
+  a += path("M270 290Q286 214 420 206Q560 196 690 200Q836 204 860 290Z", "#6f7f88") + `<path d="M306 290Q326 226 430 219Q560 209 690 212Q812 216 836 290Z" fill="${k.grad(["#a9dcd8", "#4f9ca3"])}"/>`;
   const stone = (sx, sy, w) => oval(sx, sy, w, w * 0.56, "#66737b") + oval(sx - w * 0.1, sy - w * 0.16, w * 0.84, w * 0.36, "#828f96") + path(`M${sx - w * 0.86} ${sy - w * 0.2}Q${sx - w * 0.5} ${sy - w * 0.72} ${sx} ${sy - w * 0.66}T${sx + w * 0.84} ${sy - w * 0.16}Q${sx + w * 0.4} ${sy - w * 0.32} ${sx} ${sy - w * 0.22}T${sx - w * 0.86} ${sy - w * 0.2}Z`, "#fbfdff");
-  a += [[322, 238, 24], [364, 222, 21], [410, 213, 18], [458, 208, 17], [510, 205, 16], [562, 206, 17], [612, 209, 18], [664, 215, 20], [712, 224, 22], [756, 240, 26], [298, 264, 29], [790, 268, 32]].map(([p, q, r]) => stone(p, q, r)).join("");
+  a += [[322, 238, 24], [364, 222, 21], [410, 213, 18], [458, 208, 17], [510, 205, 16], [562, 206, 17], [612, 209, 18], [664, 205, 18], [712, 204, 18], [762, 206, 21], [806, 220, 25], [298, 264, 29]].map(([p, q, r]) => stone(p, q, r)).join("");
   a += wrap(500, 236, oval(0, 5, 24, 5, "#3f7f88", 'opacity=".5"') + rect(-22, -3, 44, 6, "#a57a50", 'rx="2"') + path("M-9 -3Q-11 -16 -4 -17H1Q7 -15 6 -3Z", "#e9ecec") + rect(9, -9, 7, 6, "#e9ecec"));
   a += k.ripples(232, 12, "#ffffff", 0.5, 350, 720);
   a += repeat(9, (i) => `<g transform="translate(${370 + i * 45} ${rnd(214, 240).toFixed(0)})"><g class="vapour" style="animation-delay:-${(i * 1.3).toFixed(1)}s"><g transform="scale(1 .5)">${k.lit(0, 0, rnd(30, 48), "#ffffff", 0.5)}</g></g></g>`);
   // Stone lantern and foreground
   const glow = k.mix(k.tone("#6b6a60"), "#ffd98a", Math.max(0.2, k.lamp));
   a += (k.dark ? k.lit(330, 178, 44, "#ffcf7a", 0.8 * k.lamp) : "") + wrap(330, 226, rect(-5, -30, 10, 30, "#8a8f90") + rect(-13, -36, 26, 6, "#9ba0a0") + rect(-10, -52, 20, 16, "#8a8f90") + `<rect x="-6" y="-49" width="12" height="10" fill="${glow}"/>` + path("M-19 -52Q-8 -56 -5 -63H5Q8 -56 19 -52Z", "#767b7c") + path("M-19 -53Q-8 -62 -5 -66H5Q8 -62 19 -53Q8 -57 0 -57T-19 -53Z", "#fbfdff"));
-  a += k.pine(792, 212, 130, "#3f655e", true) + k.pine(398, 190, 74, "#4b7168", true) + path("M-10 290V236Q150 214 288 262Q306 274 312 290Z", "#eef4f9") + circle(0, 0, 0.1, "#ffffff");
+  a += k.pine(792, 200, 124, "#3f655e", true) + k.pine(398, 190, 74, "#4b7168", true) + path("M-10 290V236Q150 214 288 262Q306 274 312 290Z", "#eef4f9") + circle(0, 0, 0.1, "#ffffff");
   return a + line("M660 206l-14 -30m14 30l-2 -34m2 34l12 -26", "#7a5a40", 1.6) + repeat(7, (i) => circle(646 + i * 4.400, 176 + ((i * 7) % 14), 2, "#c8403a")) + k.snowfall(50);
 }
 const aurora = (k) => `<g class="clouds" opacity=".4"><path d="M250 122Q410 22 540 66T840 34V84Q660 104 540 106Q390 112 250 122Z" fill="${k.grad([["#7ff0c4", 0], ["#7ff0c4", 0.7], ["#8ba6ff", 0]], { lit: true })}"/></g>`;

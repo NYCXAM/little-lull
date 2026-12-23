@@ -77,8 +77,8 @@ function buildStage() {
   $("widget-root").innerHTML = say(`
     <div class="widget-stage" id="widget-stage">
       <div class="widget-hover-bar" id="w-hover-bar">
+        <button type="button" class="wh-btn wh-home" data-hact="open_main" title="打开主界面" aria-label="打开主界面">⌂<span> 主界面</span></button>
         <button type="button" class="wh-btn" data-hact="edit" title="编辑摆件：大小、内容和顺序">✎</button>
-        <button type="button" class="wh-btn" data-hact="open_main" title="打开主界面">⌂</button>
         <button type="button" class="wh-btn" data-hact="hide" title="隐藏摆件">×</button>
       </div>
       <div class="w-edit hidden" id="w-edit">

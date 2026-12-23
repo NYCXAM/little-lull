@@ -928,7 +928,7 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
   width: 100%;
   min-height: 68px;
   field-sizing: content; /* grows with the text; fitNote() sets how far */
-  flex: 0 0 auto;
+  flex: 0 1 auto; /* gives way rather than leave its card */
   resize: none;
   padding: 8px 10px;
   border-radius: 10px;
@@ -1289,7 +1289,7 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
   transition: opacity 0.2s ease;
   z-index: 30;
 }
-.widget-root:hover .widget-hover-bar,
+.widget-root:hover .widget-hover-bar, .widget-hover-bar:focus-within { opacity: 1; }
 .wh-btn {
   width: 26px;
   height: 26px;
@@ -1301,6 +1301,9 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
   border: 1px solid rgba(255, 255, 255, 0.3);
 }
 .wh-btn:hover { background: var(--accent); color: var(--accent-ink); }
+.wh-home { width: auto; padding: 0 10px 0 8px; border-radius: 13px; font-weight: 600; white-space: nowrap; }
+.is-tiny .wh-home { width: 26px; padding: 0; }
+.is-tiny .wh-home span { display: none; }
 
 /* Edit panel: size, contents, order */
 .w-edit {

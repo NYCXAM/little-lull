@@ -10,20 +10,43 @@ export function setAudioEnabled(v) {
   enabled = Boolean(v);
 }
 
-function ensureCtx(force = false) {
-  if (!enabled && !force) return null;
-  if (!ctx) {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return null;
-    ctx = new AC();
+/*
+ * After half a minute of silence the browser lets go of the sound device, and the device itself may doze off.
+ * Waking it takes a moment, long enough to swallow a whole click. So the pointer coming back to the window wakes it
+ * with a whisper nobody can hear, and a sound asked for sooner than that waits for the rest of WAKE_S.
+ */
+const WAKE_S = 0.25;
+const DOZE_MS = 20000;
+let awakeAt = -Infinity; // when the device was last woken
+let heardAt = -Infinity; // when it last had something to play
+
+function wake() {
+  if (ctx.state !== "running") ctx.resume().catch(() => {}); // suspended, or interrupted by another app
+  const now = performance.now();
+  if (now - heardAt > DOZE_MS) {
+    noiseBurst(ctx, { dur: WAKE_S * 2, gain: 0.0005, bandHz: 400, q: 0.5 });
+    awakeAt = now; // after the whisper, which itself must not wait
   }
-  lastSound = performance.now();
-  if (ctx.state === "suspended") ctx.resume().catch(() => {});
+  heardAt = now;
+}
+/** The moment a sound asked for now can start. */
+const soon = (ac) => ac.currentTime + Math.max(0, WAKE_S - (performance.now() - awakeAt) / 1000);
+
+function openCtx() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!ctx && AC) ctx = new AC();
+  if (ctx) wake();
   return ctx;
 }
 
+function ensureCtx(force = false) {
+  if (!enabled && !force) return null;
+  lastSound = performance.now();
+  return openCtx();
+}
+
 function note(ac, freq, { start = 0, dur = 0.25, gain = 0.08, type = "sine", bend = 0, filterHz = 2800 } = {}) {
-  const t0 = ac.currentTime + start;
+  const t0 = soon(ac) + start;
   const osc = ac.createOscillator();
   const filt = ac.createBiquadFilter();
   const amp = ac.createGain();
@@ -43,7 +66,7 @@ function note(ac, freq, { start = 0, dur = 0.25, gain = 0.08, type = "sine", ben
 }
 
 function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q = 2.0 } = {}) {
-  const t0 = ac.currentTime + start;
+  const t0 = soon(ac) + start;
   const len = Math.max(1, Math.floor(ac.sampleRate * dur));
   const buf = ac.createBuffer(1, len, ac.sampleRate);
   const data = buf.getChannelData(0);
@@ -113,6 +136,9 @@ export const playDialTick = (theme, minutes = 25) => touch(theme, 0.85 + 0.45 * 
 
 /** Gives everything pressable on the page a sound, unless its own handler has just made one. */
 export function wireTouch(getTheme) {
+  for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => enabled && openCtx(), true);
+  // Before the first press a page may not make sound at all, so moving only wakes what is already there.
+  for (const type of ["pointermove", "focus"]) window.addEventListener(type, () => enabled && ctx && wake(), { passive: true });
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("button, summary, a[href]")) return;
     const pressed = performance.now();
@@ -238,8 +264,8 @@ const VOICES = {
     beats: [[0, 0.5, 0.9], [0.34, 0.5, 0.75], [0.62, 0.9, 1]] },
   eaves: { root: 523.25, attack: 0.008, bend: -0.35, fade: 6, partials: [[2, 0.12, 9]], start: [7, 3, 10, 0, 5, 3], finish: [10, 7, 5, 3, 0],
     beats: [[0, 0.3, 0.8], [0.17, 0.3, 0.6], [0.42, 0.3, 0.95], [0.54, 0.3, 0.55], [0.83, 0.3, 0.8], [1.08, 0.5, 1]] },
-  icicle: { root: 880, attack: 0.01, bend: 0, fade: 2.6, partials: [[2.41, 0.2, 5], [3.9, 0.09, 9]], start: [0, 7, 12], finish: [12, 9, 7, 4, 0],
-    beats: [[0, 0.8, 0.8], [0.3, 0.8, 0.8], [0.66, 1.2, 1]] },
+  icicle: { root: 880, attack: 0.018, bend: 0, fade: 2.6, partials: [[2.41, 0.1, 7], [3.9, 0.02, 12]], start: [0, 7, 12], finish: [12, 9, 7, 4, 0],
+    beats: [[0, 0.8, 0.9], [0.3, 0.8, 0.8], [0.66, 1.2, 0.78]] },
   suikin: { root: 392, attack: 0.005, bend: -0.16, fade: 3, partials: [[1.52, 0.3, 5], [2.7, 0.16, 8]], start: [0, 1, 5, 7], finish: [8, 7, 5, 1, 0],
     beats: [[0, 0.6, 0.9], [0.46, 0.5, 0.6], [0.66, 0.6, 0.85], [1.18, 0.9, 1]] },
   orbit: { root: 220, attack: 0.14, bend: 0, fade: 1.2, sway: [5, 0.004], partials: [[1.5, 0.4, 0.6], [2, 0.3, 1], [3, 0.12, 2]], start: [0, 7, 14], finish: [14, 12, 7, 2, 0],
@@ -299,7 +325,7 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
   amp.connect(ac.destination);
   try { cueSource?.stop(); } catch {}
   cueSource = src;
-  src.start();
+  src.start(soon(ac));
 }
 
 /** Something falls into place */

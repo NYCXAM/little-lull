@@ -41,6 +41,14 @@ test("pages", opts, async (t) => {
           assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, "the lit window under the roof pauses too");
         }
       }
+      // The way to the main window shows as soon as the pointer is over the widget
+      const home = `(() => {
+        const b = document.querySelector("[data-hact=open_main]"), r = b.getBoundingClientRect(), bar = document.getElementById("w-hover-bar").getBoundingClientRect();
+        return [getComputedStyle(b.parentElement).opacity, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), bar.left >= 0 && bar.right <= innerWidth];
+      })()`;
+      await page.hover("[data-slot=time]");
+      await page.run(`document.getElementById("w-hover-bar").style.transition = "none"`); // a tab behind the others draws no frames to fade in
+      assert.deepEqual(await page.run(home), ["1", true, true], `${theme}: the button to the main window`);
       // Pause from the badge or the part that does it, and go on again
       const button = { 0: "[data-slot=lbody]", 1: "[data-slot=flame]", 3: "[data-wact=toggle_pause] circle" }[theme] || "[data-slot=picon]";
       for (const want of [true, false]) {
@@ -67,7 +75,7 @@ test("pages", opts, async (t) => {
       await healthy(page, `main ${theme}`);
       const clear = await page.run(`(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect(), pet = box("#hero-pet"), map = box("#hero-map"), rail = box(".hero-rail-wrap"), keys = box(".hero-actions");
-        return pet.bottom <= rail.top + 2 && pet.right <= map.right && pet.top >= keys.bottom - 2;
+        return pet.left > map.left + map.width * 0.7 && pet.bottom <= rail.top + 2 && pet.right <= map.right && pet.top >= keys.bottom - 2;
       })()`);
       assert.ok(clear, `${theme}: the animal keeps off the rail, the buttons and the edge`);
       assert.equal(await page.run(`document.getElementById("hero-vista").textContent.trim()`), "");
@@ -187,6 +195,16 @@ test("pages", opts, async (t) => {
         last = s.map[1];
       }
     }
+    // One pixel either side of where the note moves from beside the to-dos to below them: it stays in its card
+    const sides = new Set();
+    for (const w of [1440, 1436, 1435, 1434, 1433, 1432, 1431, 1430, 1434, 1433]) {
+      await size(w, 840);
+      await page.run(fill);
+      const [over, side] = await page.run(`[document.getElementById("quick-note").getBoundingClientRect().bottom - document.querySelector(".desk-notes").getBoundingClientRect().bottom, getComputedStyle(document.querySelector(".notes")).flexDirection]`);
+      sides.add(side);
+      assert.ok(over < 0, `the note leaves its card by ${over} at ${w}`);
+    }
+    assert.equal(sides.size, 2, "both arrangements were seen");
     // 沉浸: a click opens everything, Esc closes it again; the buttons on the picture still do their own thing
     await size(1240, 760);
     await pick("immerse");
@@ -263,6 +281,39 @@ test("pages", opts, async (t) => {
     await sleep(150);
     assert.deepEqual(await page.run(kinds), [["claude.exe", "用 AI"]]);
     await healthy(page, "settings");
+  });
+
+  await t.test("the first press after a while is heard", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=7");
+    // Notes how long after the press each tone is due, and lets the clock jump
+    await page.run(`(() => {
+      window.due = []; window.skip = 0;
+      const now = performance.now.bind(performance); performance.now = () => now() + skip;
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (t) { window.ac = this.context; due.push(t - this.context.currentTime); return start.call(this, t); };
+    })()`);
+    const press = async () => {
+      await page.run("due.length = 0");
+      await page.click("#btn-pause");
+      await sleep(400);
+      return page.run("[due[0], ac.state]");
+    };
+    const heard = ([wait, state], sleepy, when) => {
+      assert.equal(state, "running", when);
+      assert.ok(sleepy ? wait > 0.05 && wait <= 0.25 : wait < 0.02, `${when}: ${wait}`);
+    };
+    heard(await press(), true, "the very first press waits for the device");
+    heard(await press(), false, "the next one does not");
+    await page.run("skip += 60000");
+    heard(await press(), true, "after a minute of silence");
+    await page.run("skip += 60000");
+    await page.hover("#hero-digits");
+    await sleep(400);
+    heard(await press(), false, "the pointer coming back had already woken it");
+    await page.run("ac.suspend()");
+    heard(await press(), false, "when the system had suspended it");
+    assert.deepEqual(page.errors, []);
   });
 
   await t.test("theme changes leave nothing behind", async () => {

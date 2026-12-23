@@ -1053,7 +1053,10 @@ function fitNote() {
   const note = document.getElementById("quick-note");
   const list = document.getElementById("todo-list");
   if (!list.offsetParent) return;
-  if (matchMedia("(max-width: 1019px)").matches) {
+  // Beside the to-dos the note takes the whole height. A limit measured there would be too tall once it is below them again.
+  const pair = getComputedStyle(note.closest(".notes"));
+  const beside = pair.display === "flex" && pair.flexDirection === "row";
+  if (beside || matchMedia("(max-width: 1019px)").matches) {
     note.style.maxHeight = ui.noteFit = "";
     return;
   }

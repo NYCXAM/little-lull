@@ -3,8 +3,9 @@ import { mountPet } from "./pet.js";
 
 /** Left, top and width in percent of the widget drawing. */
 const ON_WIDGET = [[66, 56, 28], [3, 47, 29], [0, 69, 29], [57, 5.5, 26], [0, 69, 29], [8, 57, 31], [48, 46, 31], [1, 63, 30], [56.5, 54, 29], [0, 55, 30], [2, 51, 30]];
-/** Distance from the right edge of the landscape, in percent; 5 unless listed. */
-const IN_SCENE = { 2: 28, 3: 7, 6: 22, 7: 34, 9: 15, 10: 15 };
+/** Always in the bottom right corner: the distance from the right edge of the landscape, in percent; 5 unless listed. */
+const IN_SCENE = { 2: 6, 3: 7, 7: 6, 9: 7, 10: 4 };
+const ON_BENCH = 15; // on the seat, clear of its iron arm
 /** The squirrel's boat, drawn in the coordinates of its widget. */
 const skiff = (box) => `<svg class="skiff" viewBox="${box}" aria-hidden="true">
 <ellipse cx="55" cy="260" rx="48" ry="4" fill="#0b3546" opacity=".65"/>
@@ -33,7 +34,7 @@ export function seatOnWidget(host, theme, live, on) {
 
 /** In the landscape. The bench is the one lake scene with somewhere dry to sit. */
 export function seatInScene(host, theme, live, on, sceneId) {
-  host.parentElement.style.setProperty("--at", `${IN_SCENE[theme] ?? 5}%`);
+  host.parentElement.style.setProperty("--at", `${sceneId === "bench" ? ON_BENCH : IN_SCENE[theme] ?? 5}%`);
   host.classList.toggle("orbit-cat", theme === 9);
   mountPet(host, theme, live, on);
   launch(host, on && theme === 10 && sceneId !== "bench", "0 228 112 42");

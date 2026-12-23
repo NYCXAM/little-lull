@@ -84,6 +84,10 @@ export async function launch({ site: withSite = false } = {}) {
         async shot(file) {
           const { data } = await send("Page.captureScreenshot", { format: "png" });
           writeFileSync(file, Buffer.from(data, "base64"));
+          },
+        async hover(selector) {
+          const [x, y] = await run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+          await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
         },
         async key(key, code) {
           for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });

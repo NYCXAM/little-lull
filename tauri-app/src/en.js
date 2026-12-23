@@ -187,6 +187,7 @@ export const EN = {
   // ---- Frame, tabs, window buttons ----
   "主导航": "Main navigation",
   "主页": "Home",
+  "主界面": "Home",
   "统计与时间线": "Stats and timeline",
   "设置": "Settings",
   "桌面摆件": "Desktop widget",
