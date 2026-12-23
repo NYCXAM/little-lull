@@ -1,11 +1,10 @@
 import unittest
-from eyecare.demo import build, read, ROOT
-from eyecare.core.engine import replay
-from eyecare.examples import case, segment, pdf, fps, code
+from eyecare.core.config import ROOT, read
+from tests.examples import build, case, cases, code, fps, pdf, replay, segment
 from eyecare.core.focus import classify
 
 C = read(ROOT / "settings.json")
-CASES = read(ROOT / "scenarios.json")
+CASES = cases
 
 
 def events(result, policy, text):

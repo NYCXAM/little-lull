@@ -1,8 +1,8 @@
+import os
 import unittest
-from pathlib import Path
-from unittest.mock import MagicMock,Mock,patch
+from unittest.mock import MagicMock,patch
 from eyecare.core.retry import Backoff
-from eyecare.platforms.windows.integration import Hotkeys, parse_key, command, set_startup, NAME
+from eyecare.platforms.windows.integration import NAME, hold_data, set_startup, startup_command
 from eyecare.core.live import defaults, upgrade
 
 class Integration(unittest.TestCase):
@@ -15,29 +15,24 @@ class Integration(unittest.TestCase):
         b.success(61)
         self.assertEqual(b.fail(100),102)
 
-    def test_keys(self):
-        user=Mock()
-        user.RegisterHotKey.side_effect=[True,False]
-        keys=Hotkeys(1,user)
-        error=keys.apply(dict(rest="Ctrl+Alt+A",focus="Shift+F6",pause=""))
-        self.assertIn("冲突",error)
-        self.assertEqual(keys.bound,{200:"rest"})
-        keys.clear()
-        user.UnregisterHotKey.assert_called_once_with(keys.handle,200)
-        with self.assertRaises(ValueError):parse_key("A")
-
-    def test_run(self):
-        self.assertEqual(command(Path("D:/A B")),r'"D:\A B\.venv\Scripts\pythonw.exe" "D:\A B\tray_start.pyw" --tray')
+    def test_startup_entry(self):
+        exe=r"D:\A B\adaptive-eye-care.exe"
+        self.assertEqual(startup_command(exe),r'"D:\A B\adaptive-eye-care.exe" --tray')
         registry=MagicMock()
         key=registry.CreateKeyEx.return_value.__enter__.return_value
-        set_startup(True,registry)
-        registry.SetValueEx.assert_called_once_with(key,NAME,0,registry.REG_SZ,command())
+        set_startup(True,exe,registry)
+        registry.SetValueEx.assert_called_once_with(key,NAME,0,registry.REG_SZ,startup_command(exe))
         registry.QueryValueEx.return_value=("other",1)
-        set_startup(False,registry)
+        set_startup(False,exe,registry)
         registry.DeleteValue.assert_not_called()
-        registry.QueryValueEx.return_value=(command(),1)
-        set_startup(False,registry)
+        registry.QueryValueEx.return_value=(startup_command(exe),1)
+        set_startup(False,exe,registry)
         registry.DeleteValue.assert_called_once_with(key,NAME)
+
+    def test_one_writer(self):
+        name="eyecare-test-%d"%os.getpid()
+        self.assertTrue(hold_data(name))
+        self.assertFalse(hold_data(name))
 
     def test_upgrade(self):
         c=defaults() | dict(capture_authorized=True,capture_start=True,volume=9,post_game=False)
@@ -57,24 +52,3 @@ class Integration(unittest.TestCase):
             self.assertIsNotNone(child.poll())
             self.assertFalse(monitor.thread.is_alive())
             self.assertTrue(child.stdout.closed and child.stderr.closed)
-
-    def test_reconnect(self):
-        from eyecare.ui.desktop import QApplication,Window,Summary
-        app=QApplication.instance() or QApplication([])
-        w=Window(True)
-        w.live.c["capture_authorized"]=True
-        for reason in ("图形接口异常 · HRESULT 887A0026","采样异常 · 2","display_changed"):
-            monitor=w.monitor=Mock()
-            monitor.running.return_value=False
-            monitor.sample.return_value=(0,None,reason)
-            w.observe(w.live.u.now,"code","code.exe",Summary(),-1,"unknown",False)
-            monitor.close.assert_called_once()
-            self.assertTrue(w.capture_requested)
-        self.assertEqual(w.capture_health.failures,3)
-        w.rebuild()
-        self.assertTrue(w.capture_requested)
-        for _ in range(5):w.fail()
-        self.assertIn("纯时间",w.health_note.text())
-        self.assertFalse(w.paused)
-        w.deleteLater()
-        app.processEvents()

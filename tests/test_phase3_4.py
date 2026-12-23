@@ -4,8 +4,6 @@ from datetime import datetime, timedelta
 import json
 import unittest
 
-from PySide6.QtCore import Qt
-
 from eyecare.core.archive import Archive
 from eyecare.core.live import Live, defaults
 from eyecare.core.ml import (
@@ -20,8 +18,6 @@ from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.timeline import Timeline, segment_summary
 from eyecare.core.timing import TimingStats
 from eyecare.core.vision import Frame
-from eyecare.ui.desktop import QApplication, STYLE
-from eyecare.ui.views import Trends
 
 
 class Phase3TimelineRecapTimingTests(unittest.TestCase):
@@ -229,9 +225,7 @@ class Phase4LocalSmallModelTests(unittest.TestCase):
         self.assertEqual(max(probs, key=probs.get), "阅读")
         self.assertTrue(clf.summary()["ready"])
 
-    def test_live_timeline_annotation_trains_ml_and_trends_3_tabs_render(self):
-        app = QApplication.instance() or QApplication([])
-        app.setStyleSheet(STYLE)
+    def test_live_timeline_annotation_trains_ml(self):
         now = datetime(2026, 12, 22, 21, 0, 0)
         m = Live(defaults(), now)
         f = Frame(.7, .9, 1.0, .7, .05, 0.0, .5, .35, 13, .01, .16, .5, 0, 0)
@@ -241,14 +235,6 @@ class Phase4LocalSmallModelTests(unittest.TestCase):
         seg_id = m.timeline.entries[0]["id"]
         self.assertTrue(m.annotate_timeline(seg_id, "阅读"))
         self.assertEqual(m.ml.task.labeled, 1)
-        dlg = Trends(None, m.archive, m.timing, m.timeline, m.ml,
-                     on_annotate=m.annotate_timeline, ml_assist=False)
-        self.assertEqual(dlg.tabs.count(), 3)
-        for idx in range(3):
-            dlg.tabs.setCurrentIndex(idx)
-            self.assertFalse(dlg.grab().isNull())
-        dlg.deleteLater()
-        app.processEvents()
 
 
 if __name__ == "__main__":

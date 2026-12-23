@@ -4,6 +4,8 @@
  * The desktop app never shows preview data: while the bridge is away it keeps the last state.
  */
 
+import { themeId } from "./format.js";
+
 let _tauriInvoke = null;
 let _bridge = { port: 0, token: "", ready: false, baseUrl: "" };
 let _demoState = null;
@@ -187,6 +189,8 @@ function buildDemoState() {
       level: "normal",
       level_label: "适中",
       idle_paused: false,
+      scene: "写代码",
+      checkin: false,
       focus_left: 0,
       paused: false,
       enabled: true,
@@ -213,8 +217,10 @@ function buildDemoState() {
       result_timing: "可提示",
     },
     signals: {
-      scene: { title: "编程编辑", evidence: "看着文字，一直在打字", source: "有效 · 主屏 SDR", detail: "文字行高约 13 像素（你平时约 15）" },
+      scene: { title: "写代码", unsure: false, can_correct: true, evidence: "代码的排版，或常用的编程软件", source: "有效 · 主屏 SDR", detail: "文字行高约 13 像素（你平时约 15）" },
       status: "有效",
+      backlight: 0.95,
+      backlight_read: 0.95,
       capture_requested: true,
       values: [0.46, 0.34, 0.54, 0.08],
       history: hist,
@@ -224,7 +230,8 @@ function buildDemoState() {
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
     desk: {
-      theme: 0,
+      theme: 4,
+      vista: "",
       scale: 1,
       show_charts: true,
       widget_modules: [],
@@ -233,9 +240,9 @@ function buildDemoState() {
       holding: false,
       widget_open: false,
       tasks: [
-        { text: "梳理 Tauri 2 四主题交互地图细节", done: false, rounds: 1 },
-        { text: "校准密集文字个人基线阈值", done: true, rounds: 2 },
-        { text: "测试黑胶与木屋不规则桌面摆件", done: false, rounds: 0 },
+        { text: "写完周报", done: false, rounds: 1 },
+        { text: "回邮件", done: true, rounds: 2 },
+        { text: "订回杭州的机票", done: false, rounds: 0 },
       ],
       active_task: 0,
       note: "晚间写代码记得调低屏幕亮度，每完成一轮番茄钟顺便远眺 70 秒。",
@@ -245,7 +252,15 @@ function buildDemoState() {
       rounds: 2,
       sound: true,
     },
+    sky: {
+      local: { rise: 437, set: 1015, now: new Date().getHours() * 60 + new Date().getMinutes(), month: new Date().getMonth() + 1, clock: "" },
+      home: { rise: 412, set: 1022, now: 610, month: new Date().getMonth() + 1, clock: "10:10" },
+    },
+    scene_choices: ["写代码", "写文档", "聊天", "填表格", "读长文", "刷图文", "看幻灯片", "看视频", "修图设计", "游戏", "其他"],
+    cities: ["杭州", "纽约"],
     analytics: {
+      scenes: { "写代码": { 9: 3000, 10: 2700 }, "读长文": { 11: 1900 }, "聊天": { 11: 900 }, "填表格": { 14: 700 }, "看视频": { 20: 1500 } },
+      checkin: { count: 11, need: 8, ready: true, gain: 1.1, table: [[4, 1, 0], [1, 2, 1], [0, 1, 1]], match: 0.79, time_match: 0.64 },
       today_hours: hours,
       today_use: use,
       peak_7: {
@@ -356,13 +371,13 @@ function getDemoState() {
 }
 
 let _demoCleared = null;
-const demoSounds = ["drop", "wood", "bell", "bowl"];
+const demoSounds = ["drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop"];
 
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();
   let extra = {};
   if (action === "desk_set_theme") {
-    s.desk.theme = Number(p.theme || 0) % 4;
+    s.desk.theme = themeId(p.theme);
     s.config.sound_preset = demoSounds[s.desk.theme];
   } else if (action === "desk_set_sound") {
     s.config.sound_preset = demoSounds[s.desk.theme] = p.preset;
@@ -404,6 +419,7 @@ function applyDemoAction(action, p = {}) {
     if (p.layout) Object.assign(s.desk.widget_layouts, p.layout);
     if ("show_charts" in p) s.desk.show_charts = Boolean(p.show_charts);
     if (Array.isArray(p.widget_modules)) s.desk.widget_modules = p.widget_modules;
+    if ("vista" in p) s.desk.vista = String(p.vista);
     if ("widget_open" in p) s.desk.widget_open = Boolean(p.widget_open);
   } else if (action === "desk_sound_toggle") {
     s.desk.sound = !s.desk.sound;
@@ -437,11 +453,16 @@ function applyDemoAction(action, p = {}) {
     s.live.stamina.stamina_pct = 100;
     s.live.stamina.remaining_ratio = 1.0;
     extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
+  } else if (action === "correct_scene") {
+    s.live.scene = p.label;
+    Object.assign(s.signals.scene, { title: p.label, evidence: "你告诉我的，下次会记得" });
+  } else if (action === "checkin") {
+    s.live.checkin = false;
   } else if (action === "annotate_timeline") {
     const seg = s.analytics.timeline_round.find((e) => e.id === Number(p.entry_id));
     if (seg) {
       seg.user_label = p.label;
-      if (p.label !== "correct") seg.task = p.label;
+      if (p.label !== "correct") seg.scene = p.label;
       s.analytics.ml.task.samples += 1;
     }
   } else if (action === "save_config" && p.config) {

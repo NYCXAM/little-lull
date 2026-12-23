@@ -9,29 +9,24 @@ import time
 
 from eyecare.core.vision import Frame, REASONS
 
-BENCH=Path(__file__).resolve().parents[3]/"benchmark"
+NATIVE=Path(__file__).resolve().parents[3]/"native"
 
 
 def capture_stopped():
-    return (BENCH / "STOP").exists()
+    return (NATIVE / "STOP").exists()
 
 
 class Monitor:
     """Explicitly authorized local monitor. A single latest-value slot, no frame queue."""
-    def __init__(self,c,seconds=0,*,trial_pid=None):
+    def __init__(self,c,seconds=0):
         env=os.environ.copy()
-        if trial_pid is None:env["EYE_FOLLOW"]="1"
-        env["EYE_LOCAL_MOTION"]="1"
-        env["EYE_SCOPE_WINDOW"]="1"
-        if trial_pid is not None:env["EYE_TRIAL_PID"]=str(trial_pid)
-        else:env["EYE_FULLSCREEN"]="1"
+        env["EYE_FULLSCREEN"]="1"
         excluded=set(c["exclude"]+c.get("capture_exclude",[]))
-        if trial_pid is not None or not c.get("capture_games"):
+        if not c.get("capture_games"):
             excluded.update(c["apps"]["fps"]+c["apps"]["fight"])
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
         self.latest=(0,None,"waiting",None)
-        self.proc=subprocess.Popen([str(BENCH/("bench_follow.exe" if trial_pid is None else "bench.exe")),"--enable","dxgi","0","1",
-                                    str(seconds),"1000","--features"],cwd=BENCH,env=env,
+        self.proc=subprocess.Popen([str(NATIVE/"capture.exe"),"--follow",str(seconds)],cwd=NATIVE,env=env,
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
         self.thread=threading.Thread(target=self.consume,daemon=True)
@@ -59,7 +54,7 @@ class Monitor:
             else:reason="本次采样结束"
             self.latest=(0,None,reason,None)
         except (ValueError,OSError,TypeError):
-            self.latest=(0,None,"采样协议异常，请重建 benchmark",None)
+            self.latest=(0,None,"采样协议异常，请重新编译 native",None)
             if self.proc.poll() is None:self.proc.terminate()
             self.proc.wait()
 

@@ -5,7 +5,6 @@ from eyecare.core.daylight import daylight,options
 from eyecare.core.live import defaults, upgrade, Live
 from eyecare.core.inputs import Summary
 from eyecare.core.vision import Frame, Signals, recognize
-from experiments.paired import Pair
 
 
 class DaylightTests(unittest.TestCase):
@@ -97,20 +96,6 @@ class SignalTests(unittest.TestCase):
         self.assertIn("没有新样本",self.obs.lines()[2])
         self.tick(3)
         self.assertEqual(self.obs.round["coverage"],2)
-
-    def test_stale_visual_pending(self):
-        for ctx,indicator in [("code",-1),("unknown",3),("code",3)]:
-            pair=Pair(defaults(),self.now)
-            for _ in range(1071):pair.tick("code","low",3)
-            pair.tick("code","high",3)
-            self.assertIsNotNone(pair.policies[1].due)
-            pair.tick(ctx,"low",indicator)
-            if ctx=="code" and indicator==3:
-                self.assertEqual(pair.outcomes[1]["first_cue"],1073)
-            else:
-                self.assertIsNone(pair.outcomes[1]["first_cue"])
-                pair.tick("code","low",3)
-                self.assertIsNone(pair.outcomes[1]["first_cue"])
 
     def test_motion_and_scene_totals(self):
         from dataclasses import replace

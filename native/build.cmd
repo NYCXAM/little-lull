@@ -1,0 +1,10 @@
+@echo off
+rem Builds the two native helpers next to this file: capture.exe (screen numbers) and input.dll (input counts).
+setlocal
+cd /d "%~dp0"
+for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+set "FLAGS=/nologo /std:c++20 /O2 /EHsc /utf-8 /W4 /DUNICODE /D_UNICODE /DNOMINMAX"
+if /i not "%~1"=="input" cl %FLAGS% capture.cpp /Fe:capture.exe /link windowsapp.lib shell32.lib user32.lib gdi32.lib d3d11.lib dxgi.lib dwmapi.lib d3dcompiler.lib pdh.lib psapi.lib || exit /b 1
+if /i not "%~1"=="capture" cl %FLAGS% /LD input.cpp /Fe:input.dll /link user32.lib wtsapi32.lib || exit /b 1
+del /q *.obj *.exp *.lib 2>nul

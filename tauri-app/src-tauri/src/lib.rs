@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -7,7 +7,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     window::Color,
-    LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow, WindowEvent,
+    Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow, WindowEvent,
 };
 
 #[derive(Clone, Serialize)]
@@ -29,6 +29,47 @@ struct WidgetHome {
     centre: i32,
     top: i32,
     placed: PhysicalPosition<i32>,
+}
+
+/// The part of the widget's place that survives a restart.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct SavedPlace {
+    centre: i32,
+    top: i32,
+}
+
+fn place_file() -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA")?;
+    Some(PathBuf::from(base).join("AdaptiveEyeCare").join("widget-place.json"))
+}
+
+fn load_place() -> Option<SavedPlace> {
+    serde_json::from_str(&std::fs::read_to_string(place_file()?).ok()?).ok()
+}
+
+/// Write the widget's place when it has changed. Called every few seconds and before quitting.
+fn save_place(app: &tauri::AppHandle, last: &mut Option<SavedPlace>) {
+    let Some(win) = app.get_webview_window("widget") else { return };
+    if !win.is_visible().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return };
+    let home = *app.state::<AppState>().widget_home.lock().unwrap();
+    let place = match home {
+        Some(at) if at.placed == pos => SavedPlace { centre: at.centre, top: at.top },
+        _ => SavedPlace { centre: pos.x + size.width as i32 / 2, top: pos.y },
+    };
+    if *last == Some(place) {
+        return;
+    }
+    if let (Some(file), Ok(text)) = (place_file(), serde_json::to_string(&place)) {
+        if let Some(dir) = file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::write(file, text).is_ok() {
+            *last = Some(place);
+        }
+    }
 }
 
 fn find_repo_root() -> PathBuf {
@@ -88,7 +129,10 @@ fn spawn_bridge(bridge_arc: Arc<Mutex<BridgeInfo>>, child_arc: Arc<Mutex<Option<
         .arg("eyecare.bridge")
         .arg("--port")
         .arg("0")
+        .arg("--attached")
+        .env("EYECARE_EXE", std::env::current_exe().unwrap_or_default())
         .current_dir(&root)
+        .stdin(Stdio::piped()) // stays open as long as this process lives; the bridge ends with it
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
@@ -137,19 +181,37 @@ fn open_main(app: tauri::AppHandle) {
     }
 }
 
+/// Put the widget back where it was, if that spot is still on a connected screen.
+fn restore_place(win: &WebviewWindow) -> bool {
+    let (Some(place), Ok(size), Ok(monitors)) = (load_place(), win.outer_size(), win.available_monitors()) else {
+        return false;
+    };
+    let seen = monitors.iter().any(|m| {
+        let a = m.work_area();
+        place.centre > a.position.x + 40
+            && place.centre < a.position.x + a.size.width as i32 - 40
+            && place.top >= a.position.y
+            && place.top < a.position.y + a.size.height as i32 - 80
+    });
+    if seen {
+        let _ = win.set_position(PhysicalPosition::new(place.centre - size.width as i32 / 2, place.top));
+    }
+    seen
+}
+
 #[tauri::command]
 fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
     if let Some(win) = app.get_webview_window("widget") {
         let cur = win.is_visible().unwrap_or(false);
         let want = open.unwrap_or(!cur);
         if want {
-            if let Ok(Some(mon)) = win.primary_monitor() {
-                let scale = mon.scale_factor();
-                let area = mon.work_area();
-                let sz = win.outer_size().unwrap_or(tauri::PhysicalSize::new(320, 276));
-                let x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32) as f64 / scale;
-                let y = (area.position.y + (36.0 * scale) as i32) as f64 / scale;
-                if !cur {
+            if !cur && !restore_place(&win) {
+                if let Ok(Some(mon)) = win.primary_monitor() {
+                    let scale = mon.scale_factor();
+                    let area = mon.work_area();
+                    let sz = win.outer_size().unwrap_or(PhysicalSize::new(320, 276));
+                    let x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32) as f64 / scale;
+                    let y = (area.position.y + (36.0 * scale) as i32) as f64 / scale;
                     let _ = win.set_position(LogicalPosition::new(x, y));
                 }
             }
@@ -157,6 +219,7 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
         } else {
             let _ = win.hide();
         }
+        let _ = app.emit("widget-visible", want); // the main page remembers it for the next start
         return want;
     }
     false
@@ -331,6 +394,7 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle, state: State<AppState>) {
+    save_place(&app, &mut load_place());
     kill_bridge_child(&state.child);
     app.exit(0);
 }
@@ -346,7 +410,18 @@ pub fn run() {
     let child_for_setup = child.clone();
     let child_for_exit = child.clone();
 
-    let app = tauri::Builder::default()
+    // Started by Windows at sign-in: stay in the tray until asked for.
+    let quiet = std::env::args().any(|a| a == "--tray");
+    let mut builder = tauri::Builder::default();
+    if std::env::var_os("EYECARE_TEST").is_none() {
+        // A second start only brings the running app to the front.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == "--tray") {
+                open_main(app.clone());
+            }
+        }));
+    }
+    let app = builder
         .manage(AppState { bridge, child, widget_home: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
@@ -380,6 +455,7 @@ pub fn run() {
                         let _ = toggle_widget(app.clone(), None);
                     }
                     "quit" => {
+                        save_place(app, &mut load_place());
                         if let Some(st) = app.try_state::<AppState>() {
                             kill_bridge_child(&st.child);
                         }
@@ -418,7 +494,19 @@ pub fn run() {
                         let _ = win_clone.hide();
                     }
                 });
+                if !quiet {
+                    let _ = main_win.show();
+                    let _ = main_win.set_focus();
+                }
             }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut last = load_place();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    save_place(&handle, &mut last);
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())

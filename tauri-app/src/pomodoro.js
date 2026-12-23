@@ -53,7 +53,8 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
   const digits = container.querySelector(".pom-digits");
   const sub = container.querySelector(".pom-sub");
 
-  function drawDeco(theme) {
+  function drawDeco(world) {
+    const theme = world % 4; // four ring styles, shared among the themes
     let html = "";
     if (theme === 0) {
       for (let k = 0; k < 12; k++) {

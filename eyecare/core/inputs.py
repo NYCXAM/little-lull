@@ -16,6 +16,11 @@ class Summary:
     other_active: int = 0
     session_slots: int = 0
     turns: int = 0
+    rights: int = 0  # right clicks
+    drag: int = 0  # 50 ms slices with the left button held and the mouse moving
+    move_keys: int = -1  # 50 ms slices with a movement key held; only counted in games
+    skills: int = -1  # skill keys pressed; only counted in games
+    cursor: int = -1  # 1 shown, 0 hidden, -1 unknown
 
 
 class Baselines:

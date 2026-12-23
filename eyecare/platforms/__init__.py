@@ -1,4 +1,4 @@
-"""Desktop service boundary. Importing shared UI must not load native code."""
+"""Desktop service boundary. Importing the core must not load native code."""
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cache
@@ -17,9 +17,6 @@ class Availability(Enum):
     AVAILABLE = auto()
 
 
-KEYS = {"rest": "立即休息", "focus": "切换专注", "pause": "暂停或恢复"}
-
-
 @dataclass(frozen=True)
 class WindowInfo:
     window_id: int
@@ -34,22 +31,10 @@ class Capture(Protocol):
     def close(self) -> None: ...
 
 
-class AudioPlayer(Protocol):
-    def play(self, kind: str, volume: int, preset: str = "bell") -> None: ...
-    def stop(self) -> None: ...
-
-
 class GameWatch(Protocol):
     def watch(self, window_id: int) -> None: ...
     def exited(self) -> bool: ...
     def close(self) -> None: ...
-
-
-class Corner(Protocol):
-    game: bool
-    def show_for(self, activity: dict, slot: int, *, game: bool, guard: Callable[[], bool]) -> bool: ...
-    def isVisible(self) -> bool: ...
-    def stop(self) -> None: ...
 
 
 # Foreground before/after the interval, aggregate input, controller changes and slot.
@@ -58,14 +43,11 @@ ReadInput = Callable[[], tuple[str, str, Summary, int, int]]
 
 class DesktopServices(Protocol):
     DATA: Path
-    ENDPOINT: str
     CAPTURE_HELP: str
     BROWSERS: set[str]
-    Player: Callable[[], AudioPlayer]
     GameProcess: Callable[[], GameWatch]
-    GameCorner: Callable[[], Corner]
     Monitor: Callable[[dict], Capture]
-    Events: Callable  # Qt signal source for hotkeys and session/display changes
+    Backlight: Callable  # background reader of the monitor brightness
 
     def foreground_id(self) -> int | None: ...
     def foreground_exe(self) -> str: ...
@@ -74,9 +56,9 @@ class DesktopServices(Protocol):
     def notification_state(self) -> Availability: ...
     def input_session(self) -> ContextManager[ReadInput]: ...
     def capture_stopped(self) -> bool: ...
-    def cue_event(self, event_type, message) -> tuple[bool, int] | None: ...
-    def parse_key(self, text: str) -> object: ...
-    def set_startup(self, enabled: bool) -> None: ...
+    def count_game_keys(self, on: bool) -> None: ...
+    def set_startup(self, enabled: bool, exe: str) -> None: ...
+    def hold_data(self, name: str) -> bool: ...
 
 
 @cache

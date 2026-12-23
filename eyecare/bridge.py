@@ -6,9 +6,11 @@ Zero network exposure, zero Qt requirement, full Phase 1-4 engine + Desk persist
 import argparse
 from copy import deepcopy
 from datetime import datetime, timedelta
+from hashlib import blake2s
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
+import os
 import secrets
 import sys
 import threading
@@ -16,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.audio import PRESET_LABELS, audible
-from eyecare.core.daylight import daylight, options
+from eyecare.core.daylight import CITIES, daylight, options, sky
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
 from eyecare.core.insights import Highlights, dominant, shares
@@ -34,22 +36,23 @@ from eyecare.core.live import (
     upgrade,
     validate,
 )
+from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
-from eyecare.core.workspace import MAX_MINUTES, Desk
+from eyecare.core.workspace import MAX_MINUTES, THEMES, Desk
 from eyecare.platforms import Availability, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
-THEME_SOUNDS = ("drop", "wood", "bell", "bowl")  # default voice of each theme
+THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # default voice of each theme
 OWN_EXE = "adaptive-eye-care.exe"
 MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 # What "restore defaults" covers. Excluded apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
+    "checkin", "backlight", "game_kind", "sky", "home_time", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -107,6 +110,10 @@ class HeadlessController:
         self.levels = Baselines()
         self.desk = Desk(None if testing else self.desk_path)
         self._ensure_desk_extensions()
+        self.app_exe = "" if testing else os.environ.get("EYECARE_EXE", "")  # set by the desktop shell
+        self.startup_error = ""
+        if self.live.c["startup"]:  # keeps the entry right after the app was moved
+            self._set_startup(True)
 
         self.monitor = None
         self.capture_requested = False
@@ -115,6 +122,8 @@ class HeadlessController:
         self.capture_health = Backoff()
         self.inputs_health = Backoff()
         self.probe_down = False
+        self.game_kind = GameKind()
+        self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
 
         self.window_id = None
         self.exe = ""
@@ -124,7 +133,6 @@ class HeadlessController:
         self.switch_kind = None
         self.switch_settle = 0
         self.return_active = 0
-        self.paused = False
         self.started_mono = None
         self.deadline_mono = None
         self.end_pending = False
@@ -144,15 +152,25 @@ class HeadlessController:
         d = self.desk.data
         d["widget_modules"] = self._modules(d["widget_modules"])
         saved = d["sounds"]
-        known = len(saved) == len(THEME_SOUNDS)
+        known = len(saved) >= 4  # the first four themes; later ones start with their own voice
         d["sounds"] = [
-            saved[i] if known and saved[i] in SOUND_CODES else voice for i, voice in enumerate(THEME_SOUNDS)
+            saved[i] if known and i < len(saved) and saved[i] in SOUND_CODES else voice
+            for i, voice in enumerate(THEME_SOUNDS)
         ]
         # First run with per-theme sounds: keep the voice the user already had.
         current = self.live.c.get("sound_preset")
         if not known and not self.testing and self.pref_path.exists() and current in SOUND_CODES:
             d["sounds"][d["theme"]] = current
         self.live.c["sound_preset"] = d["sounds"][d["theme"]]
+
+    def _set_startup(self, enabled):
+        self.startup_error = ""
+        if not (self.app_exe and self.backend):
+            return
+        try:
+            self.backend.set_startup(enabled, self.app_exe)
+        except OSError:
+            self.startup_error = "Windows 没有允许修改开机启动项"
 
     @staticmethod
     def _modules(keys):
@@ -199,6 +217,8 @@ class HeadlessController:
         self._stop_ev.set()
         with self.lock:
             self._stop_monitor()
+            if self.backlight:
+                self.backlight.close()
             if self.game_process:
                 try:
                     self.game_process.close()
@@ -287,7 +307,7 @@ class HeadlessController:
 
     def enabled(self):
         c = self.live.c
-        return not self.live.focus_left and not self.paused and c["enabled"] and c["ceiling"] != "off"
+        return not self.live.focus_left and not self.live.paused and c["enabled"] and c["ceiling"] != "off"
 
     def can_deliver(self, exe):
         if not self.enabled() or self.exiting:
@@ -374,7 +394,34 @@ class HeadlessController:
             False,
             allow_full=not blocked,
             dpi=dpi,
+            backlight=self.backlight_level(),
         )
+
+    def backlight_level(self):
+        """0-1 monitor setting, None when unknown."""
+        chosen = self.live.c["backlight"]
+        if chosen != "auto":
+            return dict(low=.3, mid=.65, high=.95)[chosen]
+        return self.backlight.level if self.backlight else None
+
+    def _name_scene(self, ctx, exe, s, moving, exp_frame, pad):
+        """Fine activity for ordinary apps, game style (trial) for games."""
+        m = self.live
+        if ctx in GAMES:
+            if self.backend:
+                self.backend.count_game_keys(m.c["game_kind"])
+            if m.c["game_kind"]:
+                self.game_kind.tick(s, self.signals.frame, pad)
+            return None
+        if self.backend:
+            self.backend.count_game_keys(False)
+        if ctx not in ELIGIBLE | {"video"}:
+            return None
+        self.game_kind.reset()
+        native = dict(code="写代码", pdf="读长文", video="看视频").get(ctx)
+        return m.scenes.tick(
+            self.window_id, exe, exp_frame, typed=bool(s.valid and s.releases), wheel=getattr(s, "scroll", 0) > 0,
+            clicks=bool(s.clicks), drag=getattr(s, "drag", 0) >= 3, moving=moving, native=native)
 
     def sample(self, data):
         now, before, exe, s, pad, slot = data
@@ -509,6 +556,9 @@ class HeadlessController:
             self.return_active = 0
 
         exp_frame = self.signals.exposure
+        if self.backlight:
+            self.backlight.look(window_id)
+        fine = None if own or m.rest or ctx == "assistant" else self._name_scene(ctx, exe, s, moving, exp_frame, pad)
         actively_typing = self.interruption.busy and (
             level == "high" or sum(k for k, _ in list(self.signals.recent)[-3:]) >= 1
         )
@@ -521,8 +571,10 @@ class HeadlessController:
             local_density=local_text_density(exp_frame) if exp_frame else 0.0,
             logical_h=logical_height(exp_frame.height, dpi_now) if exp_frame else -1.0,
             is_small=self.signals.last_small, wheel=bool(getattr(s, "scroll", 0) > 0),
-            pad_engaged=bool(controller), quiet_s=self.interruption.quiet,
+            pad_engaged=bool(controller), quiet_s=self.interruption.quiet, fine=fine,
         )
+        if not own and m.ask_eyes(self.interruption.quiet):
+            self._emit_event("checkin", "眼睛累吗？")
         if delivery or m.rest:
             self.pom_offer = 0
         if self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot) and self.enabled():
@@ -568,9 +620,21 @@ class HeadlessController:
     def _scene_card(self, ctx, frame, dpi):
         m = self.live
         scene, conf, evidence = self.signals.scene
+        fine, sure = m.scenes.label, m.scenes.conf
+        unsure = False
         if ctx in GAMES:
             title = f"{LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
             why = f"其中 {_secs(m.game_high)}操作很密集"
+            if self.game_kind.label:
+                why += f"，像是{self.game_kind.label}游戏（测试）"
+        elif ctx in ELIGIBLE | {"video"} and sure != "弱":
+            title = fine
+            why = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息",
+                   "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
+                   "看幻灯片": "大字标题和少量文字", "看视频": "画面一直在变，操作很少",
+                   "修图设计": "大块画布，在用鼠标拖动"}[fine]
+            if sure == "中":
+                why += "，不太确定"
         elif ctx == "video":
             title, why = "看视频", "画面一直在变，操作很少"
         elif scene != "未知":
@@ -578,6 +642,7 @@ class HeadlessController:
             if conf == "弱":
                 why += "，不太确定"
         else:
+            unsure = ctx in ELIGIBLE and frame is not None
             title = self.signals.front if self.signals.front != "未知" else LABEL.get(ctx, "日常使用")
             why = "根据当前应用和操作判断" if not frame else "正在观察画面"
         detail = ""
@@ -585,7 +650,7 @@ class HeadlessController:
             detail = f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素"
             if self.signals.text_baseline.ready:
                 detail += f"（你平时约 {self.signals.text_baseline.median_height:.0f}）"
-        return dict(title=title, evidence=why, source=self.signals.status, detail=detail)
+        return dict(title=title, evidence=why, unsure=unsure, can_correct=ctx in ELIGIBLE | {"video"}, source=self.signals.status, detail=detail)
 
     def reason(self):
         m = self.live
@@ -664,10 +729,10 @@ class HeadlessController:
                 self.persist()
                 return dict(ok=True, note=note)
             elif action == "toggle_pause":
-                self.paused = not self.paused
-                if self.paused:
+                m.paused = not m.paused  # stops the clock as well as the reminders
+                if m.paused:
                     m.cancel()
-                return dict(ok=True, paused=self.paused)
+                return dict(ok=True, paused=m.paused)
             elif action == "set_focus":
                 mins = max(0, int(p.get("minutes", m.c["focus_minutes"])))
                 m.focus(mins)
@@ -706,6 +771,20 @@ class HeadlessController:
                 if ok:
                     self.persist()
                 return dict(ok=ok)
+            elif action == "correct_scene":
+                ok = m.correct_scene(str(p.get("label", "")))
+                if ok:
+                    self.last_scene_card = self.last_scene_card | dict(title=p["label"], evidence="你告诉我的，下次会记得", unsure=False)
+                    self.persist()
+                return dict(ok=ok)
+            elif action == "checkin":
+                if p.get("answer") is None:
+                    m.checkin.dismiss()
+                    ok = True
+                else:
+                    ok = m.checkin.answer(int(p["answer"]))
+                self.persist()
+                return dict(ok=ok)
             elif action == "reset_learning":
                 m.reset_learning()
                 self.signals.text_baseline.reset()
@@ -728,6 +807,8 @@ class HeadlessController:
                 new_c.update(updates)
                 validate(new_c)
                 m.change_settings(new_c)
+                if "startup" in updates:
+                    self._set_startup(new_c["startup"])
                 if not self.testing:
                     save(self.pref_path, new_c)
                 if "sound_preset" in updates:
@@ -736,7 +817,7 @@ class HeadlessController:
                 return dict(ok=True)
             # ---- Desk (Theme, Pomodoro, Todo, Quick Notes, Widget Customization) ----
             elif action == "desk_set_theme":
-                idx = int(p.get("theme", 0)) % 4
+                idx = int(p.get("theme", 0)) % THEMES
                 self.desk.data["theme"] = idx
                 m.c["sound_preset"] = self.desk.data["sounds"][idx]
                 if not self.testing:
@@ -823,6 +904,8 @@ class HeadlessController:
                 if "note_height" in p:  # page pixels; 0 follows the text
                     h = int(p["note_height"])
                     self.desk.data["note_height"] = max(40, min(600, h)) if h > 0 else 0
+                if "vista" in p:  # a scene picked by hand; empty follows the hour
+                    self.desk.data["vista"] = str(p["vista"])[:20]
                 if "widget_open" in p:
                     self.desk.data["widget_open"] = bool(p["widget_open"])
                 self.desk.write()
@@ -897,15 +980,17 @@ class HeadlessController:
                     ctx=m.ctx,
                     ctx_label=LABEL.get(m.ctx, "其他应用"),
                     coarse_task=coarse_task,
+                    scene=m.scenes.label if m.ctx in ELIGIBLE | {"video"} and m.scenes.conf != "弱" and m.scenes.label else coarse_task,
                     level=m.level,
                     level_label={"unknown": "校准中", "low": "低", "normal": "常规", "elevated": "偏高", "high": "高"}.get(m.level, "常规"),
                     idle_paused=m.u.idle_paused,
                     focus_left=m.focus_left,
-                    paused=self.paused,
+                    paused=m.paused,
                     enabled=self.enabled(),
                     rest=rest_info,
                     prompt=prompt_info,
                     pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
+                    checkin=m.checkin.pending is not None,
                     feeling=bool(m.feeling),
                     feedback=bool(m.feedback),
                     choice=choice,
@@ -934,6 +1019,8 @@ class HeadlessController:
                     input_text=self.signals.input_text,
                     lines=self.signals.lines(False),
                     joint_summary=self.signals.joint_summary(False),
+                    backlight=self.backlight_level(),
+                    backlight_read=self.backlight.level if self.backlight else None,
                     text_baseline=dict(
                         ready=self.signals.text_baseline.ready,
                         median_h=self.signals.text_baseline.median_height,
@@ -944,6 +1031,7 @@ class HeadlessController:
                 ),
                 desk=dict(
                     theme=self.desk.data["theme"],
+                    vista=self.desk.data["vista"],
                     scale=self.desk.data["widget_scale"],
                     show_charts=self.desk.data["show_charts"],
                     widget_modules=self.desk.data["widget_modules"],
@@ -970,9 +1058,15 @@ class HeadlessController:
                     timeline_round=m.timeline.items(True),
                     timeline_today=m.timeline.items(False),
                     timing_rows=m.timing.summary_rows(),
+                    scenes=m.archive.today["scenes"],
+                    checkin=m.checkin.summary(),
                     ml=m.ml.status_summary(m.c.get("ml_assist", False)),
                 ),
+                sky=dict(local=sky(m.c, now), home=sky(m.c, now, home=True)),
+                scene_choices=CHOICES,
+                cities=list(CITIES),
                 config=m.c,
+                startup_error=self.startup_error,
                 sound_presets=[dict(code=k, label=v) for k, v in PRESET_LABELS],
                 last_toast=self.last_toast,
             )
@@ -1049,7 +1143,34 @@ def make_handler(ctrl, token):
     return Handler
 
 
-def run_server(port=0, token=None, *, demo=False):
+def _follow_parent():
+    """The desktop shell holds our stdin open. When it is gone, for any reason, so are we."""
+    try:
+        while sys.stdin.buffer.read(1):
+            pass
+    except (OSError, ValueError, AttributeError):
+        pass
+    threading.Thread(target=lambda: (time.sleep(8), os._exit(1)), daemon=True).start()
+    import _thread
+    _thread.interrupt_main()
+
+
+def _claim_data():
+    """Two writers would overwrite each other's day, so wait until the data set is free."""
+    try:
+        services = backend()
+    except RuntimeError:
+        return
+    name = "eyecare-" + blake2s(str(services.DATA).casefold().encode(), digest_size=8).hexdigest()
+    while not services.hold_data(name):
+        time.sleep(1)
+
+
+def run_server(port=0, token=None, *, demo=False, attached=False):
+    if attached:
+        threading.Thread(target=_follow_parent, name="parent", daemon=True).start()
+    if not demo:
+        _claim_data()
     tok = secrets.token_hex(16) if token is None else token
     ctrl = HeadlessController(testing=False, demo=demo)
     ctrl.start_background()
@@ -1070,8 +1191,9 @@ def main():
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--token", type=str, default=None)
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--attached", action="store_true", help="exit when stdin closes")
     args = parser.parse_args()
-    run_server(args.port, args.token, demo=args.demo)
+    run_server(args.port, args.token, demo=args.demo, attached=args.attached)
 
 
 if __name__ == "__main__":

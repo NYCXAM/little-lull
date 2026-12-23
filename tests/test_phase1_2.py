@@ -1,14 +1,10 @@
 """Tests for Phase 1-2 features (dense text baseline, continuous recovery, game recovery,
-natural rest tiers, trigger tracking, stamina UI) and Cue stability fixes."""
+natural rest tiers, trigger tracking)."""
 from dataclasses import replace
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-
-from PySide6.QtCore import Qt, QEvent, QPointF
-from PySide6.QtGui import QEnterEvent
-from PySide6.QtTest import QTest
 
 from eyecare.core.archive import Archive
 from eyecare.core.engine import Usage, apply_recovery, load_seconds, suggested_seconds
@@ -17,8 +13,6 @@ from eyecare.core.inputs import Summary
 from eyecare.core.live import Live, defaults, upgrade
 from eyecare.core.timing import TimingStats
 from eyecare.core.vision import Frame, Signals, TextBaseline, local_text_density, logical_height, visual_rate
-from eyecare.ui.desktop import QApplication, STYLE, Window
-from eyecare.ui.views import StaminaGauge, Trends
 
 
 class Phase1CalibrationAndTrackingTests(unittest.TestCase):
@@ -222,100 +216,3 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         self.assertIn("重新开始计算", note)
         self.assertEqual(m.u.streak, 0)
         self.assertEqual(m.archive.today["natural_rests"], 1)
-
-
-class CueStabilityAndUITests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
-        cls.app.setQuitOnLastWindowClosed(False)
-        cls.app.setStyleSheet(STYLE)
-
-    def setUp(self):
-        self.addCleanup(patch.stopall)
-        patch.object(QApplication, "activeWindow", return_value=None).start()
-        self.fg_id = patch("eyecare.platforms.windows.services.foreground_id", return_value=1).start()
-        self.snap = patch("eyecare.platforms.windows.services.snapshot",
-                          return_value=SimpleNamespace(window_id=1, full=False, confined=False, dpi=96)).start()
-        self.exe = patch("eyecare.platforms.windows.services.foreground_exe", return_value="chrome.exe").start()
-        patch("eyecare.ui.desktop.allowed_now", return_value=True).start()
-        patch("eyecare.platforms.windows.audio.Player.play").start()
-        self.w = Window(testing=True)
-        self.w.setAttribute(Qt.WA_DontShowOnScreen)
-        self.w.cue.setAttribute(Qt.WA_DontShowOnScreen)
-        self.w.live.c.update(adaptive_s=2, min_break_s=1, max_break_s=120, minimum_s=10, cooldown_s=10)
-        self.w.live.c["activities"] = [dict(name="室内远眺", seconds=60, night=True, day=True)]
-
-    def tearDown(self):
-        self.w.guard.stop()
-        self.w.alarm.stop()
-        self.w.cue.hide()
-        self.w.hide()
-        self.w.cue.deleteLater()
-        self.w.deleteLater()
-        self.app.processEvents()
-        patch.stopall()
-
-    def _step(self, exe="chrome.exe", s=None):
-        now = self.w.live.u.now + timedelta(seconds=1)
-        self.w.sample((now, exe, exe, s or Summary(0, 0, 0, 1, 1), -1, -1))
-
-    def test_cue_survives_video_flicker_same_app_subwindow_and_empty_exe_blip(self):
-        self._step()
-        self._step()
-        self.assertTrue(self.w.cue.isVisible())
-        self.assertTrue(self.w.live.prompt)
-        # 1. Transient video motion right after Cue appears must NOT kill Cue!
-        self.w.signals.motion = "持续局部变化"
-        self._step()
-        self.assertTrue(self.w.cue.isVisible())
-        self.assertTrue(self.w.live.prompt)
-        # 2. Same-app child window HWND change (chrome.exe hwnd 1 -> 2) must NOT kill Cue!
-        self.fg_id.return_value = 2
-        self.snap.return_value = SimpleNamespace(window_id=2, full=False, confined=False, dpi=96)
-        self._step()
-        self.assertTrue(self.w.cue.isVisible())
-        self.assertEqual(self.w.window_id, 2)
-        # 3. Single transient empty foreground_exe blip in check_cue must NOT kill Cue!
-        self.exe.return_value = ""
-        self.w.check_cue()
-        self.w.check_cue()
-        self.assertTrue(self.w.cue.isVisible())
-        # 3rd consecutive empty blip withdraws cleanly.
-        self.w.check_cue()
-        self.assertFalse(self.w.cue.isVisible())
-
-    def test_cue_pauses_timeout_on_hover_and_return_check_toast(self):
-        self._step()
-        self._step()
-        self.assertTrue(self.w.cue.isVisible())
-        self.assertTrue(self.w.cue.timeout.isActive())
-        self.w.cue.enterEvent(QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
-        self.assertFalse(self.w.cue.timeout.isActive())
-        self.w.cue.leaveEvent(QEvent(QEvent.Leave))
-        self.assertTrue(self.w.cue.timeout.isActive())
-        # Return confirmation toast ("是的，刚休息过" / "没有，在看手机")
-        self.w.withdraw()
-        self.w.live.u.streak = 700
-        self.w.live.pending_return = dict(seconds=360, post_game=False)
-        self.w.cue.present("刚才未操作暂停约 6 分钟", "有休息吗？", return_check=True)
-        self.assertTrue(self.w.cue.return_check)
-        QTest.mouseClick(self.w.cue.begin, Qt.LeftButton)
-        self.assertFalse(self.w.cue.isVisible())
-        self.assertEqual(self.w.live.u.streak, 0)
-        self.assertEqual(self.w.live.archive.today["natural_rests"], 1)
-
-    def test_stamina_gauge_and_trends_render(self):
-        self.w.live.u.streak = 600
-        self.w.live.u.debt = 240.0
-        self.w.live.u.visual = {"detail": 180.0}
-        self.w.refresh()
-        self.assertFalse(self.w.stamina.grab().isNull())
-        self.assertIn("近距文字", self.w.stamina.toolTip())
-        dlg = Trends(self.w, self.w.live.archive, self.w.live.timing)
-        self.assertFalse(dlg.grab().isNull())
-        dlg.deleteLater()
-
-
-if __name__ == "__main__":
-    unittest.main()

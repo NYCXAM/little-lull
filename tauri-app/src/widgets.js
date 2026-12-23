@@ -1,5 +1,5 @@
 /**
- * Four sculptural desktop widgets. Each is rendered once per theme and then patched
+ * Desktop widgets of the first four themes; the others are in scenes/sculpts.js. Each is rendered once per theme and then patched
  * in place every second, so its animations never restart.
  *
  * Drop shadows are cast by one static silhouette rather than a filter around the moving
@@ -7,6 +7,7 @@
  * inside its viewBox so neither the shadow nor a moving part reaches the window edge.
  */
 import { VINYL_DISCS } from "./worlds.js";
+import { renderSculpt, patchSculpt } from "./scenes/sculpts.js";
 
 let uid = 0;
 
@@ -28,6 +29,7 @@ function metaText(theme, task, pct, paused) {
   if (paused) return "已暂停";
   if (theme === 2) return `${shortName(task)} · 潮位 ${pct}%`;
   if (theme === 3) return `${shortName(task)} · ${pct}%`;
+  if (theme === 5) return `${shortName(task)} · 茶还剩 ${pct}%`;
   return `${shortName(task)} · 体力 ${pct}%`;
 }
 
@@ -44,7 +46,7 @@ const pine = (x, y, h, dark, light) => {
 };
 
 /* ---- 0 · 松间湖: a log cabin on its own mossy islet ---- */
-function cabin(id, { timeStr, pct, task, paused, resting }) {
+function cabin(id, { timeStr, pct, task, scene, paused, resting }) {
   const lit = paused ? "#8a7a69" : "#ffe59a";
   const islet = "M18 254Q30 232 92 230H232Q294 232 304 254Q300 284 160 288Q22 284 18 254Z";
   const shingles = (sx) =>
@@ -97,7 +99,7 @@ function cabin(id, { timeStr, pct, task, paused, resting }) {
 
     <text data-slot="time" x="160" y="166" text-anchor="middle" fill="#fffdf2" font-size="47" font-weight="700" font-family="Segoe UI, sans-serif" letter-spacing="-1.5">${timeStr}</text>
     <rect class="w-meta" x="82" y="174" width="156" height="23" rx="11.5" fill="#140c07" opacity=".62"/>
-    <text class="w-meta" data-slot="meta" x="160" y="190" text-anchor="middle" fill="#f3ffe9" font-size="13.5" font-weight="600">${metaText(0, task, pct, paused)}</text>
+    <text class="w-meta" data-slot="meta" x="160" y="190" text-anchor="middle" fill="#f3ffe9" font-size="13.5" font-weight="600">${metaText(0, scene || task, pct, paused)}</text>
     <rect x="78" y="203" width="164" height="7" rx="3.5" fill="#fff" opacity=".2"/>
     <rect data-slot="bar" x="78" y="203" width="${(1.64 * pct).toFixed(1)}" height="7" rx="3.5" fill="url(#${id}bar)"/>
 
@@ -134,7 +136,7 @@ function cabin(id, { timeStr, pct, task, paused, resting }) {
 }
 
 /* ---- 1 · 赤砂谷: a striped balloon with a woven basket ---- */
-function balloon(id, { timeStr, pct, task, domDim, paused, resting }) {
+function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
   // One family of curves runs from the crown to the mouth; t is the position across the envelope.
   const down = (t) => `C${150 + 82 * t} 14 ${150 + 116 * t} 80 ${150 + 92 * t} 142C${150 + 78 * t} 178 ${150 + 42 * t} 200 ${150 + 27 * t} 222`;
   const up = (t) => `C${150 + 42 * t} 200 ${150 + 78 * t} 178 ${150 + 92 * t} 142C${150 + 116 * t} 80 ${150 + 82 * t} 14 150 14`;
@@ -174,7 +176,7 @@ function balloon(id, { timeStr, pct, task, domDim, paused, resting }) {
 
       <text data-slot="time" x="150" y="139" text-anchor="middle" fill="#fffaf0" font-size="44" font-weight="700" font-family="Georgia, serif" letter-spacing="-.5">${timeStr}</text>
       <rect class="w-meta" x="77" y="160" width="146" height="23" rx="11.500" fill="#451408" opacity=".86"/>
-      <text class="w-meta" data-slot="meta" x="150" y="176" text-anchor="middle" fill="#fff4dc" font-size="13.500" font-weight="600">${metaText(1, task, pct, paused)}</text>
+      <text class="w-meta" data-slot="meta" x="150" y="176" text-anchor="middle" fill="#fff4dc" font-size="13.500" font-weight="600">${metaText(1, scene || task, pct, paused)}</text>
       <path d="M103 192Q150 207 197 192" fill="none" stroke="#451408" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/>
       <path data-slot="bar" d="M103 192Q150 207 197 192" fill="none" stroke="#ffe188" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="${pct} 200"/>
 
@@ -208,7 +210,7 @@ function balloon(id, { timeStr, pct, task, domDim, paused, resting }) {
 }
 
 /* ---- 2 · 月潮湾: a moonlit bay kept in a glass globe ---- */
-function globe(id, { timeStr, pct, task, paused, resting }) {
+function globe(id, { timeStr, pct, task, scene, paused, resting }) {
   const wave = (y, a, len = 80) => `M-80 ${y}${repeat(7, () => `q${len / 4} ${-a} ${len / 2} 0t${len / 2} 0`)}V190H-80Z`;
   const stars = [[92, 108, 1.4], [134, 76, 1.8], [168, 92, 1.2], [196, 78, 1.7], [218, 98, 1.2], [148, 110, 1.1], [82, 130, 1.2], [184, 116, 1.1]];
   return `
@@ -269,7 +271,7 @@ function globe(id, { timeStr, pct, task, paused, resting }) {
 
     <text data-slot="time" x="156" y="170" text-anchor="middle" fill="#fff" stroke="#0a1730" stroke-opacity=".5" stroke-width="5" paint-order="stroke" stroke-linejoin="round" font-size="47" font-weight="600" font-family="Segoe UI, sans-serif">${timeStr}</text>
     <rect class="w-meta" x="84" y="182" width="152" height="24" rx="12" fill="#0a1730" opacity=".8" stroke="#9be0fa" stroke-opacity=".4"/>
-    <text class="w-meta" data-slot="meta" x="160" y="198.500" text-anchor="middle" fill="#e6f7ff" font-size="13.500" font-weight="600">${metaText(2, task, pct, paused)}</text>
+    <text class="w-meta" data-slot="meta" x="160" y="198.500" text-anchor="middle" fill="#e6f7ff" font-size="13.500" font-weight="600">${metaText(2, scene || task, pct, paused)}</text>
     </g>
 
     <path d="M88 240Q160 268 232 240L250 292Q252 304 240 304H80Q68 304 70 292Z" fill="url(#${id}base)" stroke="#7fc7e6" stroke-width="1.500"/>
@@ -290,7 +292,7 @@ function globe(id, { timeStr, pct, task, paused, resting }) {
 }
 
 /* ---- 3 · 黑胶茶室: a walnut turntable with a VU meter and a cup of tea ---- */
-function turntable(id, { timeStr, pct, task, paused, resting }) {
+function turntable(id, { timeStr, pct, task, scene, paused, resting }) {
   const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
   return `
   <svg class="sculpt-svg" viewBox="0 0 344 286" data-wtheme="3" role="img" aria-label="黑胶唱机摆件">
@@ -357,7 +359,7 @@ function turntable(id, { timeStr, pct, task, paused, resting }) {
     </g>
 
     <rect class="w-meta" x="214" y="174" width="104" height="24" rx="9" fill="#170c08" opacity=".85" stroke="#e0ad66" stroke-opacity=".4"/>
-    <text class="w-meta" data-slot="meta" x="266" y="190.500" text-anchor="middle" fill="#fdeccf" font-size="13.500" font-weight="600">${metaText(3, task, pct, paused)}</text>
+    <text class="w-meta" data-slot="meta" x="266" y="190.500" text-anchor="middle" fill="#fdeccf" font-size="13.500" font-weight="600">${metaText(3, scene || task, pct, paused)}</text>
     <g class="widget-action" data-wact="start_rest">
       <title>开始休息</title>
       <rect x="214" y="204" width="104" height="33" rx="11" fill="#2a150c"/><rect x="214" y="203" width="104" height="31" rx="11" fill="url(#${id}btn)" stroke="#ffe5b5" stroke-width="1.300"/>
@@ -378,11 +380,13 @@ function turntable(id, { timeStr, pct, task, paused, resting }) {
 export function renderSculpturalWidget(theme, data = {}) {
   const d = { timeStr: "16:05", staminaPct: 72, task: "编程编辑", domDim: "near", paused: false, resting: false, ...data };
   d.pct = clampPct(d.staminaPct);
-  return [cabin, balloon, globe, turntable][theme % 4](`sw${++uid}`, d);
+  const id = `sw${++uid}`;
+  if (theme > 3) return renderSculpt(theme - 4, id, { ...d, metaText: metaText(theme, d.scene || d.task, d.pct, d.paused) });
+  return [cabin, balloon, globe, turntable][theme](id, d);
 }
 
 /** Updates the widget in place every second; nothing is torn down, so nothing flickers. */
-export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task, domDim, paused, resting }) {
+export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task, scene, domDim, paused, resting }) {
   if (!svgEl) return;
   const pct = clampPct(staminaPct);
   const q = (slot) => svgEl.querySelector(`[data-slot="${slot}"]`);
@@ -396,9 +400,10 @@ export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task,
   };
 
   text("time", timeStr);
-  text("meta", metaText(theme, task, pct, paused));
+  text("meta", metaText(theme, scene || task, pct, paused));
   text("rest", resting ? "休息中" : theme === 1 ? "休息" : "开始休息");
 
+  if (theme > 3) return patchSculpt(svgEl, pct, paused);
   if (theme === 0) {
     const lit = paused ? "#8a7a69" : "#ffe59a";
     set("win", "fill", lit);

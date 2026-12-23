@@ -6,7 +6,8 @@
 import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
 import { setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
-import { fmtClock } from "./format.js";
+import { fmtClock, themeId } from "./format.js";
+import { mountPet, strokePet } from "./pet.js";
 import { makeSortable } from "./sortable.js";
 import { WORLDS } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
@@ -83,7 +84,7 @@ function buildStage() {
         <div class="chip-row" id="w-chips"></div>
         <div class="w-edit-foot"><span id="w-hint"></span><button type="button" class="btn-primary" data-hact="edit">完成</button></div>
       </div>
-      <div id="w-sculpt-wrap"></div>
+      <div class="w-art"><div id="w-sculpt-wrap"></div><div class="pet-host" id="w-pet"></div></div>
       <div class="widget-attachments" id="w-attachments"></div>
     </div>`;
   new ResizeObserver(() => {
@@ -167,7 +168,17 @@ const TIES = {
   "attach-pier": `stroke="#b5844e" stroke-width="5" stroke-linecap="round"`,
   "attach-ropes": `stroke="#b07a3e" stroke-width="2.5" stroke-dasharray="4 2.5"`,
   "attach-chains": `stroke="#a0e0f8" stroke-opacity=".8" stroke-width="2" stroke-dasharray="3 3" stroke-linecap="round"`,
+  "attach-knots": `stroke="#c8372f" stroke-width="2.5" stroke-linecap="round"`,
+  "attach-stems": `stroke="#6f9f5c" stroke-width="3.5" stroke-linecap="round"`,
+  "attach-bamboo": `stroke="#8aa85a" stroke-width="5" stroke-dasharray="11 1.5"`,
+  "attach-ice": `stroke="#d5e6f4" stroke-width="3" stroke-linecap="round"`,
+  "attach-noren": `stroke="#5a3d29" stroke-width="3"`,
+  "attach-cables": `stroke="#6fdcff" stroke-width="2.5" stroke-linecap="round"`,
 };
+const TIE_BASE = [110, 46, 60, 0, 104, 108, 0, 92, 116, 44, 44]; // half width of each sculpture's foot
+/** Where the animal sits: left, top and width in percent of the sculpture. */
+const PET_SPOT = [[69, 65, 15], [7, 56, 17], [2, 79, 17], [20, 1.5, 13], [68, 80, 15], [17, 65, 18], [57, 53.5, 17], [15, 74, 17], [63, 64, 18], [2, 62, 18], [17, 73, 16]];
+const PROP_SOUNDS = ["lantern", "burner", "lighthouse", "tonearm", "stone", "tea", "lantern", "stone", "stone", "lighthouse", "stone"];
 
 /** Hang every card from whatever is above it: the sculpture's base, or one or two cards. */
 function drawTies() {
@@ -178,7 +189,7 @@ function drawTies() {
   const cards = [...box.querySelectorAll(".attach-card:not(.is-held)")];
   if (!style || !cards.length) return;
   const mid = CARDS / 2;
-  const base = ([110, 46, 60][theme] * currentScale()) / cardZoom(currentScale());
+  const base = (TIE_BASE[theme] * currentScale()) / cardZoom(currentScale());
   const pos = cards.map((c) => ({ l: c.offsetLeft, r: c.offsetLeft + c.offsetWidth, t: c.offsetTop, b: c.offsetTop + c.offsetHeight }));
   const top = Math.min(...pos.map((p) => p.t));
   const lines = [];
@@ -225,7 +236,7 @@ function render(state) {
   if (!state) return;
   st.state = state;
   const { desk, live } = state;
-  const theme = desk.theme % 4;
+  const theme = themeId(desk.theme);
   const attached = attachedModules(desk);
   document.body.dataset.theme = String(theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
@@ -236,6 +247,7 @@ function render(state) {
     timeStr: fmtClock(live.estimate),
     staminaPct: live.stamina.stamina_pct,
     task: live.coarse_task,
+    scene: live.scene,
     domDim: live.stamina.dominant_dim,
     paused: live.paused,
     resting: Boolean(live.rest),
@@ -246,6 +258,10 @@ function render(state) {
   } else {
     patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art);
   }
+  const pet = $("w-pet");
+  const [left, top, width] = PET_SPOT[theme];
+  Object.assign(pet.style, { left: `${left}%`, top: `${top}%`, width: `${width}%` });
+  mountPet(pet, theme, live, state.config?.pet !== false);
 
   const sig = cardSignature(theme, attached, desk);
   if (sig !== st.cardSig && !st.sorter.active) {
@@ -310,7 +326,7 @@ function wireEvents() {
   const root = $("widget-root");
   // The drawing itself moves the window; anything you can press does not.
   root.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0 || ev.target.closest("button, input, textarea, [data-wact], .attach-card, .w-edit")) return;
+    if (ev.button !== 0 || ev.target.closest("button, input, textarea, [data-wact], .attach-card, .w-edit, #w-pet")) return;
     if (st.inTauri) tauriCall("widget_start_drag");
   });
 
@@ -328,9 +344,13 @@ function wireEvents() {
       playSnap(st.theme);
       return dispatch("desk_widget_config", { layout: { [cardKey]: hit("att-layout").dataset.attLayout } });
     }
+    if (ev.target.closest("#w-pet")) {
+      strokePet($("w-pet"));
+      return playSnap(st.theme);
+    }
     if (hit("wact")) {
       if (hit("wact").dataset.wact === "toggle_pause") {
-        playPropSound(st.theme, ["lantern", "burner", "lighthouse", "tonearm"][st.theme]);
+        playPropSound(st.theme, PROP_SOUNDS[st.theme]);
         return dispatch("toggle_pause");
       }
       playCueMelody(st.state?.config, "start");
@@ -364,7 +384,7 @@ async function boot() {
 
   // Preview parameters for a plain browser, e.g. ?theme=2&scale=0.6&attach=todo,hours&edit=1
   const params = new URLSearchParams(window.location.search);
-  if (params.has("theme")) await performAction("desk_set_theme", { theme: Number(params.get("theme")) % 4 });
+  if (params.has("theme")) await performAction("desk_set_theme", { theme: themeId(params.get("theme")) });
   if (params.has("scale")) await performAction("desk_widget_config", { scale: Number(params.get("scale")) });
   if (params.has("attach")) await performAction("desk_widget_config", { widget_modules: params.get("attach").split(",") });
   st.editing = params.has("edit");

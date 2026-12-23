@@ -2,7 +2,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from eyecare.core.workspace import Desk
-from eyecare.core.tactile import gesture
 
 
 class DeskTest(unittest.TestCase):
@@ -26,8 +25,3 @@ class DeskTest(unittest.TestCase):
             self.assertEqual(saved.task["rounds"],1)
             self.assertEqual(saved.data["note"],"明天")
             self.assertIsNone(saved.deadline)
-
-    def test_sounds(self):
-        for voice in ("wood","drop","bell","bowl"):
-            for kind in ("tick","tap","near","lift","land"):
-                self.assertTrue(gesture(kind,35,voice).startswith(b"RIFF"))

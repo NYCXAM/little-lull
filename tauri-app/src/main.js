@@ -1,8 +1,6 @@
 /**
  * Main Workspace Controller for Adaptive Eye Care (Tauri 2).
- * Clean human copy, frameless custom draggable titlebar, fullscreen responsive layout,
- * theme picker tucked cleanly inside Settings, Pomodoro & Todo/Note side-by-side,
- * and drag-or-click organic desktop widget customization.
+ * Builds the page once, then patches it from the state the bridge returns every second.
  */
 import { initBridge, fetchState, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
 import {
@@ -15,15 +13,19 @@ import {
   playSnap,
 } from "./audio.js";
 import { mountPomodoroDial } from "./pomodoro.js";
-import { WORLDS, renderHeroWorld, renderOrnament } from "./worlds.js";
+import { GALLERY, WORLDS, renderHeroWorld, renderOrnament } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
-import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML } from "./format.js";
+import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId } from "./format.js";
+import { SCENES, isHome, viewOf } from "./sky.js";
+import { mountPet, strokePet } from "./pet.js";
+import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
 
 const TASK_CHOICES = ["编程编辑", "阅读", "视频", "游戏", "其他"];
+const clockOf = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min) % 60).padStart(2, "0")}`;
 const POM_REMIND = [["smart", "智能"], ["always", "照常"], ["never", "不提醒"]];
 const POM_REMIND_HELP = {
   smart: "先不打扰，太累时才提醒",
@@ -48,7 +50,10 @@ function replay(el, cls) {
 }
 
 function taskIcon(task) {
-  return { "编程编辑": "</>", "阅读": "Aa", "视频": "▶", "游戏": "◈", "其他": "◎" }[task] || "◎";
+  return {
+    "编程编辑": "</>", "阅读": "Aa", "视频": "▶", "游戏": "◈", "写代码": "</>", "写文档": "¶", "聊天": "…", "填表格": "▦",
+    "读长文": "Aa", "刷图文": "▣", "看幻灯片": "▭", "看视频": "▶", "修图设计": "✎",
+  }[task] || "◎";
 }
 
 function activityIcon(name) {
@@ -156,12 +161,13 @@ function buildShell() {
       <!-- VIEW 1: MAIN WORKSPACE -->
       <main id="view-main" class="workspace-grid">
         <section class="surface" id="main-card">
-          <div id="rest-sanctuary" class="rest-sanctuary hidden"></div>
+          <div id="rest-sanctuary" class="rest-sanctuary hidden"><div class="rest-pet pet-host" id="rest-pet"></div><div id="rest-body" style="display:contents"></div></div>
 
           <div id="work-surface">
             <div class="hero-map" id="hero-map">
               <div class="hero-art" id="hero-art"></div>
               <div class="hero-scrim"></div>
+              <div class="pet-host" id="hero-pet"></div>
               <div class="hero-overlay">
                 <div class="hero-top">
                   <div>
@@ -172,7 +178,7 @@ function buildShell() {
                       <span class="focus-task-tag hidden" id="hero-focus-task"></span>
                     </div>
                   </div>
-                  <div class="hero-actions">
+                  <div class="hero-side"><div class="hero-actions">
                     <button class="glass-btn icon-only" id="btn-pause" title="暂停 / 继续">❚❚</button>
                     <div class="menu-wrap">
                       <button class="glass-btn" id="btn-focus">免打扰</button>
@@ -184,6 +190,7 @@ function buildShell() {
                       </div>
                     </div>
                   </div>
+                  <button class="hero-vista" id="hero-vista" title="展开这幅景，或换一处"></button></div>
                 </div>
 
                 <div class="hero-rail-wrap">
@@ -206,7 +213,8 @@ function buildShell() {
                 <div class="scene-left">
                   <div class="scene-tile" id="scene-tile">&lt;/&gt;</div>
                   <div>
-                    <div class="scene-title" id="scene-title">编程编辑</div>
+                    <div class="scene-title"><span id="scene-title">编程编辑</span>
+                      <select class="scene-fix hidden" id="scene-fix" title="告诉它你在做什么，下次就认得"></select></div>
                     <div class="scene-sub" id="scene-sub">根据当前应用和操作判断</div>
                   </div>
                 </div>
@@ -348,7 +356,7 @@ function buildShell() {
       <!-- VIEW 2: ANALYTICS & TIMELINE -->
       <section id="view-analytics" class="hidden"></section>
 
-      <!-- VIEW 3: SETTINGS (INCLUDING 4-THEME GALLERY) -->
+      <!-- VIEW 3: SETTINGS -->
       <section id="view-settings" class="hidden"></section>
     </div>
   `;
@@ -417,6 +425,24 @@ function wireStaticEvents() {
   document.getElementById("btn-pause").addEventListener("click", () => {
     playSnap(ui.state?.desk?.theme || 0);
     dispatch("toggle_pause");
+  });
+
+  document.getElementById("hero-vista").addEventListener("click", () => {
+    if (!ui.state) return;
+    playSnap(themeId(ui.state.desk.theme));
+    openVista(() => ui.state, (vista) => dispatch("desk_widget_config", { vista }));
+  });
+  for (const id of ["hero-pet", "rest-pet"]) {
+    document.getElementById(id).addEventListener("click", (ev) => {
+      strokePet(ev.currentTarget);
+      playSnap(themeId(ui.state?.desk?.theme));
+    });
+  }
+  document.getElementById("scene-fix").addEventListener("change", async (ev) => {
+    const label = ev.target.value;
+    ev.target.value = "";
+    ev.target.blur();
+    if (label) await dispatch("correct_scene", { label });
   });
 
   document.getElementById("btn-focus").addEventListener("click", (ev) => {
@@ -527,7 +553,9 @@ function wireStaticEvents() {
   });
 
   document.getElementById("view-main").addEventListener("click", onInsightClick);
+  document.getElementById("view-main").addEventListener("change", onInsightChange);
   document.getElementById("view-analytics").addEventListener("click", onInsightClick);
+  document.getElementById("view-analytics").addEventListener("change", onInsightChange);
 
   document.getElementById("todo-list").addEventListener("click", async (ev) => {
     const row = ev.target.closest("[data-tidx]");
@@ -661,12 +689,14 @@ async function openWidgetWindow() {
 }
 
 function updateHero(state) {
-  const theme = state.desk.theme % 4;
+  const theme = themeId(state.desk.theme);
   const live = state.live;
   const st = live.stamina;
   const progress = Math.max(0, Math.min(1, live.load / Math.max(1, live.target)));
   const progressBucket = Math.round(progress * 20);
-  const heroKey = `${theme}|${live.paused}|${Boolean(live.rest)}|${live.coarse_task}|${progressBucket}`;
+  const view = viewOf(state);
+  document.body.dataset.phase = view.phase;
+  const heroKey = `${theme}|${view.scene.id}|${view.phase}|${view.season}|${live.paused}|${Boolean(live.rest)}|${theme === 3 ? live.coarse_task : ""}|${progressBucket}`;
 
   if (heroKey !== ui.lastHeroKey) {
     ui.lastHeroKey = heroKey;
@@ -675,8 +705,12 @@ function updateHero(state) {
       paused: live.paused,
       resting: Boolean(live.rest),
       task: live.coarse_task,
+      ...view,
     });
   }
+  mountPet(document.getElementById("hero-pet"), theme, live, state.config.pet !== false);
+  const home = isHome(theme) ? state.sky?.home : null;
+  setHTML(document.getElementById("hero-vista"), `<b>${view.scene.name}</b>${home ? `<span>杭州 ${home.clock}</span>` : ""}<span aria-hidden="true">⤢</span>`);
   document.getElementById("hero-map").classList.toggle("paused", live.paused);
   document.getElementById("hero-kicker").textContent = live.paused
     ? "提醒已暂停"
@@ -718,7 +752,7 @@ function updateHero(state) {
 }
 
 function updateMainBody(state) {
-  const theme = state.desk.theme % 4;
+  const theme = themeId(state.desk.theme);
   const live = state.live;
   const sig = state.signals;
   const st = live.stamina;
@@ -736,8 +770,11 @@ function updateMainBody(state) {
     } else if (left > 5) {
       ui.lastRestTick = -1;
     }
-    restBox.innerHTML = `
-      <div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>
+    const pet = document.getElementById("rest-pet");
+    const petOn = state.config.pet !== false;
+    mountPet(pet, theme, live, petOn);
+    document.getElementById("rest-body").innerHTML = `
+      ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
       <div class="rest-clock">${fmtClock(left)}</div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
@@ -756,10 +793,17 @@ function updateMainBody(state) {
 
   updateHero(state);
 
-  document.getElementById("scene-tile").textContent = taskIcon(live.coarse_task);
+  document.getElementById("scene-tile").textContent = taskIcon(live.scene || live.coarse_task);
   document.getElementById("scene-title").textContent = sig.scene?.title || live.coarse_task;
   const subParts = [sig.scene?.evidence, sig.scene?.detail].filter(Boolean);
   document.getElementById("scene-sub").textContent = subParts.join(" · ") || "根据当前应用和操作判断";
+
+  const fix = document.getElementById("scene-fix");
+  fix.classList.toggle("hidden", !sig.scene?.can_correct);
+  fix.classList.toggle("is-asking", Boolean(sig.scene?.unsure));
+  if (document.activeElement !== fix) {
+    setHTML(fix, `<option value="">${sig.scene?.unsure ? "在做什么？" : "不对？"}</option>${(state.scene_choices || []).map((t) => `<option value="${t}">${t}</option>`).join("")}`);
+  }
 
   document.getElementById("btn-toggle-capture").textContent = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
   const showCharts = state.desk.show_charts !== false;
@@ -930,7 +974,7 @@ function fitNote() {
 
 function updateDesk(state) {
   const desk = state.desk;
-  const theme = desk.theme % 4;
+  const theme = themeId(desk.theme);
   document.getElementById("desk-rounds").textContent = `今日 ${desk.rounds || 0} 轮`;
 
   if (ui.pomDial) {
@@ -991,6 +1035,7 @@ function updateDesk(state) {
     timeStr: fmtClock(state.live.estimate),
     staminaPct: state.live.stamina.stamina_pct,
     task: state.live.coarse_task,
+    scene: state.live.scene,
     domDim: state.live.stamina.dominant_dim,
     paused: state.live.paused,
     resting: Boolean(state.live.rest),
@@ -1103,13 +1148,17 @@ function extraLoad(delta = {}) {
 
 function timelineCard(state) {
   const an = state.analytics;
-  const theme = state.desk.theme % 4;
+  const theme = themeId(state.desk.theme);
   const tlItems = (ui.tlScope === "round" ? an.timeline_round : an.timeline_today) || [];
   if (tlItems.length && !tlItems.some((e) => e.id === ui.selectedTlId)) ui.selectedTlId = tlItems[0].id;
   const selected = tlItems.find((e) => e.id === ui.selectedTlId) || null;
   const segments = tlItems.filter((e) => e.kind === "segment");
   const maxDur = Math.max(60, ...segments.map((e) => e.duration_s || 0));
-  const totals = TASK_CHOICES.map((t) => [t, segments.reduce((sum, e) => sum + (e.task === t ? e.duration_s || 0 : 0), 0)]).filter(([, v]) => v > 0);
+  const nameOf = (e) => e.scene || e.task;
+  const sums = {};
+  for (const e of segments) sums[nameOf(e)] = (sums[nameOf(e)] || 0) + (e.duration_s || 0);
+  const totals = Object.entries(sums).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const choices = state.scene_choices || TASK_CHOICES;
   const mix = totals.length
     ? `<div class="task-mix">${totals.map(([t, v]) => `<div style="flex-grow:${v};background:${taskColor(theme, t)}" title="${t} ${fmtDur(v)}"></div>`).join("")}</div>
        <div class="load-legend task-legend">${totals.map(([t, v]) => `<span><i style="background:${taskColor(theme, t)}"></i>${t} <b>${fmtDur(v)}</b></span>`).join("")}</div>`
@@ -1121,8 +1170,8 @@ function timelineCard(state) {
         const pct = Math.max(8, Math.round(((item.duration_s || 0) / maxDur) * 100));
         return `<div class="tl-row ${active}" data-tlid="${item.id}">
           <span class="tl-time">${esc(item.start_label)}</span>
-          <div class="tl-bar-track"><div class="tl-bar-fill" style="width:${pct}%;background:${taskColor(theme, item.task)}"></div></div>
-          <span><b>${esc(item.task)}</b> ${item.user_label ? "✓" : ""}</span>
+          <div class="tl-bar-track"><div class="tl-bar-fill" style="width:${pct}%;background:${taskColor(theme, nameOf(item))}"></div></div>
+          <span><b>${esc(nameOf(item))}</b> ${item.user_label ? "✓" : ""}</span>
           <span class="tl-time">${fmtDur(item.duration_s)}</span>
         </div>`;
       }
@@ -1146,16 +1195,15 @@ function timelineCard(state) {
               ? `<div class="tl-detail">
                   ${
                     selected.kind === "segment"
-                      ? `<div><b>${esc(selected.start_label)} · ${esc(selected.task)}</b>（${fmtDur(selected.duration_s)}）</div>
+                      ? `<div><b>${esc(selected.start_label)} · ${esc(nameOf(selected))}</b>（${fmtDur(selected.duration_s)}）</div>
                          <div style="margin-top:4px;color:var(--muted);">
                            ${extraLoad(selected.load_delta)}
                          </div>
                          ${(selected.notes || []).length ? `<div style="margin-top:4px;">${selected.notes.map((n) => `<div>• ${esc(n)}</div>`).join("")}</div>` : ""}
                          <div class="tl-fb-row">
                            <button class="btn-ghost" data-annotate="${selected.id}" data-alabel="correct" style="padding:4px 9px;font-size:12px;">识别准确</button>
-                           ${TASK_CHOICES.filter((t) => t !== selected.task)
-                             .map((t) => `<button class="btn-ghost" data-annotate="${selected.id}" data-alabel="${t}" style="padding:4px 9px;font-size:12px;">改为 ${t}</button>`)
-                             .join("")}
+                           <select class="field-input" data-annotate-pick="${selected.id}" style="padding:3px 6px;font-size:12px;">
+                             <option value="">改为…</option>${choices.filter((t) => t !== nameOf(selected)).map((t) => `<option>${t}</option>`).join("")}</select>
                          </div>`
                       : `<div><b>${esc(selected.time_label)} · ${esc(selected.title)}</b></div>
                          <div style="margin-top:4px;color:var(--muted);">${esc(selected.detail || "")}</div>`
@@ -1188,6 +1236,15 @@ function renderInsights(state) {
   document.querySelectorAll(`#view-${ui.view} [data-insight]`).forEach((el) => {
     if (el.offsetParent !== null) setHTML(el, INSIGHT_CARDS[el.dataset.insight](state));
   });
+}
+
+async function onInsightChange(ev) {
+  const pick = ev.target.closest("[data-annotate-pick]");
+  if (!pick?.value) return;
+  const label = pick.value;
+  pick.blur();
+  playTodoCheck(themeId(ui.state?.desk?.theme), true);
+  await dispatch("annotate_timeline", { entry_id: Number(pick.dataset.annotatePick), label });
 }
 
 async function onInsightClick(ev) {
@@ -1239,6 +1296,8 @@ function renderAnalyticsView(state) {
   const an = state.analytics;
   const ml = an.ml || {};
   setHTML(document.getElementById("analytics-more"), `
+        ${sceneTimeCard(state)}
+        ${checkCard(state)}
         <section class="desk-card">
           <div class="desk-head">
             <h3>什么时候提醒，你更愿意休息</h3>
@@ -1281,11 +1340,39 @@ function renderAnalyticsView(state) {
         </section>`);
 }
 
+/** Today's time per scene. */
+function sceneTimeCard(state) {
+  const theme = themeId(state.desk.theme);
+  const rows = Object.entries(state.analytics.scenes || {})
+    .map(([name, hours]) => [name, Object.values(hours).reduce((a, b) => a + b, 0)])
+    .filter(([, v]) => v >= 30)
+    .sort((a, b) => b[1] - a[1]);
+  const top = rows[0]?.[1] || 1;
+  return `<section class="desk-card"><div class="desk-head"><h3>今天的时间花在哪</h3><small>按天保存，只存时长</small></div>
+    ${rows.length ? `<div class="scene-time">${rows.map(([t, v]) => `<span>${taskIcon(t)} ${esc(t)}</span><div class="tl-bar-track"><div class="tl-bar-fill" style="width:${Math.max(3, (v / top) * 100).toFixed(0)}%;background:${taskColor(theme, t)}"></div></div><b>${fmtMins(v)}</b>`).join("")}</div>` : '<div class="scene-sub">用上几分钟后，这里会列出每种场景的时长。</div>'}
+  </section>`;
+}
+
+/** Does the load estimate agree with what the eyes say? */
+function checkCard(state) {
+  const c = state.analytics.checkin;
+  if (!c) return "";
+  const most = Math.max(1, ...c.table.flat());
+  const names = ["不累", "有点累", "很累"];
+  const verdict = c.ready
+    ? `估算和你的感受对得上 <b>${Math.round((c.match ?? 0) * 100)}%</b>，只看时长是 ${Math.round((c.time_match ?? 0) * 100)}%。${(c.match ?? 0) > (c.time_match ?? 0) + 0.03 ? "看画面和操作确实更准。" : "目前还没比只看时长更准。"}${Math.abs(c.gain - 1) >= 0.05 ? `画面的影响已按你调到 ${Math.round(c.gain * 100)}%。` : ""}`
+    : `已回答 ${c.count} 次，满 ${c.need} 次后告诉你准不准。`;
+  return `<section class="desk-card"><div class="desk-head"><h3>负荷估得准不准</h3><small>偶尔问一句「眼睛累吗」来核对</small></div>
+    <div class="scene-sub">${verdict}</div>
+    ${c.count ? `<div class="check-grid"><span></span>${names.map((n) => `<span>${n}</span>`).join("")}${["估算：轻", "估算：中", "估算：重"].map((n, i) => `<span>${n}</span>${c.table[i].map((v, j) => `<span class="cell ${i === j ? "hit" : ""}" style="--v:${Math.round((v / most) * 46)}">${v || "·"}</span>`).join("")}`).join("")}</div><div class="scene-sub" style="margin-top:6px;">落在框里的越多，说明估得越准。</div>` : ""}
+  </section>`;
+}
+
 function renderSettingsView(state) {
   const host = document.getElementById("view-settings");
   const c = state.config || {};
   const presets = state.sound_presets || [];
-  const curTheme = (state.desk?.theme ?? 0) % 4;
+  const curTheme = themeId(state.desk?.theme);
 
   const stepField = (id, label, val, min, max, step, unit = "") => `
     <div class="form-row">
@@ -1308,7 +1395,7 @@ function renderSettingsView(state) {
     <section class="desk-card" style="margin-bottom:14px;">
       <div class="desk-head"><h3>外观主题</h3><small>切换界面与桌面摆件风格</small></div>
       <div class="theme-gallery" style="margin-bottom:0;">
-        ${WORLDS.map(
+        ${GALLERY.map(
           (w) => `
           <button type="button" class="theme-card ${curTheme === w.id ? "active" : ""}" data-theme-pick="${w.id}">
             <div class="theme-swatch-bar">
@@ -1327,6 +1414,18 @@ function renderSettingsView(state) {
     </section>
 
     <div class="settings-grid">
+      <section class="desk-card">
+        <div class="desk-head"><h3>启动与氛围</h3></div>
+        ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
+        ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
+        <div class="form-row">
+          <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网</div></div>
+          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((n) => `<option ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</select>
+        </div>
+        ${checkField("home_time", "两个杭州主题按杭州时间走", Boolean(c.home_time), "打开后，那边天亮，这边的西湖也天亮")}
+        ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
+      </section>
+
       <section class="desk-card">
         <div class="desk-head"><h3>计时与休息</h3></div>
         <div class="form-row">
@@ -1356,6 +1455,7 @@ function renderSettingsView(state) {
         ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
         ${checkField("game_cue", "游戏中停手时，用提示音提醒", Boolean(c.game_cue), "连续 10 秒没操作才响一次，不弹窗，也不影响全屏")}
         ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
+        ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
         ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
       </section>
 
@@ -1375,7 +1475,12 @@ function renderSettingsView(state) {
         ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
         ${checkField("motion", "播放动画", c.motion !== false, "关闭后背景、摆件和切换效果都会静止")}
         ${checkField("visual_trial", "把画面内容计入负荷", c.visual_trial !== false, "看小字、画面偏亮时会早些提醒；不保存截图")}
+        <div class="form-row">
+          <div><div>屏幕亮度</div><div class="scene-sub">${state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
+          <select id="cfg-backlight">${[["auto", "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+        </div>
         ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
+        ${checkField("game_kind", "猜游戏类型（测试）", c.game_kind !== false, "只统计按键属于哪一类，不记录按了什么；目前不影响提醒")}
       </section>
 
       <section class="desk-card">
@@ -1493,13 +1598,16 @@ function renderSettingsView(state) {
         volume: Number(document.getElementById("cfg-volume").value),
         dim_rest: document.getElementById("cfg-dim_rest").checked,
         motion: document.getElementById("cfg-motion").checked,
+        ...Object.fromEntries(["startup", "sky", "home_time", "pet", "checkin", "game_kind"].map((k) => [k, document.getElementById(`cfg-${k}`).checked])),
+        city: document.getElementById("cfg-city").value,
+        backlight: document.getElementById("cfg-backlight").value,
         visual_trial: document.getElementById("cfg-visual_trial").checked,
         capture_games: document.getElementById("cfg-capture_games").checked,
         exclude: excl,
       };
-      await dispatch("save_config", { config: patch });
+      const res = await dispatch("save_config", { config: patch });
       playTodoCheck(ui.state?.desk?.theme || 0, true);
-      ui.settingsSavedMsg = "已保存";
+      ui.settingsSavedMsg = res?.state?.startup_error || "已保存";
       document.getElementById("settings-save-msg").textContent = ui.settingsSavedMsg;
     }
   };
@@ -1508,7 +1616,7 @@ function renderSettingsView(state) {
 const RESETS = {
   reset_config: {
     label: "恢复默认设置",
-    ask: "计时、提醒、声音和动画会回到默认值。习惯记录、统计、待办、便签、主题、不提醒的应用和屏幕分析授权都会保留。",
+    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、不提醒的应用和屏幕分析授权都会保留。",
     done: "已恢复默认设置",
   },
   reset_learning: {
@@ -1549,14 +1657,15 @@ function revealFrom(ev, update) {
 function applyState(state) {
   if (!state) return;
   ui.state = state;
-  const theme = (state.desk?.theme ?? 0) % 4;
+  const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   if (ui.theme !== theme) {
     ui.theme = theme;
     mountAmbient(document.getElementById("ambient"), theme);
   }
   document.body.dataset.theme = String(theme);
-  document.getElementById("brand-badge").textContent = ["▲", "☀", "☾", "◉"][theme];
+  document.body.dataset.tone = WORLDS[theme].tone;
+  document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
 
   const soundOn = state.desk?.sound !== false;
   setAudioEnabled(soundOn);
@@ -1572,6 +1681,8 @@ function applyState(state) {
       ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
       : state.live.pending_return
       ? `r:${state.live.pending_return.away_s}`
+      : state.live.checkin
+      ? "c"
       : "";
     if (cueKey !== ui.lastCueKey) {
       ui.lastCueKey = cueKey;
@@ -1597,10 +1708,16 @@ async function boot() {
   const params = new URLSearchParams(window.location.search);
   let state = await fetchState();
   if (params.has("theme")) {
-    const res = await performAction("desk_set_theme", { theme: Number(params.get("theme")) % 4 });
+    const res = await performAction("desk_set_theme", { theme: themeId(params.get("theme")) });
     if (res?.state) state = res.state;
   }
   applyState(state);
+  if (ui.inTauri) {
+    if (state?.desk?.widget_open) tauriCall("toggle_widget", { open: true });
+    // The tray menu can show or hide the widget too; remember it for the next start.
+    const { listen } = await import("@tauri-apps/api/event");
+    listen("widget-visible", (ev) => ui.state?.desk.widget_open !== ev.payload && dispatch("desk_widget_config", { widget_open: ev.payload }));
+  }
 
   if (params.has("view")) {
     const btn = document.querySelector(`[data-nav="${params.get("view")}"]`);

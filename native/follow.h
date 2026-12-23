@@ -1,0 +1,143 @@
+// One authorized foreground output. Screen-wide exclusions precede duplication and every read.
+enum class ColorMode {sdr,hdr,fallback};
+ColorMode colorMode(DXGI_COLOR_SPACE_TYPE value){
+    if(value==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)return ColorMode::sdr;
+    if(value==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)return ColorMode::hdr;
+    return ColorMode::fallback;
+}
+
+struct StableOutput {
+    HMONITOR current=nullptr,candidate=nullptr;
+    double since=0;
+    bool ready(HMONITOR target,double now){
+        if(target!=candidate){candidate=target;since=now;}
+        if(!target || (current && target!=current && now-since<2000))return false;
+        current=target;
+        return true;
+    }
+};
+
+bool captureState(QUERY_USER_NOTIFICATION_STATE state,bool full){
+    return state==QUNS_ACCEPTS_NOTIFICATIONS ||
+        (full && (state==QUNS_BUSY || state==QUNS_RUNNING_D3D_FULL_SCREEN));
+}
+
+bool safeDesktop(){
+    QUERY_USER_NOTIFICATION_STATE state{};
+    if(FAILED(SHQueryUserNotificationState(&state)))return false;
+    HWND front=GetForegroundWindow();
+    MONITORINFO mi{sizeof(MONITORINFO)};
+    RECT r{};
+    bool full=GetEnvironmentVariableW(L"EYE_FULLSCREEN",nullptr,0)>0 && front &&
+        GetMonitorInfoW(MonitorFromWindow(front,MONITOR_DEFAULTTONULL),&mi) &&
+        GetWindowRect(front,&r) && EqualRect(&r,&mi.rcMonitor);
+    if(!captureState(state,full))return false;
+    auto desktop=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
+    wchar_t name[128]{};DWORD bytes=0;
+    bool ok=desktop && GetUserObjectInformationW(desktop,UOI_NAME,name,sizeof(name),&bytes)
+        && !_wcsicmp(name,L"Default");
+    if(desktop)CloseDesktop(desktop);
+    return ok;
+}
+
+Features::Region visibleRegion(HWND front,const DXGI_OUTPUT_DESC1& desc){
+    Features::Region r;
+    r.rotation=desc.Rotation;
+    r.hdr=desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    RECT window{},clip{};
+    auto screen=desc.DesktopCoordinates;
+    if(!IsIconic(front) && SUCCEEDED(DwmGetWindowAttribute(front,DWMWA_EXTENDED_FRAME_BOUNDS,&window,sizeof(window)))
+        && IntersectRect(&clip,&screen,&window) && clip.right-clip.left>=320 && clip.bottom-clip.top>=240){
+        r.x=clip.left-screen.left;r.y=clip.top-screen.top;
+        r.w=clip.right-clip.left;r.h=clip.bottom-clip.top;
+    }
+    return r;
+}
+
+struct DesktopStream {
+    Output output;
+    Device device;
+    Features features;
+    Source source;
+    HWND last=nullptr;
+    int slow=0;
+    explicit DesktopStream(Output o):output(o),device(output),features(device){
+        source.open(device,output);
+    }
+    void sample(HWND front){
+        auto& desc=output.desc;
+        auto guard=[&]{
+            checkEnabled();
+            if(!safeDesktop()||GetForegroundWindow()!=front||
+               MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=desc.Monitor)throw runtime_error("system_busy");
+            if(!Guard{desc.DesktopCoordinates}.isolated())throw runtime_error("shared_display");
+        };
+        guard();
+        auto region=visibleRegion(front,desc);
+        if(front!=last||memcmp(&features.region,&region,sizeof(region)))features.have=false;
+        features.region=region;
+        auto before=source.discarded;
+        auto frame=source.next();
+        if(!frame && (source.discarded!=before||!features.have)){
+            features.have=false;puts("timeout");return;
+        }
+        guard();
+        auto after=visibleRegion(front,desc);
+        if(memcmp(&region,&after,sizeof(region)))throw runtime_error("display_changed");
+        printf("@%llu %s%s ",static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(front)),
+               region.hdr?"hdr":"sdr",region.w?"_roi":"_full");
+        if(frame){
+            auto start=ms();
+            features.analyze(frame.get());
+            frame=nullptr;source.release();
+            trackCost(ms()-start,slow);
+        }else puts("no_update");
+        last=front;
+    }
+};
+
+void followDesktop(int seconds,int interval){
+    if(GetFileType(GetStdHandle(STD_OUTPUT_HANDLE))!=FILE_TYPE_PIPE)throw runtime_error("pipe_required");
+    unique_ptr<DesktopStream> stream;
+    StableOutput stable;
+    double start=ms(),next=start;
+    while(!seconds||ms()-start<seconds*1000.){
+        checkEnabled();
+        if(ms()<next){Sleep(50);continue;}
+        next=ms()+interval;
+        HWND front=GetForegroundWindow();
+        auto target=front?MonitorFromWindow(front,MONITOR_DEFAULTTONULL):nullptr;
+        try{
+            if(!stable.ready(target,ms()))throw runtime_error("switching");
+            if(!safeDesktop())throw runtime_error("system_busy");
+            if(stream){
+                auto& old=stream->output.desc;
+                DXGI_OUTPUT_DESC1 now{};
+                if(old.Monitor!=target||FAILED(stream->output.output->GetDesc1(&now))||
+                   !now.AttachedToDesktop||now.Monitor!=target||old.Rotation!=now.Rotation||
+                   old.ColorSpace!=now.ColorSpace||!EqualRect(&old.DesktopCoordinates,&now.DesktopCoordinates))
+                    stream.reset();
+            }
+            if(!stream){
+                for(auto& o:outputs())if(o.desc.Monitor==target){
+                    if(!Guard{o.desc.DesktopCoordinates}.isolated())throw runtime_error("shared_display");
+                    if(colorMode(o.desc.ColorSpace)==ColorMode::fallback)throw runtime_error("hdr_fallback");
+                    stream=make_unique<DesktopStream>(o);
+                    break;
+                }
+            }
+            if(!stream)throw runtime_error("display_changed");
+            stream->sample(front);
+        }catch(runtime_error const& e){
+            string code=e.what();
+            if(code=="switching" && stream){
+                stream->features.have=false;
+                stream->last=nullptr;
+            }else stream.reset();
+            if(code=="hdr_fallback"||code=="protected_content")next=ms()+6000;
+            else if(code!="shared_display"&&code!="system_busy"&&code!="switching"&&code!="display_changed")throw;
+            puts(code.c_str());
+        }
+        if(fflush(stdout)||ferror(stdout))return;
+    }
+}

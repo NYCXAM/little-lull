@@ -1,18 +1,18 @@
 /**
- * Four distinct miniature worlds:
- *   0 松间湖 (Morning Botanical Light)
- *   1 赤砂谷 (Sunlit Apricot-Terracotta Desert Light)
- *   2 月潮湾 (Midnight Indigo Observatory Dark)
- *   3 黑胶茶室 (Dark Espresso Walnut & Brass Gold Dark)
+ * The themes: names, hero scenes and footer ornaments. Scenes 0-3 are drawn here, the rest in scenes/.
  *
  * All SVG animations live on INNER <g> nodes (never on <g transform="...">)
  * so CSS transforms never override SVG positioning.
- * The desktop widgets live in widgets.js.
+ * The desktop widgets live in widgets.js and scenes/sculpts.js.
  */
+import { makeKit } from "./scenes/kit.js";
+import { SCENES } from "./sky.js";
 
 export const WORLDS = [
   {
     id: 0,
+    badge: "▲",
+    tone: "light",
     name: "松间湖",
     desc: "浅绿护眼 · 林间木屋",
     mode: "浅色",
@@ -24,6 +24,8 @@ export const WORLDS = [
   },
   {
     id: 1,
+    badge: "☀",
+    tone: "light",
     name: "赤砂谷",
     desc: "明暖沙色 · 荒漠热气球",
     mode: "浅色",
@@ -35,6 +37,8 @@ export const WORLDS = [
   },
   {
     id: 2,
+    badge: "☾",
+    tone: "dark",
     name: "月潮湾",
     desc: "静谧深蓝 · 月夜灯塔",
     mode: "深色",
@@ -46,6 +50,8 @@ export const WORLDS = [
   },
   {
     id: 3,
+    badge: "◉",
+    tone: "dark",
     name: "黑胶茶室",
     desc: "深胡桃木 · 暖金黑胶",
     mode: "深色",
@@ -55,7 +61,37 @@ export const WORLDS = [
     attachClass: "attach-sleeves",
     attachName: "唱片抽屉",
   },
+  {
+    id: 4, badge: "❀", tone: "light", name: "西湖", desc: "六处湖景 · 随季节和时辰换", mode: "浅色",
+    swatch: "#2f7a72", swatch2: "#ffd3dc", heroBg: "#16413f", attachClass: "attach-knots", attachName: "湖心亭",
+  },
+  {
+    id: 5, badge: "❧", tone: "light", name: "茶山与运河", desc: "龙井、九溪、满陇、拱宸桥、钱塘江", mode: "浅色",
+    swatch: "#5d7f2b", swatch2: "#f4d472", heroBg: "#2c3d1a", attachClass: "attach-bamboo", attachName: "龙井茶杯",
+  },
+  {
+    id: 6, badge: "☂", tone: "dark", name: "雨天窗边", desc: "街灯、雨声和一杯热咖啡", mode: "深色",
+    swatch: "#ffc27a", swatch2: "#4c6277", heroBg: "#1c2530", attachClass: "attach-sill", attachName: "雨窗",
+  },
+  {
+    id: 7, badge: "❄", tone: "light", name: "雪山温泉", desc: "雪夜旅馆 · 冒着热气的池子", mode: "浅色",
+    swatch: "#c2553a", swatch2: "#cfe0f0", heroBg: "#1b3350", attachClass: "attach-ice", attachName: "雪山汤池",
+  },
+  {
+    id: 8, badge: "✿", tone: "light", name: "京都庭院", desc: "枯山水、红枫和惊鹿", mode: "浅色",
+    swatch: "#a63a2a", swatch2: "#ead9b8", heroBg: "#3a2318", attachClass: "attach-noren", attachName: "圆窗",
+  },
+  {
+    id: 9, badge: "✦", tone: "dark", name: "太空舱", desc: "舷窗外的地球慢慢转", mode: "深色",
+    swatch: "#6fdcff", swatch2: "#26365e", heroBg: "#0a1226", attachClass: "attach-cables", attachName: "小飞船",
+  },
+  {
+    id: 10, badge: "❁", tone: "light", name: "湖畔长椅", desc: "坐在柳树下，看断桥、莲叶和小船", mode: "浅色",
+    swatch: "#a8476a", swatch2: "#8dbb7c", heroBg: "#1f4540", attachClass: "attach-stems", attachName: "三潭印月",
+  },
 ];
+/** Order in the gallery: the ones from Hangzhou come first. */
+export const GALLERY = [4, 10, 5, 6, 7, 8, 9, 0, 1, 2, 3].map((i) => WORLDS[i]);
 
 export const VINYL_DISCS = {
   "编程编辑": { label: "#2b8a6b", ring: "#b7f0d6", rim: "#171c1a", tag: "编程" },
@@ -66,13 +102,20 @@ export const VINYL_DISCS = {
   "其他": { label: "#c98b44", ring: "#ffebc2", rim: "#201b18", tag: "日常" },
 };
 
+const LIGHT_GRADES = { dawn: ["multiply", "#d9c4e0", "#ffd9c4"], dusk: ["multiply", "#a4668f", "#ff9c66"], night: ["multiply", "#1b2b5e", "#3f5a92"] };
+const DARK_GRADES = { dawn: ["screen", "#5a4a78", "#8f5a52"], day: ["screen", "#4f86a8", "#5f8f98"], dusk: ["screen", "#4a3568", "#94513f"] };
+
 let uid = 0;
 
 /**
  * Hero Miniature World SVG (800x280).
  * Clean, well-proportioned illustrations with zero SVG/CSS transform clashes.
  */
-export function renderHeroWorld(theme, { progress = 0.45, paused = false, resting = false, task = "编程编辑" } = {}) {
+export function renderHeroWorld(theme, { progress = 0.45, paused = false, resting = false, task = "编程编辑", scene = SCENES[theme][0], phase = scene.at, season = scene.season || "winter", moon = 0.42 } = {}) {
+  if (theme > 3) {
+    const kit = makeKit({ phase, paused, resting, progress });
+    return kit.svg(scene.draw(kit, { x: { p: progress, season, moon } }));
+  }
   const id = `hw${++uid}`;
   const url = (n) => `url(#${id}${n})`;
   const grad = (n, a, b, h = false) =>
@@ -95,7 +138,7 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
     ["#f4a45e", "#ffebbd", "#7d3519"],
     ["#12203f", "#688ca9", "#0c1733"],
     ["#47271b", "#8a4d2c", "#26140e"],
-  ][theme % 4];
+  ][theme];
 
   let defs =
     grad("sky", sky, land) +
@@ -234,11 +277,11 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
     // ---- WORLD 3: 黑胶茶室 (Rich Dark Espresso Walnut Studio + Glowing Amber Window + Spinning LP) ----
     const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
     const armAngle = paused || resting ? -24 : 2;
-    defs += grad("window", "#6b362b", "#df9a5e") + grad("table", "#5c3320", "#29150e");
+    defs += grad("window", ...{ dawn: ["#8f7fa0", "#ffcfa0"], day: ["#86b9cf", "#eee6cb"], dusk: ["#6b362b", "#df9a5e"], night: ["#10183a", "#42365c"] }[phase]) + grad("table", "#5c3320", "#29150e");
     art = path("M0 0H800V280H0Z", url("wood"));
     art += repeat(13, (i) => line("M" + (255 + 45 * i) + " 0v228", "#1f100b66", 2));
     art += path("M452 188V103A129 129 0 0 1 710 103V188Z", "#26130e") + path("M465 180V105A116 116 0 0 1 697 105V180Z", url("window"));
-    art += circle(601, 88, 42, "#ffd98c", 'opacity="0.88"') + path("M465 133L505 116L566 130L670 98L697 108V182H465Z", "#5c2f24");
+    art += circle(601, 88, phase === "night" ? 24 : 42, { dawn: "#ffe2b8", day: "#fff3c8", dusk: "#ffd98c", night: "#f3ecd0" }[phase], 'opacity="0.88"') + path("M465 133L505 116L566 130L670 98L697 108V182H465Z", "#5c2f24");
     art += repeat(13, (i) => { const x = 465 + i * 18, h = 15 + rnd() * 41; return path("M" + x + " 180v-" + h.toFixed(0) + "h18v" + h.toFixed(0) + "Z", "#3e1f18") + line("M" + (x + 6) + " " + (189 - h).toFixed(0) + "v5", "#f5be6b", 3.5).replace("<path", `<path class="winlight" style="animation-delay:-${(i * 1.7).toFixed(1)}s"`); });
     art += path("M537 0H545V180H537ZM617 0H625V180H617ZM465 98H697V105H465Z M444 175H715V187H444Z", "#351b13");
     art += path("M0 188H800V280H0Z", url("table")) + line("M288 190H800", "#c98b4e", 2.5);
@@ -287,7 +330,14 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
     );
   }
 
-  if (theme % 4 === 3) {
+  // The other three were drawn for one time of day; the rest of the day is a colour grade over them.
+  if (theme < 3 && phase !== scene.at) {
+    const grade = theme === 2 ? DARK_GRADES[phase] : LIGHT_GRADES[phase];
+    defs += grad("grade", grade[1], grade[2]);
+    art += `<rect width="800" height="280" fill="${url("grade")}" style="mix-blend-mode:${grade[0]}"/>`;
+    if (phase === "night") art += repeat(46, () => circle((rnd() * 800).toFixed(0), (rnd() * 92).toFixed(0), (rnd() + 0.4).toFixed(1), "#fffbe3", `class="mote" style="animation-delay:-${(rnd() * 8).toFixed(1)}s"`));
+  }
+  if (theme === 3) {
     art += repeat(16, (i) => circle(350 + ((i * 61) % 170), 88 + ((i * 29) % 96), 0.8 + (i % 3) * 0.5, "#ffe3a6", `class="mote" style="animation-delay:-${(i * 0.8).toFixed(1)}s"`));
     if (!paused && !resting) {
       art += [0, 1, 2].map((i) => `<g transform="translate(${470 + i * 22} 150)"><g class="notes" style="animation-delay:-${i * 2.4}s">${path(i % 2 ? "M0 0a4.500 3.500 0 1 1 -2 -3V-18l12 -3V-6a4.500 3.500 0 1 1 -2 -3V-15l-8 2z" : "M0 0a4.500 3.500 0 1 1 -2 -3V-18q9 2 7 10q-2 -4 -5 -4z", "#ffe0a0")}</g></g>`).join("");
@@ -303,7 +353,21 @@ export function renderOrnament(theme) {
     '<circle cx="122" cy="40" r="23"/><path d="M0 62Q66 21 125 62L230 36V80H0Z" opacity=".6"/><path d="M0 77Q79 68 150 49T230 57V80H0Z"/>',
     '<path d="M98 64L105 12H118L126 64ZM101 10L111 2L122 10Z M104 14L16 32V17Z"/>' + [0, 1, 2].map((i) => `<path fill="none" stroke="currentColor" stroke-width="3" d="M0 ${56 + i * 10}q23 -13 46 0t46 0t46 0t46 0t46 0"/>`).join(""),
     '<path d="M51 36H135Q135 76 93 77T51 36ZM36 78H156V81H36Z"/><path fill="none" stroke="currentColor" stroke-width="5" d="M130 43C164 30 162 66 124 62M79 28Q67 22 80 9M98 29Q86 17 100 2M115 29Q108 19 116 14"/>',
+    // lake: arched bridge and pagoda
+    '<path d="M0 70Q46 66 70 54Q100 38 130 54Q154 66 200 70V78H124A24 24 0 0 0 76 78H0Z" opacity=".75"/><path d="M196 70V58H188L193 51H190L195 44H192L197 37H195L200 20L205 37H203L208 44H205L210 51H207L212 58H204V70Z"/><path fill="none" stroke="currentColor" stroke-width="2.5" d="M0 79h230"/>',
+    // tea leaves over terraces
+    '<path d="M0 60Q60 34 120 54T230 46V80H0Z" opacity=".35"/><path d="M0 74Q70 52 140 70T230 62V80H0Z" opacity=".6"/><path d="M112 58Q96 34 112 8Q128 34 112 58ZM106 60Q82 52 76 30Q100 36 106 60ZM118 60Q142 52 148 30Q124 36 118 60Z"/>',
+    // umbrella and rain
+    '<path d="M78 44Q86 10 118 8Q150 10 158 44Q146 36 138 44Q128 36 118 44Q108 36 98 44Q90 36 78 44Z"/><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M118 44V68q0 8 -9 7M20 18l-5 14M44 40l-5 14M184 14l-5 14M208 38l-5 14M60 8l-4 11M170 54l-4 11"/>',
+    // snowy peaks and steam
+    '<path d="M0 76L58 24L84 48L122 6L166 54L186 38L230 76Z" opacity=".75"/><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M186 26q-8 -7 0 -13M202 26q-8 -7 0 -13M218 26q-8 -7 0 -13"/>',
+    // stone lantern and raked sand
+    '<path d="M60 26Q84 20 88 8H98Q102 20 126 26ZM76 28H110V44H76ZM70 46H116V51H70ZM87 51H99V72H87Z"/><path fill="none" stroke="currentColor" stroke-width="2.5" d="M0 76h230M140 68q30 -10 60 0M130 62q40 -16 80 0"/>',
+    // planet and craft
+    '<circle cx="66" cy="44" r="24"/><path fill="none" stroke="currentColor" stroke-width="4" d="M28 56Q66 62 104 30"/><path d="M150 24Q172 24 172 44T150 64T128 44T150 24ZM108 38H124V50H108ZM176 38H192V50H176Z" opacity=".85"/><circle cx="210" cy="16" r="2.5"/><circle cx="122" cy="12" r="2"/><circle cx="206" cy="66" r="2"/>',
+    // bench under a willow
+    '<path d="M36 44H150V50H36ZM36 54H150V60H36ZM30 64H156V69H30ZM40 69H46V79H40ZM140 69H146V79H140ZM44 40H49V64H44ZM137 40H142V64H137Z"/><path d="M186 79Q182 46 188 22H196Q194 50 200 79Z"/><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M190 22Q166 10 160 52M190 20Q176 14 174 60M194 20Q206 12 208 62M194 22Q220 10 222 50"/>',
   ];
-  return `<svg viewBox="0 0 230 80" fill="currentColor" aria-hidden="true">${drawings[theme % 4]}</svg>`;
+  return `<svg viewBox="0 0 230 80" fill="currentColor" aria-hidden="true">${drawings[theme]}</svg>`;
 }
 

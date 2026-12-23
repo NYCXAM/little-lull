@@ -3,6 +3,7 @@
  * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
  */
 import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
+import { themeId } from "./format.js";
 import { setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
 
 const esc = (s) =>
@@ -60,6 +61,10 @@ async function act(action, payload = {}) {
     playSnap(theme);
     await performAction(action);
     if (inTauri) await tauriCall("show_cue", { show: false });
+  } else if (action === "eyes" || action === "eyes_skip") {
+    playSnap(theme);
+    await performAction("checkin", { answer: action === "eyes" ? Number(payload.answer) : null });
+    if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "confirm_return") {
     if (payload.rested) playTodoCheck(theme, true);
     await performAction("confirm_return", payload);
@@ -70,7 +75,7 @@ async function act(action, payload = {}) {
 function render(state) {
   if (!state) return;
   currentState = state;
-  const theme = state.desk.theme % 4;
+  const theme = themeId(state.desk.theme);
   document.body.dataset.theme = String(theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   setAudioEnabled(state.desk.sound !== false);
@@ -79,7 +84,9 @@ function render(state) {
   const prompt = state.live.prompt;
   const pending = state.live.pending_return;
 
-  if (!prompt && !pending) {
+  const asking = !prompt && !pending && state.live.checkin;
+
+  if (!prompt && !pending && !asking) {
     lastRenderKey = "";
     lastFit = "";
     root.innerHTML = "";
@@ -88,7 +95,7 @@ function render(state) {
 
   const key = prompt
     ? `p:${prompt.key}:${prompt.activity}:${prompt.seconds}:${prompt.escalation}:${theme}`
-    : `r:${pending.away_s}:${theme}`;
+    : pending ? `r:${pending.away_s}:${theme}` : `c:${theme}`;
   if (key === lastRenderKey) {
     fitWindow();
     return;
@@ -130,6 +137,19 @@ function render(state) {
         </div>
       </div>`;
     resetDismissTimer(9000);
+  } else {
+    root.innerHTML = `
+      <div class="cue-card" id="cue-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:15px;font-weight:700;">现在眼睛累吗？</span>
+          <button class="link-btn" data-cact="eyes_skip">这次不答</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          ${["不累", "有点累", "很累"].map((t, i) => `<button class="btn-ghost" data-cact="eyes" data-answer="${i}" style="flex:1;padding:8px 6px;font-size:13px;">${t}</button>`).join("")}
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:8px;">用来检查负荷估得准不准，一天最多问两次。</div>
+      </div>`;
+    clearTimeout(dismissTimer); // the bridge takes the question back by itself
   }
   fitWindow();
 }
@@ -150,7 +170,7 @@ function wire() {
     const a = btn.dataset.cact;
     if (a === "ret_yes") act("confirm_return", { rested: true });
     else if (a === "ret_no") act("confirm_return", { rested: false });
-    else act(a);
+    else act(a, { answer: btn.dataset.answer });
   });
 }
 

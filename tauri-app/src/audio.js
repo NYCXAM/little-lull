@@ -61,10 +61,11 @@ function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q
   src.start(t0);
 }
 
-const ROOTS = [349.23, 293.66, 392.0, 220.0]; // Pine(F4), Desert(D4), Moon(G4), Vinyl(A3)
+const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23]; // one per theme
 
 /** Magnetic per-minute tactile click while dragging the circular Pomodoro ring */
-export function playDialTick(theme, minuteValue = 25) {
+export function playDialTick(world, minuteValue = 25) {
+  const theme = world % 4; // four feels, shared among the themes
   const ac = ensureCtx();
   if (!ac) return;
   const norm = Math.max(0, Math.min(1, (minuteValue - 5) / 85));
@@ -102,6 +103,9 @@ export function playPropSound(theme, prop) {
   } else if (prop === "lantern" || prop === "cabin") {
     note(ac, 392, { dur: 0.22, gain: 0.06, type: "triangle", filterHz: 1900 });
     note(ac, 523.25, { start: 0.09, dur: 0.36, gain: 0.055, type: "sine", filterHz: 2400 });
+  } else if (prop === "stone") {
+    note(ac, 659.25, { dur: 0.7, gain: 0.05, type: "sine", filterHz: 2600 });
+    note(ac, 987.77, { start: 0.1, dur: 0.6, gain: 0.03, type: "sine", filterHz: 3000 });
   } else if (prop === "canoe") {
     note(ac, 440, { dur: 0.14, gain: 0.05, type: "sine", bend: 0.18 });
     note(ac, 587.33, { start: 0.08, dur: 0.24, gain: 0.045, type: "sine", bend: 0.09 });
@@ -121,13 +125,20 @@ export function playPropSound(theme, prop) {
 export function playThemeWarp(theme) {
   const ac = ensureCtx();
   if (!ac) return;
-  const r = ROOTS[theme % 4];
+  const r = ROOTS[theme];
   const chords = [
     [1, 1.25, 1.5, 2],       // Pine Lake: major ninth calm
     [1, 1.5, 1.875, 2.25],   // Red Sand: open fifth expedition
     [1, 1.2, 1.5, 1.8],      // Moon Tide: midnight shimmer
     [1, 1.25, 1.5, 1.778],   // Vinyl Tea Room: warm dominant/jazz 7th
-  ][theme % 4];
+    [1, 1.125, 1.5, 1.688, 2.25],  // West Lake: rising pentatonic, like a guzheng
+    [1, 1.2, 1.35, 1.8, 2],        // Tea hills: softer pentatonic
+    [1, 1.2, 1.5, 1.778],          // Rain: minor seventh
+    [1, 1.5, 2, 2.5],              // Hot spring: open and high
+    [1, 1.067, 1.333, 1.5, 2],     // Kyoto: miyako-bushi scale
+    [1, 1.5, 2.25, 3],             // Capsule: stacked fifths
+    [1, 1.125, 1.5, 2],           // Lakeside bench
+  ][theme] ?? [1, 1.5, 2];
   if (theme === 3) noiseBurst(ac, { dur: 0.07, gain: 0.02, bandHz: 2200, q: 1.6 });
   chords.forEach((mult, idx) => {
     note(ac, r * mult, {
@@ -144,7 +155,7 @@ export function playThemeWarp(theme) {
 export function playTodoCheck(theme, checked = true) {
   const ac = ensureCtx();
   if (!ac) return;
-  const r = ROOTS[theme % 4];
+  const r = ROOTS[theme];
   if (checked) {
     note(ac, r * 1.25, { dur: 0.16, gain: 0.06, type: "triangle" });
     note(ac, r * 1.5, { start: 0.07, dur: 0.24, gain: 0.065, type: "sine" });
@@ -158,7 +169,7 @@ export function playTodoCheck(theme, checked = true) {
 export function playApproachingEnd(theme, secondsLeft) {
   const ac = ensureCtx();
   if (!ac) return;
-  const r = ROOTS[theme % 4];
+  const r = ROOTS[theme];
   const step = Math.max(0, 5 - secondsLeft);
   const mult = [1, 1.125, 1.25, 1.5, 1.875][Math.min(4, step)];
   note(ac, r * mult, { dur: 0.24, gain: 0.036 + step * 0.005, type: "sine", filterHz: 2200 });
@@ -233,5 +244,5 @@ export function playSnap(theme) {
   const ac = ensureCtx();
   if (!ac) return;
   noiseBurst(ac, { dur: 0.025, gain: 0.035, bandHz: 2100, q: 3.0 });
-  note(ac, ROOTS[theme % 4] * 1.5, { dur: 0.09, gain: 0.045, type: "triangle" });
+  note(ac, ROOTS[theme] * 1.5, { dur: 0.09, gain: 0.045, type: "triangle" });
 }

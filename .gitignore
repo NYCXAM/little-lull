@@ -5,10 +5,7 @@ __pycache__/
 *.exp
 *.dll
 *.exe
-/replay.html
-/benchmark/STOP
-/benchmark/*.csv
-/benchmark/*.log
+/native/STOP
 /local/
 *.tmp
 *.log

@@ -12,7 +12,7 @@ class Summary(ct.Structure):
 
 
 def library():
-    lib=ct.CDLL(str(ROOT.parent/"silent"/"aggregate_v6.dll"))
+    lib=ct.CDLL(str(ROOT.parent/"native"/"input.dll"))
     lib.sample.argtypes=[ct.POINTER(Summary)]
     lib.sample.restype=lib.endProbe.restype=None
     return lib
@@ -27,6 +27,7 @@ def input_session():
             raise RuntimeError("input registration failed")
         yield lambda: read_sample(lib)
     finally:
+        lib.gameKeys(0)
         lib.endProbe()
 
 
@@ -36,5 +37,11 @@ def read_sample(lib):
     lib.sample(ct.byref(raw))
     sample = InputSummary(raw.releases, raw.clicks, raw.moving, raw.valid, raw.session,
                           lib.scrollSlots(), lib.controllerActive(), lib.desktopActive(),
-                          lib.sessionInputSlots(), lib.mouseTurns())
+                          lib.sessionInputSlots(), lib.mouseTurns(), max(0, lib.rightClicks()),
+                          max(0, lib.dragSlots()), lib.moveSlots(), lib.skillPresses(), lib.cursorShown())
     return before, foreground_exe(), sample, lib.controllerChanges(), lib.singleController()
+
+
+def count_game_keys(on):
+    """Movement and skill keys are only told apart while a game is in front."""
+    library().gameKeys(int(bool(on)))

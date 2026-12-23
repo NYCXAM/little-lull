@@ -4,7 +4,7 @@
  * mount() builds a card body once and returns a function that patches it every second.
  */
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
-import { esc, fmtClock, fmtMins, loadName, setHTML } from "./format.js";
+import { esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
 const layout = (id, name, half = false) => ({ id, name, half });
@@ -63,7 +63,7 @@ function mountPomodoro(body, kind, { dispatch, note }) {
     const fresh = !desk.running && desk.left >= desk.minutes * 60;
     note(desk.rounds ? `今日 ${desk.rounds} 轮` : "");
     button.textContent = desk.running ? "暂停" : fresh ? "开始" : "继续";
-    dial?.update({ theme: desk.theme % 4, minutes: desk.minutes, left: desk.left, running: desk.running });
+    dial?.update({ theme: themeId(desk.theme), minutes: desk.minutes, left: desk.left, running: desk.running });
     if (dial) return;
     body.querySelector("[data-t]").textContent = fmtClock(desk.left);
     body.querySelectorAll("[data-pom-step]").forEach((b) => b.classList.toggle("hidden", !fresh));
@@ -148,7 +148,7 @@ function mountNote(body, _kind, { dispatch }) {
 function mountCharts(body, kind) {
   return (state) => {
     const vals = state.signals?.values || [];
-    const theme = state.desk.theme % 4;
+    const theme = themeId(state.desk.theme);
     const colors = sparkColors(theme).map((c) => liftForPier(theme, c));
     const cells = [["操作", state.live.level_label || "适中"], ["高亮", pct(vals[1])], ["文字", pct(vals[2])], ["变化", pct(vals[3])]];
     setHTML(body, `<div class="wm-cells ${kind === "grid" ? "is-grid" : ""}">${cells
@@ -168,7 +168,7 @@ function mountToday(body, kind) {
 
 function mountLoad(body, kind, { note }) {
   return ({ live, desk }) => {
-    const theme = desk.theme % 4;
+    const theme = themeId(desk.theme);
     const st = live.stamina;
     if (kind === "bar") {
       const ratio = Math.max(0, Math.min(1, live.load / Math.max(1, live.target)));
@@ -204,9 +204,9 @@ function mountHours(body) {
 
 function mountMix(body, kind) {
   return ({ analytics, desk }) => {
-    const theme = desk.theme % 4;
-    const sums = {};
-    for (const e of analytics.timeline_today || []) if (e.kind === "segment") sums[e.task] = (sums[e.task] || 0) + (e.duration_s || 0);
+    const theme = themeId(desk.theme);
+    const sums = Object.fromEntries(Object.entries(analytics.scenes || {}).map(([name, hours]) => [name, Object.values(hours).reduce((a, b) => a + b, 0)]));
+    if (!Object.keys(sums).length) for (const e of analytics.timeline_today || []) if (e.kind === "segment") sums[e.scene || e.task] = (sums[e.scene || e.task] || 0) + (e.duration_s || 0);
     const rows = Object.entries(sums).filter(([, v]) => v >= 30).sort((a, b) => b[1] - a[1]);
     const color = (t) => (taskColor(theme, t).startsWith("var") ? "#8f9a96" : liftForPier(theme, taskColor(theme, t)));
     if (!rows.length) return setHTML(body, `<div class="wm-sub">记录几分钟后会显示在这里</div>`);

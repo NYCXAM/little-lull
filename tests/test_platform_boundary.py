@@ -10,35 +10,31 @@ from eyecare.core.inputs import Summary
 
 
 class PlatformBoundary(unittest.TestCase):
-    def test_shared_dependencies(self):
-        for layer in ("core", "ui"):
-            forbidden = ("ctypes", "winreg", "winsound", "win32api", "subprocess",
-                         "eyecare.platforms.windows", "eyecare.platforms.macos")
-            if layer == "core":
-                forbidden += ("PySide6", "eyecare.ui", "eyecare.platforms")
-            for path in (ROOT / layer).rglob("*.py"):
-                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.ImportFrom):
-                        names = [node.module or ""]
-                    elif isinstance(node, ast.Import):
-                        names = [alias.name for alias in node.names]
-                    else:
-                        continue
-                    for name in names:
-                        self.assertFalse(name.startswith(forbidden), (path, name))
+    def test_core_dependencies(self):
+        forbidden = ("ctypes", "winreg", "subprocess", "eyecare.platforms")
+        for path in (ROOT / "core").rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                else:
+                    continue
+                for name in names:
+                    self.assertFalse(name.startswith(forbidden), (path, name))
 
-    def test_imports_without_backend(self):
+    def test_standard_library_only(self):
         # Use a fresh interpreter so other tests cannot mask eager dependencies.
         subprocess.run([sys.executable, "-c", """
 import sys
-from eyecare.core.live import defaults
-from eyecare.core.audio import synth
-assert defaults() and synth("beat", 15)
-assert "PySide6" not in sys.modules
-from eyecare.ui.desktop import Window
-assert not any(name.startswith(("eyecare.platforms.windows", "eyecare.platforms.macos"))
-               for name in sys.modules)
+import eyecare.bridge
+assert not any(name.startswith("eyecare.platforms.windows") for name in sys.modules)
+from pathlib import Path
+base = Path(sys.base_prefix).resolve()
+extra = [n for n, m in sys.modules.items() if "site-packages" in (getattr(m, "__file__", "") or "")
+         and not n.startswith("_") and "distutils" not in n]
+assert not extra, extra
 """], cwd=ROOT.parent, check=True)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows adapter")
@@ -51,6 +47,7 @@ assert not any(name.startswith(("eyecare.platforms.windows", "eyecare.platforms.
         lib.sample.side_effect = populate
         lib.scrollSlots.return_value = 3
         lib.mouseTurns.return_value = 6
+        lib.rightClicks.return_value = lib.dragSlots.return_value = 0
         lib.controllerChanges.return_value = 2
         lib.singleController.return_value = 0
         with patch.object(inputs, "library", return_value=lib), patch.object(

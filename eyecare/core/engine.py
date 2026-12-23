@@ -23,6 +23,7 @@ def validate(c):
     if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
+    if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
         raise ValueError("ambiguous or invalid app mapping")
@@ -316,56 +317,3 @@ class Policy:
             self.user_pending = False
             self.due = None
         return result
-
-
-
-def replay(case, c):
-    validate(c)
-    u = Usage(datetime.fromisoformat(case["start"]))
-    policies = [Policy(False), Policy(True)]
-    rows, t, previous = [], 0, None
-    segments = case["segments"]
-    started = None
-    for index, segment in enumerate(segments):
-        ctx = (classify(segment["exe"], c["apps"]) if "exe" in segment
-               else segment.get("context", "unknown"))
-        level = segment.get("input", "unknown")
-        seconds = segment.get("seconds", 0)
-        action = segment.get("action")
-        if (ctx not in LABEL or level not in ("high", "low", "normal", "elevated", "unknown")
-                or type(seconds) is not int or seconds < 0
-                or action not in (None, "start", "complete", "interrupt", "ignore", "snooze")):
-            raise ValueError(segment)
-        if (action == "start" and policies[0].running) or (
-                action in ("interrupt", "complete") and not policies[0].running):
-            raise ValueError("invalid break sequence")
-        if action=="start":started=t
-        if action == "start" or (policies[0].running and action not in ("complete","interrupt")):
-            ctx = "rest"
-        note = {"low":"低输入 · 不能证明离开", "high":"高输入",
-                "normal":"常规输入", "elevated":"偏高输入", "unknown":"输入未知"}[level]
-        for step in range(seconds+1):
-            reset = False
-            if not step and action=="complete" and t-started>=c["effective_break_s"]:
-                u.reset_round()
-                u.last=u.now.strftime("%m-%d %H:%M:%S")
-                reset=True
-            if step:
-                t += 1
-                reset = u.tick(ctx, level, c)
-                # At a shared boundary use the incoming foreground before delivery.
-                # Explicit responses, however, follow the outgoing segment's decision.
-                if (step == seconds and index+1 < len(segments) and not reset
-                        and segments[index+1].get("action") not in ("ignore", "snooze")):
-                    continue
-            pair = [p.decide(t, u, ctx, level, action if not step else None, reset, c)
-                    for p in policies]
-            signature = [(r["state"], r["timing"], r["activity"]) for r in pair]
-            if (step in (0, seconds) or signature != previous or any(r["event"] for r in pair)
-                    or u.now.time() == datetime.min.time()):
-                rows.append(dict(t=t, time=u.now.strftime("%m-%d %H:%M:%S"),
-                                 context=LABEL[ctx], note=note, streak=u.streak,
-                                 daily=u.daily, missing=u.missing, gap=u.gap, last=u.last,
-                                 pair=pair))
-            previous = signature
-    return dict(name=case["name"], rows=rows, stats=[p.counts for p in policies])

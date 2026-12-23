@@ -8,6 +8,7 @@ from .live import save
 PARTS = ("活动", "负荷", "监测", "图表", "番茄钟", "待办", "便签")
 DENSITIES = [[], list(PARTS[:2]), list(PARTS[:4])]
 MAX_MINUTES = 180
+THEMES = 11
 SCALES = (.84, 1., 1.16)  # the earlier small / medium / large widget
 SCALE_RANGE = (.42, 1.16)  # half of small up to large
 
@@ -18,7 +19,7 @@ class Desk:
         self.deadline = None
         self.auto_paused = False
         self.error = ""
-        self.data = dict(theme=0, size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
+        self.data = dict(theme=4, theme_rev=1, vista="", size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
                          tasks=[], note="", minutes=25, day="", rounds=0, sound=True, sounds=[], position=[],
                          show_charts=True, active_task=-1, widget_open=False, widget_modules=[],
                          widget_layouts={}, widget_scale=1., note_height=0)
@@ -28,13 +29,15 @@ class Desk:
                 for key, default in self.data.items():
                     if type(raw.get(key)) is type(default):
                         self.data[key] = raw[key]
+                if "theme_rev" not in raw:  # saved before the Hangzhou themes became the default
+                    self.data["theme"] = 4
                 if "widget_scale" not in raw:
                     self.data["widget_scale"] = SCALES[self.data["size"] % 3]
             except (OSError, ValueError, AttributeError):
                 self.error = "工作台数据读取失败，已保护原文件"
                 self.path = None
         d = self.data
-        d["theme"] %= 4
+        d["theme"] %= THEMES
         d["size"] %= 3
         d["minutes"] = min(MAX_MINUTES, max(1, d["minutes"]))
         self.set_scale(d["widget_scale"])

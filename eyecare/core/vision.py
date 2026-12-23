@@ -19,12 +19,18 @@ class Frame:
     cost:float
     cluster:float=-1
     unchanged:float=-1
+    faint:float=0.  # share of patches with low-contrast text
+    aim:float=-1  # size of a fixed mark in the exact middle, 0 none, -1 unknown
+    mid:float=0.  # how much the middle and the rim of the picture moved
+    rim:float=0.
+    layout:tuple=()  # 28 coarse layout numbers, see features.h
     mode:str="SDR"
     source:str="屏幕"
 
     @classmethod
     def parse(cls,line):
-        return cls(*map(float,line.split()))
+        numbers=list(map(float,line.split()))
+        return cls(*numbers[:18],layout=tuple(numbers[18:]))
 
 
 def sustained_motion(frames):
@@ -89,9 +95,11 @@ def local_text_density(f):
 class TextBaseline:
     """Personal reading font-size and local text-density baseline (numeric bins only)."""
     READY_FRAMES=180
+    MEASURE=2  # line height now includes the tall and hanging parts of Latin letters
 
     def __init__(self,saved=None):
         saved=saved or {}
+        if saved.get("measure")!=self.MEASURE:saved={}
         self.count=int(saved.get("count",0))
         self.heights={int(k):float(v) for k,v in saved.get("heights",{}).items() if 5<=int(k)<=42 and v>0}
         self.density_mean=float(saved.get("density_mean",0.))
@@ -99,6 +107,7 @@ class TextBaseline:
 
     def snapshot(self):
         return dict(
+            measure=self.MEASURE,
             count=self.count,
             heights={str(k):round(v,2) for k,v in sorted(self.heights.items()) if v>=.1},
             density_mean=round(self.density_mean,4),
@@ -184,22 +193,26 @@ class TextBaseline:
         return is_dense,is_small,small_score,dense_score,rel_small
 
 
-def visual_rate(f,night,delta,changes,*,baseline=None,dpi=96):
-    """Extra load seconds per second. Contrast shares the highlight budget."""
+def glow(level):
+    """How strongly the monitor setting (0-1) carries a bright page. Unknown counts as a typical 70 %."""
+    return .3+.9*(.7 if level is None else level)
+
+
+def visual_rate(f,night,delta,changes,*,baseline=None,dpi=96,backlight=None):
+    """Extra load seconds per second. The hardest pages reach about .5, plain ones stay under .05."""
     area=.6*f.bright+.25*unit((f.median-.35)/.65)+.15*unit((f.p90-.7)/.3)
     glare=unit((f.contrast-.65)/.35)
-    bright=(.14 if night else .09)*area+.03*unit(delta or 0)+.02*glare*(.3+.7*area)
+    bright=((.19 if night else .115)*area+.03*unit(delta or 0)+.025*glare*(.3+.7*area))*glow(backlight)
     if baseline is not None:
         _,_,small,dense_score,_=baseline.classify(f,dpi)
-        detail=(.095*dense_score+.055*unit(f.text/.50))*(.7+.3*small)
     else:
         lh=logical_height(f.height,dpi)
         small=unit((15-lh)/10) if lh>0 else 0
         ld=local_text_density(f)
         dense_score=max(unit(f.density/.28),unit((ld-.20)/.32)*unit(f.text/.38))
-        detail=(.095*dense_score+.055*unit(f.text/.55))*(.7+.3*small)
-    motion=.09*unit((.8*sum(changes)/len(changes)+.2*max(changes)-.12)/.65)
-    color=.012*unit((f.saturation-.5)*2)+.008*night*area*unit(-4*f.tint)
+    detail=(.16*dense_score+.06*unit(f.text/.50))*(.6+.6*small)+.10*unit(f.faint/.4)
+    motion=.15*unit((.8*sum(changes)/len(changes)+.2*max(changes)-.12)/.65)
+    color=.015*unit((f.saturation-.5)*2)+.01*night*area*unit(-4*f.tint)
     return dict(bright=bright,detail=detail,motion=motion,color=color)
 
 
@@ -261,7 +274,7 @@ class Signals:
         self.stamp=self.frame=self.since=None
         self.motion="未知"
 
-    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False,*,allow_full=False,dpi=96):
+    def tick(self,now,ctx,level,s,pad,scroll,sample,front,night=False,reset=False,*,allow_full=False,dpi=96,backlight=None):
         if self.last==now:return
         self.last_dpi=dpi or 96
         if str(now.date())!=self.day:
@@ -364,7 +377,7 @@ class Signals:
             self.exposure=replace(self.cached,change=0,cluster=0,unchanged=1)
         if f or held:
             self.changes.append(max(0,f.change) if f else 0)
-            raw=visual_rate(self.cached,night,self.delta,self.changes,baseline=self.text_baseline,dpi=self.last_dpi)
+            raw=visual_rate(self.cached,night,self.delta,self.changes,baseline=self.text_baseline,dpi=self.last_dpi,backlight=backlight)
             self.rates={k:.75*self.rates.get(k,0)+.25*v for k,v in raw.items()}
         self.stamp=stamp
         evidence=(self.exposure,) if held else self.frames

@@ -1,0 +1,78 @@
+"""Read-only facts about the foreground window and the screen it is on."""
+import ctypes as c
+from ctypes import wintypes as w
+from dataclasses import dataclass
+
+user=c.WinDLL("user32",use_last_error=True)
+def api(name,result,*args):
+    fn=getattr(user,name)
+    fn.argtypes,fn.restype=args,result
+    return fn
+
+class Monitor(c.Structure):
+    _fields_=[("size",w.DWORD),("monitor",w.RECT),("work",w.RECT),
+              ("flags",w.DWORD),("device",w.WCHAR*32)]
+
+
+class Mode(c.Structure):
+    _fields_=[("device",w.WCHAR*32),("spec",w.WORD),("driver",w.WORD),
+              ("size",w.WORD),("extra",w.WORD),("fields",w.DWORD),
+              ("display",w.DWORD*4),("print",w.WORD*5),("form",w.WCHAR*32),
+              ("log",w.WORD),("bits",w.DWORD),("width",w.DWORD),("height",w.DWORD),
+              ("flags",w.DWORD),("hz",w.DWORD),("tail",w.DWORD*8)]
+
+dpi_for=api("GetDpiForWindow",w.UINT,w.HWND)
+fg=api("GetForegroundWindow",w.HWND)
+clip=api("GetClipCursor",w.BOOL,c.POINTER(w.RECT))
+rect=api("GetWindowRect",w.BOOL,w.HWND,c.POINTER(w.RECT))
+mini=api("IsIconic",w.BOOL,w.HWND)
+monitor=api("MonitorFromWindow",w.HANDLE,w.HWND,w.DWORD)
+info=api("GetMonitorInfoW",w.BOOL,w.HANDLE,c.POINTER(Monitor))
+mode=api("EnumDisplaySettingsW",w.BOOL,w.LPCWSTR,w.DWORD,c.POINTER(Mode))
+style=api("GetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int)
+
+
+@dataclass(frozen=True)
+class State:
+    hwnd:int
+    bounds:tuple
+    cursor:tuple
+    display:str
+    resolution:tuple
+    monitor_bounds:tuple=()
+    window_style:int=0
+    dpi:int=0
+
+    @property
+    def full(self):
+        return self.bounds==self.monitor_bounds
+
+    @property
+    def confined(self):
+        x,y,r,b=self.cursor
+        l,t,right,bottom=self.bounds
+        area=user.GetSystemMetrics(78)*user.GetSystemMetrics(79)
+        return l<=x<r<=right and t<=y<b<=bottom and (r-x)*(b-y)<.98*area
+
+    @property
+    def borderless(self):
+        return self.full and self.dpi>0 and bool(self.window_style & 0x80000000) and not self.window_style & 0xc40000
+
+
+def box(r):
+    return (r.left,r.top,r.right,r.bottom)
+
+
+def snapshot():
+    h=fg()
+    a,b=w.RECT(),w.RECT()
+    m=Monitor()
+    m.size=c.sizeof(m)
+    d=Mode()
+    d.size=c.sizeof(d)
+    if (not h or mini(h) or not clip(c.byref(a)) or not rect(h,c.byref(b))
+        or not info(monitor(h,0),c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
+        or h!=fg()):
+        return None
+    return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]),
+                 box(m.monitor),style(h,-16),dpi_for(h))

@@ -12,6 +12,8 @@ from eyecare.core.timing import TimingStats, TRIGGERS
 from eyecare.core.game_session import GameSession, PostGameHistory
 from eyecare.core.insights import dominant_dimension_label
 from eyecare.core.timeline import Timeline, classify_coarse_task
+from eyecare.core.checkin import Checkin
+from eyecare.core.scenes import COARSE, Scenes
 from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_threshold_features
 
 GAMES={"fight","fps","immersive"}
@@ -30,12 +32,12 @@ def save(path,data):
 
 def defaults():
     c=read(ROOT/"settings.json")
-    c.update(startup=False,hotkeys=dict(rest="Ctrl+Alt+Shift+R",focus="Ctrl+Alt+Shift+F",pause="Ctrl+Alt+Shift+P"),
-             game_keys_off=True,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
+    c.update(startup=False,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True)
+             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
+             checkin=True,backlight="auto",game_kind=True,sky=True,home_time=False,pet=True,city="")
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -83,6 +85,7 @@ class Live:
         validate(c)
         h=history or {}
         self.c=c
+        self.paused=False
         self.archive=Archive(h,now)
         self.u=Usage(now,daily=h.get("daily",0) if h.get("day")==str(now.date()) else 0,
                      last=h.get("last","无记录"))
@@ -118,6 +121,9 @@ class Live:
         self.timing=TimingStats(h.get("timing"))
         self.timeline=Timeline(now.date(),h.get("timeline"))
         self.ml=BehaviorModels(h.get("ml_models"))
+        self.scenes=Scenes(h.get("scenes"))
+        self.scene_memory={}  # timeline segment -> page numbers, for corrections; not saved
+        self.checkin=Checkin(h.get("checkin"))
         self.micro_breaks=[list(x) for x in h.get("micro_breaks",[]) if isinstance(x,(list,tuple)) and len(x)==2]
         self._prune_micro_breaks(now)
         self.debrief=""
@@ -256,7 +262,7 @@ class Live:
                        relief_s=round(self.u.relief_s,1))
         self._prune_micro_breaks()
         return dict(schema=3,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),
-                    timing=self.timing.snapshot(),timeline=self.timeline.snapshot(),ml_models=self.ml.snapshot(),
+                    timing=self.timing.snapshot(),timeline=self.timeline.snapshot(),ml_models=self.ml.snapshot(),scenes=self.scenes.snapshot(),checkin=self.checkin.snapshot(),
                     game_session=self.game_session.snapshot(),
                     post_game_history=self.post_game_history.snapshot(),micro_breaks=self.micro_breaks,
                     debt_note=self.debt_note,
@@ -315,7 +321,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0,fine=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -350,6 +356,7 @@ class Live:
             return False
         if long_gap:self.u.away=threshold-1
         idle=hold or self.still_wait and still>=limit
+        if self.paused:idle=False  # a pause is not an absence; the round is frozen further down
         # Tier 2 natural rest: track unlocked idle duration; ask on return instead of assuming away from phone.
         if idle:
             if elapsed==1:self.idle_away_s+=1
@@ -385,8 +392,10 @@ class Live:
         before_dims=self.u.dimensions()
         when=self.u.now
         is_night=self._is_night(when)
-        reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates,self.c["visual_percent"]/100),
+        idle=idle or self.paused
+        reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates,self.c["visual_percent"]/100*self.checkin.gain),
                           effort=effort*self.habits.weights["input"],track_debt=bool(self.active))
+        if self.paused:self.u.idle_paused=False
         after_dims=self.u.dimensions()
         deltas={k:max(0.0,after_dims[k]-before_dims[k]) for k in after_dims} if not reset else {}
         self.archive.second(when,max(0.0,load_seconds(self.u,self.c)-before) if not reset else 0,
@@ -423,10 +432,19 @@ class Live:
             else:
                 chosen_task=classify_coarse_task(ctx,scene_name)
                 chosen_conf="高" if idle or ctx in ("locked","sleep") else scene_conf
+            name=""
+            if ctx in ELIGIBLE|{"video"} and fine and fine[1]!="弱":
+                name,chosen_conf=fine
+                chosen_task=COARSE[name]
+            if not idle and ctx in ELIGIBLE|GAMES|{"video","busy"} and self.archive.today["current_s"]:
+                self.archive.scene(when,name or chosen_task)
             self.timeline.tick(when,ctx=ctx,task=chosen_task,confidence=chosen_conf,load_deltas=deltas,
                                frame=frame,local_density=local_density,logical_h=logical_h,is_small=is_small,
                                night=is_night,level=level,effort=effort,active=bool(active_input),
-                               typing=typing,wheel=wheel,pad=pad_engaged,idle=idle)
+                               typing=typing,wheel=wheel,pad=pad_engaged,idle=idle,scene=name)
+            if name and self.scenes.last and self.timeline.entries:
+                self.scene_memory[self.timeline.entries[-1]["id"]]=self.scenes.last
+                if len(self.scene_memory)>150:del self.scene_memory[min(self.scene_memory)]
             tx=extract_threshold_features(dimensions=after_dims,debt_ratio=self.u.debt/max(1.0,self.c["adaptive_s"]),
                                           hour=when.hour,night=is_night,daily_s=self.u.daily,
                                           is_text_task=chosen_task in ("阅读","编程编辑"))
@@ -657,6 +675,9 @@ class Live:
         self.timing.reset()
         self.post_game_history.reset()
         self.ml.reset()
+        self.scenes.reset()
+        self.scene_memory.clear()
+        self.checkin.reset()
         self.feedback=self.feeling=self.feedback_factor=self.rest_factor=None
 
     def annotate_timeline(self,entry_id,label):
@@ -664,6 +685,32 @@ class Live:
         if res is None:return False
         vec,true_label=res
         self.ml.task.observe(vec,true_label)
+        entry=next(e for e in self.timeline.entries if e["id"]==entry_id)
+        numbers,app=self.scene_memory.get(entry_id,([],""))
+        self.scenes.learn(numbers,app,entry.get("scene") if label=="correct" else label)
+        return True
+
+    def correct_scene(self,label):
+        """The user says what the current app is being used for."""
+        if not self.scenes.last:return False
+        self.scenes.learn(*self.scenes.last,label)
+        return True
+
+    def ask_eyes(self,quiet_s):
+        """Offer the one-tap question at a calm moment. Returns True when it should appear."""
+        self.checkin.tick()
+        calm=(self.c["checkin"] and self.c["enabled"] and self.ctx in ELIGIBLE and not (self.prompt or self.rest or self.feeling
+              or self.focus_left or self.pom_hold or self.pending_return or self.u.idle_paused or self.paused))
+        if not calm:
+            self.checkin.withdraw()
+            return False
+        ratio=load_seconds(self.u,self.c)/max(1,self.policy_config()["adaptive_s"])
+        if self.checkin.pending is not None or self.u.streak<300 or not 3<=quiet_s<=20 or not self.checkin.due(self.u.now,ratio):
+            return False
+        gain=self.checkin.gain*self.c["visual_percent"]/100
+        self.checkin.ask(self.u.now,dict(day=str(self.u.now.date()),hour=self.u.now.hour,ratio=round(ratio,3),
+                                         base=self.u.streak,daily=round(self.u.daily_s,1),input=round(self.u.input_s,1),
+                                         visual=round(self.visual_bonus/max(.1,gain),1),debt=round(self.u.debt,1)))
         return True
 
     def dominant(self):

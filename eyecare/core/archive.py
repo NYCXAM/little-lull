@@ -10,7 +10,7 @@ def blank():
                 rest_s=0,segments=0,current_s=0,longest_s=0,
                 hours=[0.]*24,hour_use_s=[0]*24,hour_high_s=[0]*24,
                 hour_proactive=[0]*24,hour_prompt=[0]*24,hour_accept=[0]*24,
-                hour_fb={},triggers={},
+                hour_fb={},triggers={},scenes={},checks=[],
                 activities={},feedback={})
 
 
@@ -77,6 +77,12 @@ class Archive:
                 is_dense=int(bool(dense))
             row["dense_s"]+=is_dense
             row["dynamic_s"]+=int(frame.change>=.35)
+
+    def scene(self,when,name):
+        """Seconds per activity and hour. Names of activities only, never of apps."""
+        row=_ensure_fields(self.today)
+        hours=row["scenes"].setdefault(name,{})
+        hours[str(when.hour)]=hours.get(str(when.hour),0)+1
 
     def finish(self,when,seconds,action,effective,name):
         row=self.today

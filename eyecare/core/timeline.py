@@ -1,8 +1,9 @@
 """Privacy-safe chronological usage timeline with segment drill-down and feedback hooks.
 
-Stores ONLY coarse task labels, timestamps, numerical feature averages, and decision notes.
+Stores ONLY task and scene labels, timestamps, numerical feature averages, and decision notes.
 Never stores window titles, URLs, file names, process names, or raw images.
 """
+from eyecare.core.scenes import CHOICES, COARSE
 
 TASK_LABELS = ("阅读", "编程编辑", "视频", "游戏", "其他", "休息", "暂停")
 FEEDBACK_TASKS = ("阅读", "编程编辑", "视频", "游戏", "其他")
@@ -25,7 +26,7 @@ def classify_coarse_task(ctx, scene_name):
     return "其他"
 
 
-def _empty_segment(seg_id, now, task, confidence, round_id):
+def _empty_segment(seg_id, now, task, confidence, round_id, scene=""):
     ts = now.timestamp()
     return dict(
         kind="segment",
@@ -36,6 +37,7 @@ def _empty_segment(seg_id, now, task, confidence, round_id):
         start_label=now.strftime("%H:%M"),
         duration_s=0,
         task=task,
+        scene=scene,
         original_task=task,
         confidence=confidence,
         user_label=None,
@@ -117,13 +119,14 @@ def segment_summary(seg):
 
     notes = seg.get("notes") or []
     decision_text = "\n".join(notes) if notes else "该段期间未触发提醒推迟或提前抢点。"
+    name = seg.get("scene") or seg.get("task", "其他")
     fb_tag = ""
     if seg.get("user_label") == "correct":
         fb_tag = " · 已确认识别准确"
     elif seg.get("user_label"):
         fb_tag = f" · 已纠正为「{seg['user_label']}」"
     return dict(
-        headline=f"{seg.get('start_label', '')} · {seg.get('task', '其他')}（{span}，置信度{seg.get('confidence', '中')}{fb_tag}）",
+        headline=f"{seg.get('start_label', '')} · {name}（{span}，置信度{seg.get('confidence', '中')}{fb_tag}）",
         load_text="负荷来源：" + load_text,
         signal_text=vis_text + "\n" + inp_text,
         decision_text=decision_text,
@@ -179,32 +182,35 @@ class Timeline:
 
     def tick(self, now, *, ctx, task, confidence="中", load_deltas=None, frame=None,
              local_density=0.0, logical_h=-1.0, is_small=False, night=False,
-             level="unknown", effort=0.0, active=False, typing=False, wheel=False, pad=False, idle=False):
+             level="unknown", effort=0.0, active=False, typing=False, wheel=False, pad=False, idle=False,
+             scene=""):
         self.advance_day(now)
         if ctx in ("assistant", "unknown", "missing"):
             return
         if idle:
             task = "暂停"
             confidence = "高"
+            scene = ""
         cur = self._active_segment()
         if cur is None or cur.get("round_id") != self.round_id:
-            seg = _empty_segment(self.next_id, now, task, confidence, self.round_id)
+            seg = _empty_segment(self.next_id, now, task, confidence, self.round_id, scene)
             self.next_id += 1
             self.entries.append(seg)
             self._trim()
             cur = seg
             self._cand_task = None
             self._cand_s = 0
-        elif cur["task"] != task:
+        elif cur["task"] != task or (scene and cur.get("scene") and scene != cur["scene"]):
             # Immediate split threshold: 3s for game/pause/rest, 15s for normal task switches to avoid Alt-Tab fragmentation.
-            gate = 3 if (task in ("游戏", "暂停", "休息") or cur["task"] in ("游戏", "暂停", "休息")) else 15
-            if self._cand_task == task:
+            strict = ("游戏", "暂停", "休息")
+            gate = 3 if task != cur["task"] and (task in strict or cur["task"] in strict) else 15
+            if self._cand_task == (task, scene):
                 self._cand_s += 1
             else:
-                self._cand_task = task
+                self._cand_task = (task, scene)
                 self._cand_s = 1
             if self._cand_s >= gate:
-                seg = _empty_segment(self.next_id, now, task, confidence, self.round_id)
+                seg = _empty_segment(self.next_id, now, task, confidence, self.round_id, scene)
                 self.next_id += 1
                 self.entries.append(seg)
                 self._trim()
@@ -216,6 +222,8 @@ class Timeline:
             self._cand_s = 0
 
         cur["duration_s"] += 1
+        if scene and not cur.get("scene"):
+            cur["scene"] = scene
         cur["end_ts"] = now.timestamp()
         if load_deltas:
             for k in ("near", "glare", "dynamic", "interaction", "cumulative"):
@@ -293,6 +301,9 @@ class Timeline:
                 if label == "correct":
                     entry["user_label"] = "correct"
                     true_label = entry["task"]
+                elif label in CHOICES and label != "其他":
+                    entry["user_label"] = entry["scene"] = label
+                    entry["task"] = true_label = COARSE[label]
                 elif label in FEEDBACK_TASKS:
                     entry["user_label"] = label
                     entry["task"] = label

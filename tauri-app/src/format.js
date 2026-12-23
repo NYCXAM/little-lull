@@ -6,6 +6,10 @@ export const esc = (s) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+/** Themes are numbered 0-9; anything else falls back to the first. */
+export const THEMES = 11;
+export const themeId = (t) => (Number.isInteger(Number(t)) && t >= 0 && t < THEMES ? Number(t) : 0);
+
 const whole = (sec) => Math.max(0, Math.round(Number(sec) || 0));
 
 export function fmtClock(sec) {
