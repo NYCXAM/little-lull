@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Distance, Presence, Screens, Dark, roomLight, roomInScreens } from "../src/signals.js";
+import { Blinks, Dark, Distance, Jump, movedShare, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -67,4 +67,29 @@ test("two screens", () => {
 test("losing the face changes nothing", () => {
   const s = new Screens();
   for (let t = 0; t < 60000; t += 100) assert.equal(s.tick(t, null), "main");
+});
+
+test("noise and a changing light are nobody moving, a passing arm is", () => {
+  const still = Float32Array.from({ length: 768 }, (_, i) => 40 + (i % 32));
+  assert.equal(movedShare(still, null), 0);
+  assert.equal(movedShare(still.map((v) => v + 30), still), 0);
+  assert.equal(movedShare(still.map((v, i) => v + ((i * 7) % 11) - 5), still), 0);
+  assert.ok(movedShare(still.map((v, i) => (i % 32 < 4 ? v + 60 : v)), still) > 0.1);
+});
+
+test("a lamp is noticed at once, both ways, and the camera settling is not a second one", () => {
+  const jump = new Jump();
+  const said = (list) => list.map((v) => jump.tick(v));
+  assert.deepEqual(said([90, 91, 89, 90]), [false, false, false, false]);
+  assert.deepEqual(said([30, 45, 50, 52]).filter(Boolean).length, 1);
+  assert.deepEqual(said([53, 52, 54, 140]), [false, false, false, true]);
+});
+
+test("the distance holds while the head is turned a little", () => {
+  const d = new Distance(640);
+  d.focal = 1000;
+  for (let i = 0; i < 20; i++) d.tick(20 * Math.cos((20 * Math.PI) / 180), 20);
+  assert.ok(Math.abs(d.cm - 58.5) < 0.1);
+  for (let i = 0; i < 60; i++) d.tick(5, 40);
+  assert.ok(Math.abs(d.cm - 58.5) < 0.1);
 });

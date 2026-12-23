@@ -29,10 +29,15 @@ class Dimming:
         self.state="off"  # off, paused, app, full, idle, on
         self.why=[]
         self.preview=0
+        self.room=None
+        self.hurry=0  # seconds left of catching up with a lamp that was switched on
 
     def tick(self,c,*,hold="",page=None,**seen):
         """Once a second. `hold` names what forbids dimming at the moment; the level waits for it to pass."""
         most=min(DIM_MAX,c["dim_max"])/100
+        room=seen.get("room")
+        self.hurry=20 if room is not None and self.room is not None and room-self.room>.3 else max(0,self.hurry-1)
+        self.room=room
         if page is not None:
             self.page=page if self.page is None else self.page+.08*(page-self.page)
         if hold!="off":
@@ -44,7 +49,7 @@ class Dimming:
             self.level=self.target=0.
             self.why=[]
         if not hold:
-            self.level=min(self.target,self.level+DARKER) if self.level<self.target else max(self.target,self.level-LIGHTER)
+            self.level=min(self.target,self.level+DARKER) if self.level<self.target else max(self.target,self.level-(RETURN if self.hurry else LIGHTER))
         if self.preview:
             self.preview-=1
             self.shown=most

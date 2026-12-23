@@ -385,6 +385,21 @@ test("pages", opts, async (t) => {
     assert.deepEqual(page.errors, []);
   });
 
+  await t.test("the camera: everything grey while it is off, readings everywhere while it is on", async () => {
+    const page = await browser.page(1180, 900);
+    const look = `({ grey: [...document.querySelectorAll("section.cam-body")].map((x) => x.inert), on: document.getElementById("cfg-camera").checked, boxes: document.querySelectorAll("#cam-now .cam-cell").length })`;
+    await page.open("index.html?view=settings");
+    assert.deepEqual(await page.run(look), { grey: [true, true, true], on: false, boxes: 4 });
+    assert.equal(await page.run(`document.getElementById("cam-strip").childElementCount`), 0);
+    await page.open("index.html?view=settings&camera");
+    assert.deepEqual(await page.run(look), { grey: [false, false, false], on: true, boxes: 4 });
+    assert.match(await page.run(`document.getElementById("cam-strip").textContent`), /62 厘米.*14 次\/分.*够亮.*主屏刚才看了副屏 2 分钟/);
+    const widget = await browser.page(330, 700);
+    await widget.open("widget.html?camera");
+    assert.match(await widget.run(`document.body.textContent`), /离屏幕62 厘米/);
+    assert.deepEqual([page.errors, widget.errors], [[], []]);
+  });
+
   await t.test("the way from the widget to the main window", async () => {
     const page = await browser.page(420, 520); // its own turn: a tab behind the others is slow to notice the pointer
     const home = `(() => {

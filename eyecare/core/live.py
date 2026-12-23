@@ -39,7 +39,7 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             camera=False,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},
+             camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
              lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
@@ -390,7 +390,7 @@ class Live:
             if elapsed==1:self.idle_away_s+=1
             if self.game_session.duration_s>=600:self.idle_after_game=True
         elif self.idle_away_s>0:
-            if ctx in ELIGIBLE:
+            if ctx in ELIGIBLE or self.gone and ctx in ("assistant","video"):  # seen coming back: no need to wait for another app
                 gate=self.c["effective_break_s"] if self.gone else 180 if self.idle_after_game else self.c.get("return_prompt_s",300)
                 if gate and self.idle_away_s>=gate and (self.u.streak>=300 or self.u.debt>=60 or self.idle_after_game):
                     self.pending_return=dict(seconds=self.idle_away_s,post_game=self.idle_after_game,seen=self.gone)

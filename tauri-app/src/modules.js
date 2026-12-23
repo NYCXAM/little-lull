@@ -5,6 +5,7 @@
  */
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
 import { own, say, t } from "./i18n.js";
+import { cameraCells, cameraLine } from "./camera-ui.js";
 import { esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
@@ -15,6 +16,7 @@ export const MODULES = {
   todo: { label: "待办", layouts: [layout("list", "清单"), layout("one", "只看当前一件", true)] },
   note: { label: "随手记", layouts: [layout("wide", "整行"), layout("half", "半行", true)] },
   charts: { label: "实时监测", layouts: [layout("spark", "数字和曲线"), layout("nums", "只看数字"), layout("grid", "数字小块", true)] },
+  camera: { label: "摄像头", layouts: [layout("row", "一行"), layout("stack", "小块", true)] },
   today: { label: "今日概况", layouts: [layout("row", "一行"), layout("stack", "小块", true)] },
   load: { label: "休息进度", layouts: [layout("bar", "进度条"), layout("top", "累在哪里", true)] },
   hours: { label: "分时用眼", layouts: [layout("bars", "24 小时")] },
@@ -158,6 +160,18 @@ function mountCharts(body, kind) {
   };
 }
 
+function mountCamera(body, kind, { note }) {
+  return ({ camera }) => {
+    const cells = cameraCells(camera);
+    const seen = cells?.[3][2];
+    note(seen || "");
+    if (!cells) return setHTML(body, `<div class="wm-sub">${camera?.on ? cameraLine(camera) : "摄像头功能没有启用，可以在设置里打开"}</div>`);
+    setHTML(body, kind === "stack"
+      ? cells.map(([k, v, , loud]) => `<div class="wm-row ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")
+      : `<div class="wm-cells">${cells.map(([k, v, , loud]) => `<div class="wm-cell ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
+  };
+}
+
 function mountToday(body, kind) {
   return ({ live }) => {
     const facts = [["用眼", fmtMins(live.daily)], ["休息", `${live.today_effective || 0} 次`], ["最长连续", fmtMins(live.today_longest_s)]];
@@ -229,7 +243,7 @@ function mountRest(body, kind) {
 }
 
 const MOUNT = {
-  pomodoro: mountPomodoro, todo: mountTodo, note: mountNote, charts: mountCharts, today: mountToday,
+  pomodoro: mountPomodoro, todo: mountTodo, note: mountNote, charts: mountCharts, camera: mountCamera, today: mountToday,
   load: mountLoad, hours: mountHours, mix: mountMix, rest: mountRest,
 };
 export const mountModule = (key, body, kind, ctx) => MOUNT[key](body, kind, ctx);

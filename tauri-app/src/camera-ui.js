@@ -15,7 +15,7 @@ const STATE = {
   starting: "正在打开摄像头…", denied: "没有摄像头的使用许可，关掉再打开会重新询问", busy: "摄像头正被别的应用使用，稍后自动再试",
   missing: "没有找到摄像头", failed: "摄像头没有打开，稍后自动再试", off: "正在准备…",
 };
-const HOLD = { app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭" };
+const HOLD = { ask: "等你决定这次要不要打开", no: "这次没有打开", app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭" };
 
 /** One line on what the camera sees right now. */
 export function cameraLine(cam) {
@@ -32,8 +32,26 @@ export const TIP = {
   font: ["字太小了，放大一点", (cm) => `你凑到了约 ${cm} 厘米，又在看小字。按 Ctrl 和 + 放大，比凑近舒服。`],
   near: ["离屏幕有点近", (cm) => `现在约 ${cm} 厘米，往后靠一靠。`],
   head: ["检测不到头部", () => "计时照常进行。坐回画面里，或者调一下摄像头的角度。"],
-  lamp: ["开盏灯吧", () => "屏幕很亮，房间很暗，这样眼睛更容易累。"],
+  lamp: ["开盏灯吧", () => "房间很暗，只有屏幕亮着，这样眼睛更容易累。"],
 };
+
+const minutes = (s) => (s < 90 ? `${s} 秒` : `${Math.round(s / 60)} 分钟`);
+
+/** The four readings for the home page and the desktop card: [name, value, a word more, whether it stands out]. Null while there is nothing to read. */
+export function cameraCells(cam) {
+  if (!cam?.on || cam.hold || cam.state !== "on") return null;
+  const here = cam.presence === "here";
+  const seen = cam.aside;
+  const where = cam.presence === "away" ? "座位空着" : !here ? "看不到头部" : !cam.second ? "看到你了" : { main: "主屏", both: "两块屏", second: "副屏" }[cam.side];
+  const more = cam.presence === "away" ? "计时已暂停"
+    : seen && !seen.now ? `刚才看了副屏 ${minutes(seen.seconds)}` : seen?.now && seen.title ? seen.title : "";
+  return [
+    ["离屏幕", here && cam.cm ? `${cam.cm} 厘米` : "—", cam.near ? "太近了" : cam.usual ? `平时约 ${cam.usual} 厘米` : "校准后更准", cam.near],
+    ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
+    ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
+    ["在看", where, more, cam.presence === "away"],
+  ];
+}
 
 const WITH = [
   ["什么时候提醒休息", "只看屏幕内容、键鼠和时间", "再加上眨眼、距离和房间亮度，最多占四成。状态好会晚一点提醒，疲劳时会早一点"],
@@ -55,17 +73,51 @@ const LINKS = [
 
 const PRIVACY = "画面只在这台电脑的内存里看一眼就丢掉，不保存，不上传。距离和眨眼这些读数也不记录。保存在本机的只有校准结果，和你单独打开「哪个应用最费眼」后每个应用的累计数字。";
 
-/** A head that leans in and out, an eye that blinks and a lamp that goes out: the three things it looks at. */
+/** Sixteen seconds at a desk, four for each thing the camera looks at: how far, how often the eyes blink, how light, anybody there. */
 const PICTURE = `
-  <svg class="cam-picture" viewBox="0 0 360 118" role="img" aria-label="摄像头看三样东西：离屏幕多远、眨眼多不多、房间亮不亮">
-    <g class="cam-room"><rect width="360" height="118" rx="14" /></g>
-    <g class="cam-lamp"><path d="M318 0v18" /><path d="M302 34q16-28 32 0z" /><path class="cam-glow" d="M302 36l-22 60h76l-22-60z" /></g>
-    <rect class="cam-screen" x="22" y="26" width="10" height="58" rx="4" /><path class="cam-stand" d="M27 84v14M14 99h27" />
-    <circle class="cam-lens" cx="28" cy="20" r="4" />
-    <g class="cam-head"><path class="cam-line" d="M-120 48H-34" />
-      <circle cx="0" cy="48" r="28" /><path d="M-38 118q4-36 38-36t38 36z" />
-      <g class="cam-eye"><ellipse cx="-13" cy="45" rx="6.5" ry="5" /><circle cx="-15" cy="45" r="2.6" /></g></g>
-  </svg>`;
+  <figure class="cam-show">
+  <svg class="cam-picture" viewBox="0 0 440 214" role="img" aria-label="摄像头看四样东西：离屏幕多远、眨眼多不多、房间亮不亮、人在不在">
+    <defs>
+      <clipPath id="cam-clip"><rect width="440" height="214" rx="16" /></clipPath>
+      <linearGradient id="cam-beam" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".34" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></linearGradient>
+      <linearGradient id="cam-screenlight" x1="0" x2="1"><stop offset="0" stop-color="#cfeaff" stop-opacity=".6" /><stop offset="1" stop-color="#cfeaff" stop-opacity="0" /></linearGradient>
+      <linearGradient id="cam-light" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdf94" stop-opacity=".75" /><stop offset="1" stop-color="#ffdf94" stop-opacity="0" /></linearGradient>
+      <linearGradient id="cam-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9d4ee" /><stop offset="1" stop-color="#e9f4f3" /></linearGradient>
+    </defs>
+    <g clip-path="url(#cam-clip)">
+      <rect class="cam-wall" width="440" height="214" /><rect class="cam-floor" y="184" width="440" height="30" />
+      <g class="cam-window"><rect x="318" y="26" width="84" height="74" rx="8" fill="url(#cam-sky)" />
+        <circle class="cam-sun" cx="380" cy="46" r="8" />
+        <g class="cam-night"><rect x="318" y="26" width="84" height="74" rx="8" /><circle cx="380" cy="46" r="7" /><path d="M334 44h.1M352 60h.1M340 78h.1M388 76h.1" /></g>
+        <path class="cam-frame" d="M360 26v74M318 63h84" /><rect class="cam-frame" x="318" y="26" width="84" height="74" rx="8" /></g>
+      <g class="cam-plant"><path d="M404 184c-2-22-12-30-20-34M404 184c0-28 4-38 14-46M404 184c-1-18-1-32-6-44" /><path class="cam-pot" d="M392 168h24l-4 20h-16z" /></g>
+      <path class="cam-cord" d="M186 0v26" /><path class="cam-shade" d="M166 44q3-18 20-18t20 18z" /><path class="cam-glow" d="M168 46l-46 140h128l-46-140z" fill="url(#cam-light)" />
+      <g class="cam-chair"><path d="M284 96q10 2 9 16l-5 38" /><path d="M238 152h52" /><path d="M264 154v26M244 188q20-14 40 0" /></g>
+      <g class="cam-body">
+        <path class="cam-legs" d="M264 144h-42q-9 0-9 10v30h-10" />
+        <path class="cam-shirt" d="M240 106q4-14 20-14 20 0 22 22l2 34h-40z" />
+        <g class="cam-face"><path class="cam-skin" d="M250 82h16v14q-8 7-16 0z" /><path class="cam-skin" d="M238 50q18-8 30 6 6 26-10 33-16 5-19-9l-1-7-5-3 5-8z" />
+          <path class="cam-hair" d="M237 53q0-20 23-19 23 2 21 26-1 18-12 24-1-12-5-20-4 2-7-2 1-8-20-9z" />
+          <g class="cam-wink"><circle cx="243" cy="62" r="2.3" /></g></g>
+        <path class="cam-arm" d="M262 108q-6 26-22 27h-38" /><circle class="cam-skin" cx="200" cy="134" r="5.5" />
+      </g>
+      <path class="cam-cone" d="M76 60L262 16v106z" fill="url(#cam-beam)" />
+      <path class="cam-desk" d="M34 142h180" /><path class="cam-leg" d="M48 145v40M200 145v40" /><path class="cam-keys" d="M172 138h34" />
+      <path class="cam-stand" d="M70 112v26M54 139h34" /><rect class="cam-screen" x="64" y="66" width="10" height="56" rx="4" />
+      <rect class="cam-lens" x="62" y="55" width="16" height="9" rx="4" /><circle class="cam-dot" cx="75" cy="59.500" r="1.8" />
+      <rect class="cam-dusk" width="440" height="214" />
+      <path class="cam-shine" d="M76 70L236 48v92L76 118z" fill="url(#cam-screenlight)" /><rect class="cam-lit" x="73" y="70" width="3" height="48" rx="1.5" />
+      <g class="cam-far"><g class="cam-rule"><path d="M82 90H232M82 84v12M232 84v12" /></g>
+        <g class="cam-tag is-far"><rect x="122" y="76" width="70" height="26" rx="13" /><text x="157" y="93.500">80 厘米</text></g>
+        <g class="cam-tag is-near"><rect x="102" y="76" width="70" height="26" rx="13" /><text x="137" y="93.500">45 厘米</text></g></g>
+      <g class="cam-lids"><path class="cam-wire" d="M246 60L300 58" /><circle class="cam-glass" cx="340" cy="62" r="42" />
+        <g class="cam-eye"><path class="cam-white" d="M310 63q30-29 60 0-30 25-60 0z" /><circle class="cam-iris" cx="340" cy="61" r="11" /><circle class="cam-pupil" cx="340" cy="61" r="5" /><circle fill="#fff" cx="344" cy="57" r="2.4" />
+          <path class="cam-points" d="M310 63h.1M320 55.500h.1M331 50.500h.1M349 50.500h.1M360 55.500h.1M370 63h.1M358 71h.1M340 75.500h.1M322 71h.1" /></g>
+        <path class="cam-shut" d="M311 64q29 14 58 0" /></g>
+      <g class="cam-stop"><rect x="96" y="70" width="112" height="30" rx="15" /><path d="M112 79v12M118 79v12" /><text x="160" y="90">计时暂停</text></g>
+    </g>
+  </svg>
+  <figcaption class="cam-steps"><span>离屏幕多远</span><span>眨眼多不多</span><span>房间亮不亮</span><span>人在不在</span></figcaption></figure>`;
 
 const table = () => `<table class="cam-table"><thead><tr><th></th><th>不开摄像头</th><th>打开摄像头</th></tr></thead><tbody>${WITH.map(([what, no, yes]) => `<tr><th>${what}</th><td>${no}</td><td>${yes}</td></tr>`).join("")}</tbody></table>`;
 const links = () => `<ul class="cam-links">${LINKS.map(([name, what, url]) => `<li><a href="${url}" data-link="${url}" target="_blank" rel="noreferrer" translate="no">${name}</a><span>${what}</span></li>`).join("")}</ul>`;
@@ -73,36 +125,70 @@ const more = () => `
   <details class="cam-more"><summary>开和不开有什么区别</summary>${table()}</details>
   <details class="cam-more"><summary>用到的开源组件</summary>${links()}</details>`;
 
+const problem = `<div class="scene-sub cam-problem" role="alert"></div>`;
+const calButton = (cal) => `<button type="button" class="${cal?.k ? "btn-ghost" : "btn-primary"}" data-cam="cal">${cal?.k ? "重新校准" : "校准，约一分钟"}</button>`;
+const openNow = `<button type="button" class="btn-primary" data-cam="open">现在打开</button>`;
+
 const switches = (cam, cal) => `
   <div class="cam-row">
     <button type="button" class="${cam?.on ? "btn-ghost" : "btn-primary"}" data-cam="${cam?.on ? "off" : "on"}">${cam?.on ? "关掉摄像头" : "打开摄像头"}</button>
-    ${cam?.on ? `<button type="button" class="${cal?.k ? "btn-ghost" : "btn-primary"}" data-cam="cal">${cal?.k ? "重新校准" : "校准，约一分钟"}</button>` : ""}
+    ${cam?.on ? calButton(cal) : ""}
     <span class="scene-sub" data-cam-line>${cameraLine(cam)}</span>
   </div>
-  <div class="scene-sub cam-problem" role="alert"></div>`;
+  ${problem}`;
 
 /** The page of the tour. */
 export const cameraPage = ({ camera, config }) => `
   ${PICTURE}
-  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li><li>房间有多亮：和屏幕亮度比一比。</li></ul>
+  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li><li>房间有多亮：和屏幕亮度比一比。</li><li>人在不在：座位空了就暂停计时。</li></ul>
   ${switches(camera, config.camera_cal)}
   <div class="scene-sub">${PRIVACY}</div>${more()}`;
 
-/** The card in the settings. `field` and `check` are the page's own rows. */
+/** The page in the settings. `field` and `check` are the page's own rows. With the feature off everything that hangs on it is grey. */
 export function cameraCard(state, { stepField, checkField }) {
   const c = state.config || {};
   const cam = state.camera || {};
+  const cal = c.camera_cal || {};
+  const waits = cam.hold === "ask" || cam.hold === "no";
   return `
     <section class="desk-card wide-card" id="camera-card">
-      <div class="desk-head"><h3>摄像头</h3><small>可选，不打开也能正常使用</small></div>
-      <div class="cam-top">${PICTURE}<div><div class="scene-sub">${PRIVACY}</div>${switches(cam, c.camera_cal)}</div></div>
+      <div class="desk-head"><h3>摄像头</h3><small>可选，不启用也能正常使用</small></div>
+      <div class="form-row cam-master">
+        <div><div>启用摄像头功能</div><div class="scene-sub">${cam.on ? "关掉后摄像头不再打开，下面的功能一起停用" : "现在没有启用：摄像头不会打开，识别组件也不会载入，下面的功能都停用"}</div></div>
+        <input type="checkbox" id="cfg-camera" data-cam="${cam.on ? "off" : "on"}" ${cam.on ? "checked" : ""} />
+      </div>
+      ${problem}
+      <div class="scene-sub">${PRIVACY}</div>${more()}
+    </section>
+    <section class="desk-card wide-card cam-body" ${cam.on ? "" : "inert"}>
+      <div class="cam-top">${PICTURE}<div>
+        <div class="desk-head"><h3>现在的读数</h3>${cam.on ? "" : `<small>${"未启用"}</small>`}</div>
+        <div id="cam-now"></div>
+        <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}<span class="scene-sub">${cal.cm ? (cal.side != null ? `校准过，你平时离屏幕约 ${cal.cm} 厘米，记住了副屏` : `校准过，你平时离屏幕约 ${cal.cm} 厘米，没有记副屏`) : "校准后，距离、副屏和房间亮度才准"}</span></div>
+      </div></div>
+    </section>
+    <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
+      <div class="desk-head"><h3>打开与提示</h3></div>
+      ${checkField("camera_auto", "启动软件后自动打开摄像头", c.camera_auto !== false, "关掉后，每次启动会先弹窗问你")}
       ${checkField("camera_tips", "坐姿和光线提示", c.camera_tips !== false, "太近、字太小、房间太暗或检测不到头部时提示，同一种提示至少隔 10 分钟；玩游戏和全屏时不弹")}
-      ${stepField("near_cm", "离屏幕多近时提示", c.near_cm ?? 45, 30, 70, 5, "厘米")}
+      <div data-needs="camera_tips">${stepField("near_cm", "离屏幕多近时提示", c.near_cm ?? 45, 30, 110, 5, "厘米")}</div>
+    </section>
+    <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
+      <div class="desk-head"><h3>更多用处</h3></div>
       ${checkField("camera_scene", "关灯后，景色慢慢入夜", c.camera_scene !== false, "你手动选了时段就不会变")}
       ${checkField("camera_apps", "哪个应用最费眼", Boolean(c.camera_apps), "只保存每个应用的累计数字：用了多久、眨眼几次、平均多远。关掉就会清空")}
       <div id="cam-apps"></div>
-      ${more()}
     </section>`;
+}
+
+const cells = (list) => list.map(([name, value, note, loud]) => `<div class="metric-box cam-cell ${loud ? "is-loud" : ""}"><div class="metric-lbl">${name}</div><div class="metric-val">${value}</div><div class="scene-sub">${note}</div></div>`).join("");
+
+/** What the camera sees, as boxes, or one line on why there is nothing to see. */
+export function cameraStrip(cam) {
+  if (!cam?.on) return "";
+  const list = cameraCells(cam);
+  if (list) return `<div class="signals-grid cam-grid">${cells(list)}</div>`;
+  return `<div class="cam-row cam-quiet"><span class="scene-sub">摄像头：${cameraLine(cam)}</span>${cam.hold === "ask" || cam.hold === "no" ? openNow : ""}</div>`;
 }
 
 /** The apps people blink least in and sit closest to. */
@@ -117,6 +203,9 @@ function appsTable(cam, on) {
 /** Keep what is on the page up to date, once a second. */
 export function patchCamera(state) {
   document.querySelectorAll("[data-cam-line]").forEach((el) => (el.textContent = t(cameraLine(state.camera))));
+  const now = document.getElementById("cam-now");
+  const boxes = say(state.camera?.on ? cameraStrip(state.camera) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => [n, "—", ""])).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
+  if (now && now.dataset.now !== boxes) now.innerHTML = now.dataset.now = boxes;
   const apps = document.getElementById("cam-apps");
   const html = say(appsTable(state.camera, state.config?.camera_apps));
   if (apps && apps.dataset.now !== html) apps.innerHTML = apps.dataset.now = html;
@@ -124,9 +213,9 @@ export function patchCamera(state) {
 
 // ---- Switching ----
 let shown = null;
-/** The window with the camera lives exactly as long as the setting is on. */
+/** The window with the camera lives as long as the setting is on, and not before a yes where one was asked for. */
 export function followCamera(state) {
-  const on = Boolean(state.config?.camera);
+  const on = Boolean(state.config?.camera) && !["ask", "no"].includes(state.camera?.hold);
   if (on !== shown) tauriCall("camera_window", { open: (shown = on) });
 }
 
@@ -157,13 +246,15 @@ export async function cameraClick(ev, app, redraw) {
   const what = button.dataset.cam;
   if (what === "clear") await app.dispatch("camera_apps_clear");
   else if (what === "off") await app.dispatch("save_config", { config: { camera: false } });
+  else if (what === "open") await app.dispatch("camera_answer", { open: true });
   else if (what === "cal") return calibrate(app, redraw), true;
   else {
     button.disabled = true;
     const wrong = await permission();
     if (wrong) {
       button.disabled = false;
-      const line = button.closest(".cam-row").nextElementSibling;
+      if (button.type === "checkbox") button.checked = false;
+      const line = button.closest(".cam-row, .cam-master").nextElementSibling;
       line.textContent = t(wrong);
       if (wrong === BLOCKED) line.insertAdjacentHTML("beforeend", say(` <a href="#" data-link="ms-settings:privacy-webcam">打开 Windows 设置</a>`));
       return true;

@@ -384,6 +384,11 @@ function buildDemoState() {
 function getDemoState() {
   if (!_demoState) {
     _demoState = buildDemoState();
+    if (new URLSearchParams(globalThis.location?.search).has("camera")) { // ?camera shows made-up readings: no page of the demo opens a camera
+      Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 } });
+      _demoState.desk.widget_modules = ["camera"];
+      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", side: "main", second: true, usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
+    }
     _demoState.analytics.timeline_today = [..._demoState.analytics.timeline_round];
   }
   const seconds = Math.floor((Date.now() - _demoAt) / 1000);

@@ -69,6 +69,10 @@ async function act(action, payload = {}) {
     playSnap(theme);
     await performAction("checkin", { answer: action === "eyes" ? Number(payload.answer) : null });
     if (inTauri) await tauriCall("show_cue", { show: false });
+  } else if (action === "cam_yes" || action === "cam_no") {
+    playSnap(theme);
+    await performAction("camera_answer", { open: action === "cam_yes" });
+    if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "tip_done" || action === "tip_never") {
     playSnap(theme);
     if (action === "tip_never") await performAction("save_config", { config: { camera_tips: false } });
@@ -97,9 +101,10 @@ function render(state) {
 
   const asking = !prompt && !pending && state.live.checkin;
 
-  const tip = !prompt && !pending && !asking && state.camera?.tip;
+  const open = !prompt && !pending && !asking && state.camera?.hold === "ask"; // may the camera open this time?
+  const tip = !prompt && !pending && !asking && !open && state.camera?.tip;
 
-  if (!prompt && !pending && !asking && !tip) {
+  if (!prompt && !pending && !asking && !open && !tip) {
     lastRenderKey = "";
     lastFit = "";
     root.innerHTML = "";
@@ -108,7 +113,7 @@ function render(state) {
 
   const key = prompt
     ? `p:${prompt.key}:${prompt.activity}:${prompt.seconds}:${prompt.escalation}:${theme}`
-    : pending ? `r:${pending.away_s}:${theme}` : tip ? `t:${tip.id}:${theme}` : `c:${theme}`;
+    : pending ? `r:${pending.away_s}:${theme}` : open ? `a:${theme}` : tip ? `t:${tip.id}:${theme}` : `c:${theme}`;
   if (key === lastRenderKey) {
     fitWindow();
     return;
@@ -149,7 +154,18 @@ function render(state) {
           <button class="btn-ghost" data-cact="ret_no" style="padding:8px 12px;font-size:12.5px;">在看手机</button>
         </div>
       </div>`);
-    resetDismissTimer(9000);
+    resetDismissTimer(pending.seen ? 25000 : 9000); // whoever just came back is still sitting down
+  } else if (open) {
+    root.innerHTML = say(`
+      <div class="cue-card" id="cue-card">
+        <div style="font-size:15px;font-weight:700;margin-bottom:4px;">这次要打开摄像头吗？</div>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:12px;">画面只在本机看一眼就丢掉。以后也可以在主页或设置里打开。</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-primary" data-cact="cam_yes" style="flex:1;padding:8px 12px;font-size:12.5px;">打开</button>
+          <button class="btn-ghost" data-cact="cam_no" style="padding:8px 12px;font-size:12.5px;">这次不开</button>
+        </div>
+      </div>`);
+    resetDismissTimer(30000);
   } else if (tip) {
     const [title, text] = TIP[tip.kind];
     root.innerHTML = say(`

@@ -29,7 +29,7 @@ import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
 import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
-import { cameraCard, cameraClick, followCamera, patchCamera } from "./camera-ui.js";
+import { cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -253,6 +253,7 @@ function buildShell() {
                 <div class="metric-box"><div class="metric-lbl">文字多少</div><div class="metric-val" id="m-val-2">54%</div><div id="m-spark-2"></div></div>
                 <div class="metric-box"><div class="metric-lbl">画面变化</div><div class="metric-val" id="m-val-3">8%</div><div id="m-spark-3"></div></div>
               </div>
+              <div id="cam-strip"></div>
 
               <div>
                 <div class="stamina-head">
@@ -469,6 +470,7 @@ function wireStaticEvents() {
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !document.querySelector(".vista-view, .tour") && !ev.target.closest?.("input, textarea, select")) immerse(true);
   });
+  document.getElementById("cam-strip").addEventListener("click", (ev) => cameraClick(ev, { state: () => ui.state, dispatch }, () => {}));
   document.getElementById("brief-start").addEventListener("click", () => document.getElementById("btn-start-rest").click());
   document.getElementById("hero-vista").addEventListener("click", () => {
     if (!ui.state) return;
@@ -925,6 +927,8 @@ function updateMainBody(state) {
     blind.textContent = t("没有在分析画面：{a}", { a: t(sig.paused) });
     document.getElementById("btn-toggle-capture").textContent = t("屏幕分析暂停中");
   }
+
+  setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera) : "");
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
@@ -1897,7 +1901,7 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_tips", "camera_scene", "camera_apps"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps"];
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
@@ -2055,6 +2059,8 @@ function applyState(state) {
       ? `r:${state.live.pending_return.away_s}`
       : state.live.checkin
       ? "c"
+      : state.camera?.hold === "ask"
+      ? "a"
       : state.camera?.tip
       ? `t:${state.camera.tip.id}`
       : "";

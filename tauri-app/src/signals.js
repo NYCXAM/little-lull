@@ -73,14 +73,42 @@ export class Distance {
     this.focal = (cm * median(this.list)) / 1.17;
   }
 
-  /** turned: degrees away from the screen in front. A turned head narrows the iris and would read as further away. */
+  /** turned: degrees away from the screen in front. An iris seen from the side is narrower by the cosine; further round it is a guess. */
   tick(iris, turned = 0) {
-    if (iris > 2 && Math.abs(turned) < 10) this.list.push(iris);
+    if (iris > 2 && Math.abs(turned) < 25) this.list.push(iris / Math.cos((turned * Math.PI) / 180));
     if (this.list.length > 45) this.list.shift();
   }
 
   get cm() {
     return this.list.length < 10 ? null : (this.focal * 1.17) / median(this.list);
+  }
+}
+
+/**
+ * How much of the picture moved between two seconds (0 to 1). Each is the mean of all its pictures: a single one from
+ * a cheap camera in a dim room is so noisy that an empty chair seems to fidget. What changes everywhere alike is light.
+ */
+export function movedShare(now, before, step = 12) {
+  if (!now || !before) return 0;
+  const change = Array.from(now, (v, i) => v - before[i]);
+  const light = median(change);
+  const n = change.filter((d) => Math.abs(d - light) > step).length;
+  return n > now.length * 0.6 ? 0 : n / now.length;
+}
+
+/** Did the light jump just now? The camera evens it out within seconds, so the last few are compared. */
+export class Jump {
+  constructor() {
+    this.list = [];
+  }
+
+  tick(luma) {
+    this.list.push(luma);
+    if (this.list.length > 4) this.list.shift();
+    const [low, high] = [Math.min(...this.list), Math.max(...this.list)];
+    if (this.list.length < 2 || high - low < 12 || high < low * 1.3) return false;
+    this.list = [];
+    return true;
   }
 }
 

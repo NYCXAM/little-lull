@@ -18,7 +18,8 @@ SIDES = ("main", "both", "second")
 STATES = ("off", "starting", "on", "denied", "busy", "missing", "failed")
 CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1))
 # How long something must last before it is worth a word, and how long until the same is said again.
-TIPS = dict(font=(20, 1200), near=(30, 600), head=(60, 900), lamp=(180, 3600))
+TIPS = dict(font=(20, 1200), near=(20, 600), head=(60, 900), lamp=(60, 3600))
+AFTER_FONT = 120  # leaning in was just explained by small text; if it goes on, the distance is named after all
 TIP_S = 12
 
 
@@ -136,7 +137,7 @@ class Camera:
         if self.testing or not c["camera_tips"]:
             self.held.clear()
         else:
-            self._tips(c, cal, here, shining, text, dpi)
+            self._tips(c, cal, here, shining / max(.1, 1 - dimmed), text, dpi)  # our own dimming is no lamp
 
     def _look(self, r, active):
         if r["face"] >= .3:
@@ -148,7 +149,7 @@ class Camera:
             self.presence = ""  # never saw a face, or the lens is covered: no reason to think that anybody left
             return
         if active or r["moving"] >= .02 and self.presence != "away":  # somebody walking past an empty chair is not a return
-            self.still = 0
+            self.still = 0 if active else max(0, self.still - 4)  # a flicker now and then does not fill an empty chair
         else:
             self.still += 1
         if self.still >= AWAY_S:
@@ -162,9 +163,10 @@ class Camera:
             screen = (cal["white"] - cal["black"]) * shining / max(.1, cal.get("level", 1) if monitor is not None else 1)
             part = max(0., r["room"] - screen) / max(1., cal["black"])
             level = unit((part - .15) / .6)
-            self.room = level if self.room is None else (self.room + level) / 2
-        off = r["dark"] or self.room is not None and self.room < .2
-        self.dark_s = min(9, self.dark_s + 1) if off else max(0, self.dark_s - 1)
+            sudden = self.room is None or abs(level - self.room) > .25  # a lamp, not a cloud
+            self.room = level if sudden else (self.room + level) / 2
+        off = self.room < .2 if self.room is not None else r["dark"]
+        self.dark_s = min(9, self.dark_s + 1) if off else max(0, self.dark_s - 3)
 
     def lit(self):
         """The room as `room` above, or a guess from a lamp that went out."""
@@ -206,9 +208,10 @@ class Camera:
         near = here and self.cm is not None and self.cm < c["near_cm"]
         leaning = here and self.cm is not None and self.cm < .88 * usual
         small = bool(text and text > 0 and dpi and arc_minutes(text, dpi, usual) < SMALL_TEXT)
-        lit = self.lit()
-        now = dict(font=leaning and small, near=near and not small, head=self.presence == "head",
-                   lamp=here and lit is not None and lit < .3 and shining >= .4)
+        lit, told = self.lit(), self.t - self.said.get("font", -10**6)
+        font = leaning and small and told >= TIPS["font"][1]
+        now = dict(font=font, near=near and not font and told >= AFTER_FONT, head=self.presence == "head",
+                   lamp=self.presence in ("here", "head") and lit is not None and lit < .3 and shining >= .1)
         for kind, on in now.items():
             self.held[kind] = self.held.get(kind, 0) + 1 if on else max(0, self.held.get(kind, 0) - 3)
 
@@ -225,10 +228,10 @@ class Camera:
                 return self.tip
         return None
 
-    def snapshot(self):
+    def snapshot(self, near_cm=0):
         return dict(
             state=self.state, presence=self.presence, side=self.side, cm=round(self.cm) if self.cm else None,
-            rate=None if self.rate is None else round(self.rate), room=None if self.room is None else round(self.room, 2),
+            near=self.cm is not None and self.presence == "here" and self.cm < near_cm, rate=None if self.rate is None else round(self.rate), room=None if self.room is None else round(self.room, 2),
             dark=self.dark, closer=None if self.closer is None else round(self.closer, 2), why=self.why(),
             tip=self.tip and {k: self.tip[k] for k in ("id", "kind", "cm")},
         )

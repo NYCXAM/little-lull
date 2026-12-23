@@ -1853,7 +1853,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 #view-main[data-layout="view"] > .insight { display: none; }
 #view-main[data-layout="view"] #main-card { min-height: 460px; }
 #view-main[data-layout="view"] .hero-map { flex: none; aspect-ratio: 800 / 280; max-height: max(270px, 100vh - 316px); }
-#view-main[data-layout="view"] :is(.signals-grid, .reason-box, .stats-strip, .load-legend, #btn-toggle-charts) { display: none; }
+#view-main[data-layout="view"] :is(.signals-grid, #cam-strip, .reason-box, .stats-strip, .load-legend, #btn-toggle-charts) { display: none; }
 #view-main[data-layout="view"] .card-body { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 34px; align-items: center; }
 /* 信息: the picture is a band; hours and timeline join the page at any size */
 #view-main[data-layout="info"] .hero-map { flex: 0 0 158px; }
@@ -2025,29 +2025,108 @@ body.can-immerse .hero-map { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .tour * { animation: none !important; transition: none !important; } }
 
 /* ---- The optional camera ---- */
-.cam-top { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; align-items: center; margin-bottom: 8px; }
+.cam-top { display: grid; grid-template-columns: minmax(280px, 1.1fr) 1fr; gap: 20px; align-items: center; }
 .cam-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; }
 .cam-row .cam-cm { width: 78px; }
 .cam-problem { color: var(--accent); }
 .cam-problem:empty { display: none; }
-.cam-picture { display: block; width: 100%; max-width: 360px; }
-.cam-room rect { fill: var(--wash); stroke: var(--line); }
-.cam-screen { fill: var(--accent); }
-.cam-stand, .cam-lamp path:first-child { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; fill: none; }
-.cam-lens { fill: var(--ink); }
-.cam-lamp path:nth-child(2) { fill: var(--muted); }
-.cam-glow { fill: #ffd98a; opacity: 0.4; animation: camGlow 9s ease-in-out infinite; }
-.cam-head { transform: translateX(200px); animation: camLean 9s ease-in-out infinite; }
-.cam-head > circle, .cam-head > path:not(.cam-line) { fill: color-mix(in srgb, var(--accent) 34%, var(--paper)); }
-.cam-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 5; }
-.cam-eye { transform-origin: -13px 45px; animation: camBlink 3s linear infinite; }
-.cam-eye ellipse { fill: #fff; }
-.cam-eye circle { fill: #26323a; }
-@keyframes camLean { 0%, 30%, 100% { transform: translateX(200px); } 45%, 62% { transform: translateX(150px); } }
-@keyframes camBlink { 0%, 90%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
-@keyframes camGlow { 0%, 66%, 100% { opacity: 0.4; } 76%, 92% { opacity: 0; } }
-.no-motion .cam-picture * { animation: none; }
-@media (prefers-reduced-motion: reduce) { .cam-picture * { animation: none; } }
+.cam-show { margin: 0; }
+.cam-picture { display: block; width: 100%; border-radius: 16px; }
+.cam-picture text { font-size: 12.5px; font-weight: 650; text-anchor: middle; }
+.cam-picture path { stroke-linecap: round; stroke-linejoin: round; }
+.cam-wall { fill: color-mix(in srgb, var(--accent) 9%, var(--paper)); }
+.cam-floor { fill: color-mix(in srgb, var(--accent) 18%, var(--paper)); }
+.cam-sun { fill: #ffd46b; }
+.cam-night { opacity: 0; }
+.cam-night rect { fill: #27354f; }
+.cam-night circle { fill: #f3ead0; }
+.cam-night path { stroke: #f3ead0; stroke-width: 2.2; }
+.cam-frame { fill: none; stroke: color-mix(in srgb, var(--paper) 88%, #fff); stroke-width: 4; }
+.cam-plant path { fill: none; stroke: #6f9d78; stroke-width: 5; }
+.cam-plant .cam-pot { fill: #c98a63; stroke: none; }
+.cam-cord { stroke: var(--muted); stroke-width: 2; }
+.cam-shade { fill: color-mix(in srgb, var(--accent) 70%, #26323a); }
+.cam-chair path { fill: none; stroke: color-mix(in srgb, var(--muted) 70%, var(--paper)); stroke-width: 7; }
+.cam-legs { fill: none; stroke: #4c5a6b; stroke-width: 15; }
+.cam-shirt { fill: var(--accent); }
+.cam-arm { fill: none; stroke: color-mix(in srgb, var(--accent) 82%, #1d262c); stroke-width: 11; }
+.cam-skin { fill: #f0c3a0; }
+.cam-hair { fill: #4a3a35; }
+.cam-wink { fill: #2c2a2c; transform-origin: 243px 62px; animation: camBlink 3.2s linear infinite; }
+.cam-desk { stroke: #b98a63; stroke-width: 7; }
+.cam-leg { stroke: #a47a57; stroke-width: 5; }
+.cam-keys { stroke: var(--muted); stroke-width: 4; }
+.cam-stand { fill: none; stroke: #5b6673; stroke-width: 5; }
+.cam-screen, .cam-lens { fill: #333d48; }
+.cam-lit { fill: #cfeaff; }
+.cam-shine { opacity: 0; animation: camNight 16s ease-in-out infinite; }
+.cam-dot { fill: #7ee0a2; }
+.cam-dusk { fill: #101a30; opacity: 0; }
+.cam-rule path { fill: none; stroke: var(--accent); stroke-width: 2.4; }
+.cam-tag rect, .cam-stop rect { fill: var(--paper); stroke: var(--accent); stroke-width: 1.6; }
+.cam-tag text, .cam-stop text { fill: var(--ink); }
+.cam-stop path { stroke: var(--accent); stroke-width: 4; }
+.cam-tag.is-near rect { fill: #e0633b; stroke: #e0633b; }
+.cam-tag.is-near text { fill: #fff; }
+.cam-tag.is-near, .cam-lids, .cam-stop { opacity: 0; }
+.cam-glass { fill: #f5cfb0; stroke: var(--accent); stroke-width: 2.4; }
+.cam-wire { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 5; }
+.cam-white { fill: #fff; stroke: #4a3a35; stroke-width: 2.4; }
+.cam-iris { fill: #7a5a43; }
+.cam-pupil { fill: #1f1a1a; }
+.cam-points { stroke: #2f9e79; stroke-width: 5; }
+.cam-shut { fill: none; stroke: #4a3a35; stroke-width: 3; opacity: 0; }
+.cam-eye { transform-origin: 340px 64px; }
+.cam-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; font-size: 12px; text-align: center; color: var(--muted); }
+.cam-steps span { padding: 5px 4px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 0%, transparent); }
+/* One round of sixteen seconds, a quarter for each. */
+.cam-body, .cam-face { animation: 16s ease-in-out infinite; }
+g.cam-body { animation-name: camSit; }
+.cam-face { transform-origin: 256px 92px; animation-name: camNod; }
+.cam-far { animation: camFar 16s linear infinite; }
+.cam-rule { transform-origin: 82px 90px; animation: camRule 16s ease-in-out infinite; }
+.cam-tag.is-far { animation: camTagFar 16s linear infinite; }
+.cam-tag.is-near { animation: camTagNear 16s linear infinite; }
+.cam-lids { animation: camLids 16s ease-out infinite; }
+.cam-eye { animation: camLid 16s linear infinite; }
+.cam-shut { animation: camShut 16s linear infinite; }
+.cam-dusk { animation: camDusk 16s ease-in-out infinite; }
+.cam-night { animation: camNight 16s ease-in-out infinite; }
+.cam-glow { animation: camGlow 16s linear infinite; }
+.cam-stop { animation: camStop 16s linear infinite; }
+.cam-steps span { animation: camStep 16s linear infinite backwards; }
+.cam-steps span:nth-child(2) { animation-delay: -12s; }
+.cam-steps span:nth-child(3) { animation-delay: -8s; }
+.cam-steps span:nth-child(4) { animation-delay: -4s; }
+@keyframes camSit { 0%, 6%, 22%, 77%, 98%, 100% { transform: none; opacity: 1; } 11%, 17% { transform: translateX(-42px); opacity: 1; } 82%, 93% { transform: translateX(170px); opacity: 0; } }
+@keyframes camNod { 0%, 6%, 22%, 100% { transform: none; } 11%, 17% { transform: rotate(-9deg); } }
+@keyframes camRule { 0%, 6%, 22%, 100% { transform: none; } 11%, 17% { transform: scaleX(0.68); } }
+@keyframes camFar { 0%, 23%, 99%, 100% { opacity: 1; } 25%, 97% { opacity: 0; } }
+@keyframes camTagFar { 0%, 8%, 21%, 100% { opacity: 1; } 10%, 19% { opacity: 0; } }
+@keyframes camTagNear { 0%, 8%, 21%, 100% { opacity: 0; } 10%, 19% { opacity: 1; } }
+@keyframes camLids { 0%, 25%, 50%, 100% { opacity: 0; } 27%, 48% { opacity: 1; } }
+@keyframes camLid { 0%, 32%, 33.5%, 38%, 39.5%, 44%, 45.5%, 100% { transform: none; opacity: 1; } 32.6%, 33%, 38.6%, 39%, 44.6%, 45% { transform: scaleY(0.06); opacity: 0; } }
+@keyframes camShut { 0%, 32.4%, 33.3%, 38.4%, 39.3%, 44.4%, 45.3%, 100% { opacity: 0; } 32.6%, 33.1%, 38.6%, 39.1%, 44.6%, 45.1% { opacity: 1; } }
+@keyframes camDusk { 0%, 52%, 74%, 100% { opacity: 0; } 57%, 69% { opacity: 0.46; } }
+@keyframes camNight { 0%, 50%, 74%, 100% { opacity: 0; } 54%, 71% { opacity: 1; } }
+@keyframes camGlow { 0%, 55%, 70%, 100% { opacity: 1; } 55.5%, 69.5% { opacity: 0; } }
+@keyframes camStop { 0%, 81%, 95%, 100% { opacity: 0; } 83%, 93% { opacity: 1; } }
+@keyframes camStep { 0%, 23% { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); } 25%, 98% { background: transparent; color: var(--muted); } 100% { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); } }
+@keyframes camBlink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(0.1); } }
+.no-motion .cam-show * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .cam-show * { animation: none !important; } }
+section.cam-body { animation: none; }
+section.cam-body[inert] { opacity: 0.42; filter: grayscale(1); }
+section.cam-body[inert] .cam-show * { animation-play-state: paused; }
+.cam-cell > .scene-sub { min-height: 1.4em; }
+.metric-box.cam-cell > div:last-child { display: block; min-height: 0; }
+.metric-box.cam-cell { padding-bottom: 9px; }
+.cam-cell .metric-val { font-size: 15px; }
+.cam-cell.is-loud .metric-val, .cam-cell.is-loud .scene-sub { color: #cf5a33; }
+#cam-strip:empty { display: none; }
+.cam-top .cam-grid { grid-template-columns: 1fr 1fr; }
+.cam-quiet { margin-top: 0; }
+:is(.wm-cell, .wm-row).is-loud b { color: #e8714c; }
 .cam-more { margin-top: 10px; font-size: 12.5px; }
 .cam-more summary { cursor: pointer; font-weight: 600; }
 .cam-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; line-height: 1.5; }

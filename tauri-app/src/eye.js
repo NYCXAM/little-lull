@@ -4,20 +4,22 @@
  * sent to the app's own background process on this computer. Nothing is written down.
  */
 import { initBridge, onPeer, reportEyes, tellPeers } from "./api.js";
-import { Blinks, Dark, Distance, median, Screens } from "./signals.js";
+import { Blinks, Dark, Distance, Jump, median, movedShare, Screens } from "./signals.js";
 
 const [W, H] = [640, 480];
 const EVERY = 62; // ms between two pictures looked at: about 15 a second
-const LIGHT = { every: 60000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
+const LIGHT = { every: 60000, soon: 5000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
 const FACE = "./face";
 
 const canvas = new OffscreenCanvas(W, H);
 const paint = canvas.getContext("2d");
 const small = new OffscreenCanvas(32, 24).getContext("2d", { willReadFrequently: true });
+small.imageSmoothingQuality = "high"; // every pixel counts, not a few picked ones
 const blinks = new Blinks();
 const distance = new Distance(W);
 const screens = new Screens();
 const dark = new Dark();
+const jump = new Jump();
 
 let state = "starting";
 let face = null; // the detector, kept while the window lives
@@ -28,13 +30,15 @@ let cal = {};
 let light = null; // { from, list, ask } while the exposure is fixed
 let lit = 0;
 let room = null;
+let lamp = false; // the light jumped: read the room as soon as possible
+let level = null; // the last reading
 let look = null; // { until, rows, id } while the calibration is watching
 let second = fresh();
 let before = null; // the small picture of a second ago
 let last = { face: 0, cm: null };
 
 function fresh() {
-  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, luma: [], px: null };
+  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, luma: [], sum: new Float32Array(768) };
 }
 
 async function detector() {
@@ -74,7 +78,7 @@ function examine(source, now) {
     return;
   }
   second.n++;
-  second.px = px;
+  for (let i = 0; i < 768; i++) second.sum[i] += px[i];
   second.luma.push(luma);
   dark.tick(now, luma);
   if (blinks.tick(now, closed)) second.blinks++;
@@ -82,10 +86,10 @@ function examine(source, now) {
     second.faces++;
     const turned = Math.abs(yaw - screens.main);
     if (turned < 25) second.eyes++;
-    if (turned < 10) second.straight++;
+    if (turned < 25 && screens.side === "main") second.straight++;
   }
   screens.tick(now, yaw);
-  distance.tick(iris, yaw === null ? 0 : yaw - screens.main);
+  if (screens.side === "main") distance.tick(iris, yaw === null ? 0 : yaw - screens.main);
 }
 
 /** Pictures straight from the camera: a hidden window draws no video. */
@@ -143,8 +147,10 @@ function close(as) {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   light = null;
-  room = null;
+  room = level = null;
+  lamp = false;
   before = null;
+  jump.list = [];
   distance.list = [];
   second = fresh();
   last = { face: 0, cm: null };
@@ -196,29 +202,23 @@ async function answer({ id, what, ms }) {
   });
 }
 
-/** How much of the picture changed within a second. A lamp or the exposure changes all of it: that is nobody moving. */
-function moved() {
-  if (!before || !second.px) return 0;
-  let n = 0;
-  for (let i = 0; i < 768; i++) n += Math.abs(second.px[i] - before[i]) > 12;
-  return n > 460 ? 0 : n / 768;
-}
-
 const round = (v, k = 100) => (v === null || !Number.isFinite(v) ? null : Math.round(v * k) / k);
 
 async function report() {
   const s = second;
   second = fresh();
   const told = { state };
+  const mean = s.n ? s.sum.map((v) => v / s.n) : null;
   if (state === "on") {
     if (s.n) last = { face: s.faces / s.n, cm: s.straight ? distance.cm : null }; // a turned head says nothing about the distance
     Object.assign(told, {
-      face: round(last.face), moving: round(s.n ? moved() : 0, 1000), blinks: s.blinks, eyes: s.n ? round(s.eyes / s.n) : 0,
+      face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: s.blinks, eyes: s.n ? round(s.eyes / s.n) : 0,
       cm: last.face >= 0.3 ? round(last.cm, 10) : null, luma: s.n ? round(median(s.luma)) : null, room: round(room),
       side: screens.mode, dark: dark.before !== null,
     });
     room = null;
-    if (s.px) before = s.px;
+    before = mean; // nothing to compare with after a pause: the exposure was another one
+    if (s.n && jump.tick(median(s.luma))) lamp = true;
   }
   const said = await reportEyes(told);
   if (!said) return; // the background process is starting again
@@ -236,9 +236,15 @@ async function report() {
     opening = true;
     open().finally(() => (opening = false));
   }
-  if (stream && !light && !look && now - lit > LIGHT.every) {
-    lit = now;
-    room = await readLight();
+  if (stream && !light && !look && now - lit > (lamp ? LIGHT.soon : LIGHT.every)) {
+    lit = Infinity;
+    lamp = false;
+    const was = level;
+    room = await readLight().catch(() => null);
+    if (room !== null) level = room;
+    jump.list = [];
+    lit = performance.now();
+    if (room !== null && was !== null && Math.abs(room - was) > 0.25 * Math.max(room, was)) lamp = true; // it changed: look once more
   }
 }
 let opening = false;

@@ -104,6 +104,9 @@ class Numbers(unittest.TestCase):
         self.setUp()
         self.assertEqual(self.run_for(60, cm=42, text=30, dpi=109), ["near"])
         self.setUp()
+        self.setUp()
+        self.assertEqual(self.run_for(200, cm=42, text=13, dpi=109), ["font", "near"])  # said once, then the distance itself
+        self.setUp()
         self.assertEqual(self.run_for(600, cm=58, text=13, dpi=109), [])  # small, but nobody leans in
 
     def test_tips_are_rare_and_can_be_switched_off(self):
@@ -114,6 +117,22 @@ class Numbers(unittest.TestCase):
         self.assertEqual(self.run_for(300, cm=40), [])
         self.setUp()
         self.assertEqual(self.run_for(300, room=10, page=.9), ["lamp"])
+        self.setUp()
+        self.assertEqual(self.run_for(90, room=5, page=.3, monitor=.95, dimmed=.25), ["lamp"])  # darkened by us, on a dark page
+
+    def test_a_flickering_empty_chair_is_still_empty(self):
+        self.run_for(10)
+        for i in range(60):
+            self.run_for(1, face=0, cm=None, moving=.05 if i % 8 == 0 else 0)
+        self.assertEqual(self.cam.presence, "away")
+
+    def test_a_lamp_counts_at_once_in_both_directions(self):
+        self.run_for(20, room=60, page=.3)
+        self.run_for(7, room=2, page=.3)
+        self.assertTrue(self.cam.dark)
+        self.run_for(3, room=60, page=.3)
+        self.assertFalse(self.cam.dark)
+        self.assertGreater(self.cam.room, .9)
 
     def test_nonsense_in_a_report_is_not_seen(self):
         for bad in (None, [], dict(state="on", face="x", cm=float("nan"), blinks=-3, room=1e9, side=7), dict(state=4)):
@@ -268,7 +287,7 @@ class InTheApp(unittest.TestCase):
         high = self.c._in_view()[0]["bright"]
         self.assertAlmostEqual(middle, (low + high) / 2, delta=.01)
         self.assertGreater(high, 3 * low)
-        self.assertEqual((self.c.last_app, self.c.last_scene_card["source"]), ("player.exe", "另一块屏幕"))
+        self.assertEqual((self.c.last_app, self.c.last_scene_card["source"]), ("player.exe", "副屏"))
         self.assertEqual(self.c.live.scenes.key, (9, "player.exe"))
         self.seconds(30, rep=dict(side="main"))
         self.assertIsNone(self.c.aside_monitor)
@@ -286,7 +305,7 @@ class InTheApp(unittest.TestCase):
         self.c.perform("set_app_off", dict(app="player.exe", off=["watch"]))
         self.seconds(20, rep=dict(side="second"))
         self.assertEqual(self.c._in_view(), ({}, None))
-        self.assertEqual(self.c.last_scene_card["title"], "在看另一块屏幕")
+        self.assertEqual(self.c.last_scene_card["title"], "在看副屏")
         self.assertFalse(self.c.last_scene_card["can_correct"])
 
     def test_the_other_screen_stays_closed_without_camera_calibration_or_capture(self):
@@ -304,6 +323,38 @@ class InTheApp(unittest.TestCase):
         self.c.perform("start_rest")
         self.seconds(2)
         self.assertIsNone(self.c.aside_monitor)
+
+    def test_the_own_window_in_front_changes_nothing_about_being_seen(self):
+        self.seconds(400, exe=OWN_EXE, rep={})
+        self.seconds(90, exe=OWN_EXE, hands=False, rep=dict(face=0, cm=None))
+        self.assertEqual(self.c.camera.presence, "away")
+        self.assertTrue(self.c.live.u.idle_paused)
+        self.seconds(2, exe=OWN_EXE, rep={})
+        self.assertTrue(self.c.live.pending_return["seen"])
+        self.c.perform("confirm_return", dict(rested=True))
+        self.seconds(40, exe=OWN_EXE, rep=dict(cm=38))
+        self.assertEqual(self.c.camera.said.keys(), {"near"})
+
+    def test_the_last_look_at_the_other_screen_can_be_read_afterwards(self):
+        self.two_screens(page(.1), page(.9))
+        self.seconds(30, exe=OWN_EXE, rep=dict(side="second"))
+        self.assertAlmostEqual(self.c._in_view()[1].bright, .9)
+        self.seconds(5, exe=OWN_EXE, rep=dict(side="main"))
+        seen = self.c._aside_card()
+        self.assertFalse(seen["now"])
+        self.assertGreater(seen["seconds"], 20)
+
+    def test_the_camera_can_wait_for_a_yes_at_every_start(self):
+        self.set(camera_auto=False)
+        self.assertEqual(self.c.camera_report(look())["run"], True)  # changed now, so it counts from the next start
+        self.c.camera_answer = "ask"
+        self.seconds(2)
+        self.assertFalse(self.c.camera_report(look())["run"])
+        self.c.perform("camera_answer", dict(open=False))
+        self.assertEqual(self.c.state_snapshot()["camera"]["hold"], "no")
+        self.c.perform("camera_answer", dict(open=True))
+        self.seconds(1)
+        self.assertTrue(self.c.camera_report(look())["run"])
 
     def test_bad_settings_are_refused(self):
         for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x"))):
