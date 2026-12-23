@@ -2,6 +2,7 @@
  * Floating Non-Focus-Stealing Reminder & Return Confirmation Window (cue.html).
  * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
  */
+import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
 import { themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
@@ -80,6 +81,7 @@ function render(state) {
   document.body.dataset.theme = String(theme);
   shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
+  limitFrames(state.config?.fps);
   setAudioEnabled(state.desk.sound !== false);
 
   const root = document.getElementById("cue-root");

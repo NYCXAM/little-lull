@@ -501,7 +501,6 @@ body[data-theme="2"] .hero-digits {
   height: 100%;
   border-radius: 99px;
   background: var(--light);
-  transition: width 0.5s ease;
   position: relative;
 }
 .hero-rail-thumb {
@@ -665,7 +664,7 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
   border-left: 1.5px solid rgba(130, 140, 136, 0.7);
 }
 .load-strip, .task-mix { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
-.load-strip > *, .task-mix > * { flex: 1 1 0; min-width: 3px; border-radius: 2px; transition: flex-grow 0.8s ease, background 0.4s; }
+.load-strip > *, .task-mix > * { flex: 1 1 0; min-width: 3px; border-radius: 2px; transition: background 0.4s; }
 .load-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1446,7 +1445,7 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .wm-line { display: flex; align-items: center; gap: 6px; }
 .wm-bar { flex: 1; min-width: 0; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.24); overflow: hidden; }
 .wm-bar.is-thick { height: 9px; border-radius: 5px; margin: 3px 0 2px; }
-.wm-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.6s linear; }
+.wm-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .wm-todos { display: flex; flex-direction: column; gap: 4px; max-height: 134px; overflow-y: auto; scrollbar-width: thin; }
 .att-body .todo-item { padding: 4px 7px; font-size: 12px; }
 .att-body .todo-check { width: 15px; height: 15px; font-size: 10px; }

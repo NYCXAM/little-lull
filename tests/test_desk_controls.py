@@ -127,8 +127,12 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual((m.c["home_layout"], m.c["ui_sky"]), ("view", False))
         for name in ("even", "info", "wide", "immerse", "view"):
             c.perform("save_config", {"config": {"home_layout": name}})
-        with self.assertRaises(ValueError):
-            c.perform("save_config", {"config": {"home_layout": "sideways"}})
+        self.assertEqual(m.c["fps"], 60)
+        c.perform("save_config", {"config": {"fps": 30}})
+        self.assertEqual(m.c["fps"], 30)
+        for wrong in ({"fps": 45}, {"home_layout": "sideways"}):
+            with self.assertRaises(ValueError):
+                c.perform("save_config", {"config": wrong})
         self.assertEqual(m.c["home_layout"], "view")
 
     def test_app_kinds_are_set_changed_and_kept_on_reset(self):
@@ -156,6 +160,31 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(told("immersive", "video", "游戏", True), "immersive")
         self.assertEqual(told("locked", "locked", "游戏", True), "locked")
 
+    def test_a_reminder_taken_back_does_not_keep_popping_up(self):
+        from eyecare.core.live import UNSAFE_PROMPT, Live, defaults
+        def replay(where, minutes=60):
+            now = datetime(2026, 12, 23, 10)
+            m, shown = Live(defaults() | dict(adaptive_s=1800, checkin=False), now), []
+            for i in range(1, minutes * 60):
+                now += timedelta(seconds=1)
+                if m.prompt and where(i) in UNSAFE_PROMPT:
+                    m.withdraw(settle=0)
+                if m.step(now, where(i), "low", lambda: True):
+                    shown.append(i)
+            return m, shown
+        # A moment of full screen every 30 s: first at 30:00, once more, then five minutes apart
+        m, shown = replay(lambda i: "busy" if i > 1700 and i % 30 < 3 else "other")
+        gaps = [b - a for a, b in zip(shown, shown[1:])]
+        self.assertEqual(shown[0], 1800 + 3)
+        self.assertTrue(gaps[0] < 60 and all(g >= 300 for g in gaps[1:]), gaps)
+        self.assertEqual(sum(m.archive.today["hour_prompt"]), 0 if not m.prompt else 1)
+        # One long spell: back ten calm seconds after it ends
+        m, shown = replay(lambda i: "immersive" if 1850 < i < 1950 else "other")
+        self.assertEqual(shown, [1800, 1959])
+        # Never calm for ten seconds: it does not come back
+        m, shown = replay(lambda i: "busy" if i > 1805 and i % 9 < 2 else "other")
+        self.assertEqual(len(shown), 1)
+
     def test_a_late_sample_leaves_no_hole_in_the_curve(self):
         from eyecare.core.vision import Frame, Signals
         f = Frame(.8, .98, 1, .9, .02, 0, .8, .7, 18, .01, .3, 1)
@@ -165,6 +194,20 @@ class ControllerTest(unittest.TestCase):
             return s.exposure or s.cached
         self.assertEqual([bool(tick(i, stamp)) for i, stamp in enumerate((1, 2, 2, 3))], [True] * 4)
         self.assertFalse([tick(i, 3) for i in range(4, 9)][-1])  # a long silence does show
+
+    def test_own_window_is_a_picture_too_but_teaches_nothing(self):
+        from eyecare.core.vision import Frame, Signals
+        f = Frame(.8, .98, 1, .9, .02, 0, .8, .7, 18, .01, .3, 1)
+        s, now = Signals("2026-12-23"), datetime(2026, 12, 23, 10)
+        for i in range(5):
+            s.tick(now + timedelta(seconds=i), "assistant", "low", signal(), 0, 0, (i + 1, f, ""), "助手")
+            self.assertTrue(s.exposure and s.rates)
+        self.assertEqual(s.status, "有效")
+        self.assertEqual((s.text_baseline.count, s.baseline, sum(s.today.values())), (0, {}, 0))
+        m = self.c.live
+        before = m.visual_bonus
+        m.step(m.u.now + timedelta(seconds=1), "assistant", "low", lambda: False, rates={"bright": .2}, frame=f)
+        self.assertGreater(m.visual_bonus, before)
 
     def test_bulk_clear_and_undo_actions(self):
         c = self.c

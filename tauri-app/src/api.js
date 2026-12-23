@@ -4,7 +4,7 @@
  * The desktop app never shows preview data: while the bridge is away it keeps the last state.
  */
 
-import { themeId } from "./format.js";
+import { fmtDur, themeId } from "./format.js";
 
 let _tauriInvoke = null;
 let _bridge = { port: 0, token: "", ready: false, baseUrl: "" };
@@ -366,17 +366,50 @@ function getDemoState() {
     _demoState = buildDemoState();
     _demoState.analytics.timeline_today = [..._demoState.analytics.timeline_round];
   }
-  if (_demoState.desk.running && _demoState.desk.left > 0) {
-    _demoState.desk.left = Math.max(0, _demoState.desk.left - 1);
-  }
-  if (_demoState.live.rest) {
-    _demoState.live.rest.elapsed += 1;
-    _demoState.live.rest.left = Math.max(0, _demoState.live.rest.target - _demoState.live.rest.elapsed);
-    if (_demoState.live.rest.left === 0) _demoState.live.rest.milestone = true;
-  }
+  const seconds = Math.floor((Date.now() - _demoAt) / 1000);
+  _demoAt += seconds * 1000;
+  for (let i = 0; i < Math.min(seconds, 3600); i++) demoSecond(_demoState);
   return _demoState;
 }
 
+/** The sample round runs like a real one: every second of use adds to the load. */
+function demoSecond({ live, desk, signals }) {
+  if (desk.running && desk.left > 0) desk.left -= 1;
+  const rest = live.rest;
+  if (rest) {
+    rest.elapsed += 1;
+    rest.left = Math.max(0, rest.target - rest.elapsed);
+    rest.milestone ||= rest.left === 0;
+    return;
+  }
+  if (live.paused) return;
+  live.streak += 1;
+  live.daily += 1;
+  live.contributions.base_s = live.streak;
+  live.estimate = Math.max(0, live.estimate - 1);
+  setDemoLoad(live, live.stamina.load + 1);
+  live.reason = `连续用眼 ${fmtDur(live.streak)}，小字比较密集、键鼠操作频繁，提醒会早一些。`;
+  signals.history.push(signals.history.shift());
+}
+
+function setDemoLoad(live, load) {
+  const st = live.stamina;
+  live.load = st.load = load;
+  st.remaining = Math.max(0, st.effective_target - load);
+  st.overtime = Math.max(0, load - st.effective_target);
+  st.remaining_ratio = st.remaining / st.effective_target;
+  st.stamina_pct = Math.round(st.remaining_ratio * 100);
+}
+
+/** After a break the round starts over. */
+function demoRested(live) {
+  live.streak = 0;
+  live.estimate = live.target;
+  live.contributions = Object.fromEntries(Object.keys(live.contributions).map((k) => [k, 0]));
+  setDemoLoad(live, 0);
+}
+
+let _demoAt = Date.now();
 let _demoCleared = null;
 const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute"];
 
@@ -448,19 +481,13 @@ function applyDemoAction(action, p = {}) {
     };
   } else if (action === "complete_rest" || action === "interrupt_rest") {
     s.live.rest = null;
-    if (action === "complete_rest") {
-      s.live.streak = 0;
-      s.live.stamina.stamina_pct = 100;
-      s.live.stamina.remaining_ratio = 1.0;
-    }
+    if (action === "complete_rest") demoRested(s.live);
   } else if (action === "replace_activity") {
     const list = s.live.activities;
     const idx = (list.indexOf(s.live.choice.name) + 1) % list.length;
     s.live.choice = { ...s.live.choice, name: list[idx] };
   } else if (action === "mark_rested") {
-    s.live.streak = 0;
-    s.live.stamina.stamina_pct = 100;
-    s.live.stamina.remaining_ratio = 1.0;
+    demoRested(s.live);
     extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
   } else if (action === "correct_scene") {
     s.live.scene = p.label;

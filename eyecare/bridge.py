@@ -52,7 +52,7 @@ MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix"
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -281,7 +281,7 @@ class HeadlessController:
             self.monitor = self.backend.Monitor(self.live.c)
             self.off_reason = "waiting"
             self.capture_requested = True
-            self.signals.status = "等待外部应用"
+            self.signals.status = "正在开始"
         except OSError:
             self._stop_monitor(retry=True)
             self.off_reason = self.signals.status = self.backend.CAPTURE_HELP
@@ -371,7 +371,7 @@ class HeadlessController:
             self.capture_requested
             and not self.probe_down
             and not self.monitor
-            and ctx in ELIGIBLE | GAMES | {"busy"}
+            and ctx in ELIGIBLE | GAMES | {"busy", "assistant"}
             and not blocked
             and time.monotonic() >= self.retry_after
         ):
@@ -503,7 +503,7 @@ class HeadlessController:
             full=bool(state and state.window_id == window_id and state.full),
             shell_state=shell_state, dpi=dpi_now,
         )
-        moving = self.signals.motion in ("持续大范围变化", "持续局部变化")
+        moving = not own and self.signals.motion in ("持续大范围变化", "持续局部变化")
         controller = slot >= 0 and (pad > 0 or getattr(s, "pad_active", 0) > 0)
         active = controller or bool(
             s.releases or s.clicks or s.moving or getattr(s, "scroll", 0) > 0

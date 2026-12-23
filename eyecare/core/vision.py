@@ -287,7 +287,7 @@ class Signals:
         self.last=now
         self.front=front
         self.level=level
-        if ctx in {"locked","sleep","missing","rest","assistant"}:
+        if ctx in {"locked","sleep","missing","rest"}:
             self.clear()
             self.scene=("未知","不足","休息或观测暂停")
             self.status="暂停观测"
@@ -309,6 +309,7 @@ class Signals:
         self.frame=f
         self.status="有效" if f else "无更新，等待首帧" if reason=="no_update" and not held else REASONS.get(reason,reason)
         self.pad="已连接" if pad>=0 else "不可用"
+        own=ctx=="assistant"  # our own window: a picture like any other, but it says nothing about the user's habits
         valid=bool(s.valid)
         fallback=getattr(s,"session_slots",0) if valid else 0
         if not valid:
@@ -352,10 +353,10 @@ class Signals:
                           small=int(is_small),rel_small=int(rel_small),
                           dynamic=int(f.change>=.35),
                           measured_size=int(f.height>0),measured_change=int(f.change>=0))
-            self.text_baseline.observe(f,self.last_dpi)
+            if not own:self.text_baseline.observe(f,self.last_dpi)
             n,total=self.baseline.get(night,(0,0.))
             self.delta=f.bright-total/n if n>=30 else None
-            self.baseline[night]=(n+1,total+f.bright)
+            if not own:self.baseline[night]=(n+1,total+f.bright)
             self.cached=f
         elif held:
             counts["held"]+=1
@@ -380,6 +381,9 @@ class Signals:
             raw=visual_rate(self.cached,night,self.delta,self.changes,baseline=self.text_baseline,dpi=self.last_dpi,backlight=backlight)
             self.rates={k:.75*self.rates.get(k,0)+.25*v for k,v in raw.items()}
         self.stamp=stamp
+        if own:
+            self.scene=("未知","不足","正在看歇一会")
+            return
         evidence=(self.exposure,) if held else self.frames
         self.scene=recognize(evidence,typing,wheel,level=="high")
         if f and (not valid or scroll<0):

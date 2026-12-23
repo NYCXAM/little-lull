@@ -17,4 +17,5 @@ __pycache__/
 .idea/
 /tauri-app/node_modules/
 /tauri-app/dist/
+/site/dist/
 /tauri-app/src-tauri/target/

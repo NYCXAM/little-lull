@@ -3,6 +3,7 @@
  * under it. The sculpture, the card list and each card body are built separately and then
  * patched every second, so resizing or reordering never restarts the animations.
  */
+import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
 import { wireTouch, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
@@ -241,6 +242,7 @@ function render(state) {
   document.body.dataset.theme = String(theme);
   shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
+  limitFrames(state.config?.fps);
   setAudioEnabled(desk.sound !== false);
   $("widget-stage").classList.toggle("paused", live.paused);
 

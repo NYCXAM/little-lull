@@ -109,6 +109,24 @@ test("pages", opts, async (t) => {
   }));
   await Promise.all([widgets, ...mains]);
 
+  await t.test("frame rate and the sample countdown", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&view=settings");
+    const digits = `document.getElementById("hero-digits").textContent`;
+    const first = await page.run(digits);
+    await page.run(`(() => { const e = document.getElementById("cfg-fps"); e.value = "30"; e.dispatchEvent(new Event("change", { bubbles: true })); document.querySelector('[data-nav="main"]').click(); })()`);
+    await sleep(1500);
+    const [moves, pace] = await page.run(`(async () => {
+      const a = document.getAnimations().find((a) => a.effect.getComputedTiming().iterations === Infinity && a.playState === "running");
+      let n = 0, seen = a.currentTime; const from = seen, t = performance.now();
+      while (performance.now() - t < 1500) { await new Promise(requestAnimationFrame); if (a.currentTime !== seen) { n++; seen = a.currentTime; } }
+      return [n / 1.5, (seen - from) / (performance.now() - t)];
+    })()`);
+    assert.ok(moves > 5 && moves < 36, `${moves} moves a second`);
+    assert.ok(pace > 0.85 && pace < 1.15, `same speed as before: ${pace}`);
+    assert.notEqual(await page.run(digits), first, "the countdown runs");
+  });
+
   await t.test("layouts and the colours of the hour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&view=settings");

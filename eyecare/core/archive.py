@@ -120,6 +120,8 @@ class Archive:
         h=when.hour
         if outcome=="shown":
             row["hour_prompt"][h]+=1
+        elif outcome=="withdrawn":  # taken back before an answer: says nothing about willingness
+            row["hour_prompt"][h]=max(0,row["hour_prompt"][h]-1)
         elif outcome=="accept":
             row["hour_accept"][h]+=1
         if trigger:

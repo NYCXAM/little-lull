@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "site": "vite build --config ../site/vite.config.js && vite build --base ./ --outDir ../site/dist/demo --emptyOutDir",
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "node --test test/*.test.mjs"

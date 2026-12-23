@@ -18,6 +18,7 @@ from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_thr
 
 GAMES={"fight","fps","immersive"}
 UNSAFE_PROMPT=GAMES|{"busy","locked","sleep","muted","missing"}
+CALM_S,REPEAT_S=10,300  # a reminder taken back returns after a calm moment, and once in five minutes at most
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
 NAMES=("固定","自适应")
@@ -37,7 +38,7 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={})
+             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={},fps=60)
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -164,6 +165,7 @@ class Live:
         self.milestone=False
         self.recovery=bool(h.get("recovery",False))
         self.after_long=False
+        self.pulled,self.calm,self.repeated=False,0,None  # a reminder was taken back; seconds since; when it last came again
         self.last_break=h.get("last_break")
         self.ctx="unknown"
         self.level="unknown"
@@ -295,6 +297,7 @@ class Live:
         self.prompt_trigger=None
         self.prompt_extended=False
         self.prompt_accept_x=None
+        self.pulled=False
         self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
         for p in self.p:
             p.shown=False
@@ -307,11 +310,13 @@ class Live:
             self.archive.record_prompt(self.u.now,self.prompt_trigger,"withdrawn")
         if self.prompt_prior:
             old_block,old_until,old_due=self.prompt_prior
-            self.block=max(old_block,self.t+settle)
+            again=self.t+settle if self.repeated is None else max(self.t+settle,self.repeated+REPEAT_S)
+            self.block=max(old_block,again)
             p=self.p[self.active]
-            p.until=max(old_until,self.t+settle)
+            p.until=max(old_until,again)
             p.due=old_due
         self.cancel()
+        self.pulled,self.calm=True,0
         self.feedback=None
 
     def correct(self,actual,observed):
@@ -347,6 +352,9 @@ class Live:
             self.u.now=now-timedelta(seconds=1)
             if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
+        if self.pulled:
+            self.calm=0 if ctx in UNSAFE_PROMPT else self.calm+elapsed
+            if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         # An outage cannot prove that an already idle viewer has returned.
         hold=bool(limit and self.u.idle_paused and resumed is False and ctx in ELIGIBLE|{"missing","unknown"})
@@ -391,7 +399,7 @@ class Live:
                     relieved=self._record_micro_break(prev_away)
                     if relieved>0:
                         self.last_natural_note=f"离开了 {prev_away} 秒，眼睛稍微歇了一下。"
-        visual_context=ctx in ELIGIBLE|{"video","immersive","busy"} or (ctx in GAMES and self.c["capture_games"])
+        visual_context=ctx in ELIGIBLE|{"video","immersive","busy","assistant"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
         before=load_seconds(self.u,self.c)
@@ -645,6 +653,7 @@ class Live:
             self.add(key,"shown")
             self.snooze=0
             self.block=self.t+self.c["minimum_s"]
+            if self.pulled:self.repeated,self.pulled=self.t,False
             if subtle:
                 self.add(key,"subtle")
                 self.cancel()
@@ -887,6 +896,7 @@ class Live:
             self.add(key,"start")
             self.add("activity/"+self.rest[2]["name"],"start")
             self.prompt=self.prompt_prior=None
+            self.pulled=False
             for p in self.p:
                 p.running=True
                 p.due=None

@@ -26,6 +26,7 @@ def validate(c):
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
+    if c.get("fps",60) not in (30,60,120):raise ValueError("fps")
     kinds = c.get("app_kinds", {})
     if type(kinds) is not dict or not all(type(k) is str and k == k.casefold() and v in CHOICES for k, v in kinds.items()):
         raise ValueError("app_kinds")

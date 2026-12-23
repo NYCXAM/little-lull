@@ -2,6 +2,7 @@
  * Main Workspace Controller for Adaptive Eye Care (Tauri 2).
  * Builds the page once, then patches it from the state the bridge returns every second.
  */
+import { RATES, limitFrames } from "./frames.js";
 import { initBridge, fetchState, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
 import {
   setAudioEnabled,
@@ -1579,6 +1580,10 @@ function renderSettingsView(state) {
         ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
         ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
         ${checkField("motion", "播放动画", c.motion !== false, "关闭后背景、摆件和切换效果都会静止")}
+        <div class="form-row">
+          <div><div>动画帧率</div><div class="scene-sub">越高越顺，也越耗电</div></div>
+          <select id="cfg-fps">${RATES.map((n) => `<option value="${n}" ${(c.fps || 60) === n ? "selected" : ""}>${n} 帧</option>`).join("")}</select>
+        </div>
         ${checkField("visual_trial", "把画面内容计入负荷", c.visual_trial !== false, "看小字、画面偏亮时会早些提醒；不保存截图")}
         <div class="form-row">
           <div><div>屏幕亮度</div><div class="scene-sub">${state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
@@ -1735,6 +1740,7 @@ function settingsOnPage() {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
     ...Object.fromEntries(["strategy", "pom_remind", "city", "backlight"].map((k) => [k, el(k).value])),
     ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume"].map((k) => [k, num(k)])),
+    fps: Number(el("fps").value),
     adaptive_s: target,
     fixed_s: target,
     return_prompt_s: num("return_prompt_min") * 60,
@@ -1830,6 +1836,7 @@ function applyState(state) {
   ui.state = state;
   const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
+  limitFrames(state.config?.fps);
   arrange(state);
   if (ui.theme !== theme) {
     ui.theme = theme;

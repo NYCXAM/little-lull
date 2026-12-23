@@ -21,6 +21,7 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 | `tauri-app/src-tauri` | 窗口、托盘、单实例、启动后台 |
 | `tools/scenes` | 训练场景识别用的样张和脚本 |
 | `tests`、`tauri-app/test` | 后台和界面的测试 |
+| `site` | 产品页的源文件，直接用应用里的风景和界面；在 `tauri-app` 里运行 `npm run site`，成品在 `site/dist` |
 | `docs/DEVELOPMENT_BRIEF.md` | 最初的设想 |
 
 ## 编译
