@@ -11,14 +11,21 @@ import {
   playApproachingEnd,
   playCueMelody,
   playSnap,
+  playNav,
+  playOpen,
+  playSwitch,
+  wireTouch,
 } from "./audio.js";
 import { mountPomodoroDial } from "./pomodoro.js";
-import { GALLERY, WORLDS, renderHeroWorld, renderOrnament } from "./worlds.js";
+import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId } from "./format.js";
-import { SCENES, isHome, viewOf } from "./sky.js";
+import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
+import { seatInScene, seatOnWidget } from "./seat.js";
+import { keepLegible } from "./legible.js";
+import { shadeLike } from "./shade.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -94,6 +101,7 @@ const ui = {
   view: "main",
   state: null,
   apps: [],
+  opened: false, // 沉浸 has been clicked open
   breakSuggestBanner: false,
   restedPopover: false,
   focusPopover: false,
@@ -166,19 +174,20 @@ function buildShell() {
           <div id="work-surface">
             <div class="hero-map" id="hero-map">
               <div class="hero-art" id="hero-art"></div>
-              <div class="hero-scrim"></div>
-              <div class="pet-host" id="hero-pet"></div>
+              <div class="hero-frame"><div class="pet-host" id="hero-pet"></div></div>
               <div class="hero-overlay">
                 <div class="hero-top">
                   <div>
-                    <div class="hero-kicker" id="hero-kicker">距离下次休息</div>
-                    <div class="hero-digits" id="hero-digits">16:05</div>
+                    <div><span class="hero-kicker hero-line" id="hero-kicker">距离下次休息</span></div>
+                    <div><span class="hero-digits hero-line" id="hero-digits">16:05</span></div>
                     <div class="hero-sub">
-                      <span id="hero-mode-tag">按用眼负荷计时</span>
+                      <span id="hero-mode-tag" class="hero-line">按用眼负荷计时</span>
                       <span class="focus-task-tag hidden" id="hero-focus-task"></span>
                     </div>
                   </div>
                   <div class="hero-side"><div class="hero-actions">
+                    <button class="glass-btn" id="home-back" title="收起，只看景色（Esc）">收起</button>
+                    <button class="glass-btn icon-only" id="hero-vista" title="全屏看这幅景，或换一处" aria-label="全屏看这幅景，或换一处"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
                     <button class="glass-btn icon-only" id="btn-pause" title="暂停 / 继续">❚❚</button>
                     <div class="menu-wrap">
                       <button class="glass-btn" id="btn-focus">免打扰</button>
@@ -189,11 +198,18 @@ function buildShell() {
                         <button data-focus-min="0">恢复提醒</button>
                       </div>
                     </div>
-                  </div>
-                  <button class="hero-vista" id="hero-vista" title="展开这幅景，或换一处"></button></div>
+                  </div></div>
                 </div>
 
                 <div class="hero-rail-wrap">
+                  <div class="brief">
+                    <span class="hero-line">今日用眼<b id="brief-today"></b></span>
+                    <span class="hero-line">剩余精力<b id="brief-left"></b></span>
+                    <span class="hero-line">有效休息<b id="brief-rests"></b></span>
+                    <span class="brief-more hero-line">点一下画面，看全部</span>
+                    <span class="brief-rest hero-line" id="brief-rest"></span>
+                    <button class="btn-primary" id="brief-start">开始休息</button>
+                  </div>
                   <div class="hero-rail-track">
                     <div class="hero-rail-fill" id="hero-rail-fill" style="width:45%">
                       <span class="hero-rail-thumb"></span>
@@ -201,13 +217,15 @@ function buildShell() {
                     <div class="hero-rail-debt hidden" id="hero-rail-debt"></div>
                   </div>
                   <div class="hero-rail-meta">
-                    <span id="hero-elapsed">已用 13:55</span>
-                    <span id="hero-target">目标 30:00</span>
+                    <span id="hero-elapsed" class="hero-line">已用 13:55</span>
+                    <div class="hero-spots hero-line" id="hero-spots"></div>
+                    <span id="hero-target" class="hero-line">目标 30:00</span>
                   </div>
                 </div>
               </div>
             </div>
 
+            <div id="work-body">
             <div class="card-body">
               <div class="scene-row">
                 <div class="scene-left">
@@ -280,6 +298,7 @@ function buildShell() {
                 <button class="btn-primary" id="btn-start-rest">开始休息</button>
               </div>
             </footer>
+            </div>
           </div>
         </section>
 
@@ -307,7 +326,8 @@ function buildShell() {
               </div>
             </section>
 
-            <section class="desk-card">
+            <section class="desk-card desk-notes">
+              <div class="notes"><div class="todo-part">
               <div class="desk-head">
                 <h3>待办</h3>
                 <small id="todo-count">0 / 0</small>
@@ -318,12 +338,13 @@ function buildShell() {
               </div>
               <div class="todo-list" id="todo-list"></div>
               <div class="todo-foot" id="todo-foot"></div>
-
+              </div><div class="note-part">
               <div class="desk-head" style="margin-top:10px;margin-bottom:6px;">
                 <h3 style="font-size:13.5px;">随手记</h3>
                 <small id="note-status">仅存本机</small>
               </div>
               <textarea class="quick-note" id="quick-note" placeholder="记点什么，会自动保存…"></textarea>
+              </div></div>
             </section>
           </div>
 
@@ -392,7 +413,10 @@ function wireStaticEvents() {
   document.querySelector(".nav-center").addEventListener("click", async (ev) => {
     const nav = ev.target.closest("[data-nav]");
     if (!nav) return;
+    const tabs = ["main", "analytics", "settings"];
+    if (nav.dataset.nav !== ui.view) playNav(themeId(ui.state?.desk?.theme), tabs.indexOf(nav.dataset.nav) - tabs.indexOf(ui.view));
     ui.view = nav.dataset.nav;
+    if (ui.state) arrange();
     document.querySelectorAll("[data-nav]").forEach((b) => b.classList.toggle("active", b.dataset.nav === ui.view));
     document.getElementById("view-main").classList.toggle("hidden", ui.view !== "main");
     document.getElementById("view-analytics").classList.toggle("hidden", ui.view !== "analytics");
@@ -423,14 +447,26 @@ function wireStaticEvents() {
   });
 
   document.getElementById("btn-pause").addEventListener("click", () => {
-    playSnap(ui.state?.desk?.theme || 0);
+    playSwitch(themeId(ui.state?.desk?.theme), Boolean(ui.state?.live.paused));
     dispatch("toggle_pause");
   });
 
+  document.getElementById("hero-map").addEventListener("click", (ev) => {
+    if (!ev.target.closest("button, .popover, .pet, [data-prop]")) immerse(false);
+  });
+  document.getElementById("home-back").addEventListener("click", () => immerse(true));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !document.querySelector(".vista-view") && !ev.target.closest?.("input, textarea, select")) immerse(true);
+  });
+  document.getElementById("brief-start").addEventListener("click", () => document.getElementById("btn-start-rest").click());
   document.getElementById("hero-vista").addEventListener("click", () => {
     if (!ui.state) return;
-    playSnap(themeId(ui.state.desk.theme));
-    openVista(() => ui.state, (vista) => dispatch("desk_widget_config", { vista }));
+    playOpen(themeId(ui.state.desk.theme));
+    openVista(() => ui.state, (choice) => dispatch("desk_widget_config", choice), () => playOpen(themeId(ui.state.desk.theme), false));
+  });
+  document.getElementById("hero-spots").addEventListener("click", (ev) => {
+    const spot = ev.target.closest("[data-spot]");
+    if (spot) dispatch("desk_widget_config", { vista: spot.dataset.spot });
   });
   for (const id of ["hero-pet", "rest-pet"]) {
     document.getElementById(id).addEventListener("click", (ev) => {
@@ -695,9 +731,11 @@ function updateHero(state) {
   const progress = Math.max(0, Math.min(1, live.load / Math.max(1, live.target)));
   const progressBucket = Math.round(progress * 20);
   const view = viewOf(state);
-  document.body.dataset.phase = view.phase;
+  document.body.dataset.phase = view.hour;
+  shadeLike(state, view);
   const heroKey = `${theme}|${view.scene.id}|${view.phase}|${view.season}|${live.paused}|${Boolean(live.rest)}|${theme === 3 ? live.coarse_task : ""}|${progressBucket}`;
 
+  document.getElementById("hero-map").classList.toggle("paused", live.paused);
   if (heroKey !== ui.lastHeroKey) {
     ui.lastHeroKey = heroKey;
     document.getElementById("hero-art").innerHTML = renderHeroWorld(theme, {
@@ -707,11 +745,16 @@ function updateHero(state) {
       task: live.coarse_task,
       ...view,
     });
+    keepTime(document.getElementById("hero-art"));
+    document.getElementById("hero-map").style.setProperty("--focus", view.scene.focus);
   }
-  mountPet(document.getElementById("hero-pet"), theme, live, state.config.pet !== false);
-  const home = isHome(theme) ? state.sky?.home : null;
-  setHTML(document.getElementById("hero-vista"), `<b>${view.scene.name}</b>${home ? `<span>杭州 ${home.clock}</span>` : ""}<span aria-hidden="true">⤢</span>`);
-  document.getElementById("hero-map").classList.toggle("paused", live.paused);
+  const spots = SCENES[theme];
+  const spotRow = document.getElementById("hero-spots");
+  setHTML(spotRow, spots.length < 2 ? "" :
+    `<button class="spot-auto" data-spot="" title="跟着时间和季节自动换景">自动</button>` +
+    spots.map((s) => `<button data-spot="${s.id}" aria-label="换到${s.name}"><i></i><span>${s.name}</span></button>`).join(""));
+  for (const b of spotRow.children) b.classList.toggle("on", b.dataset.spot ? b.dataset.spot === view.scene.id : !view.picked);
+  seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id);
   document.getElementById("hero-kicker").textContent = live.paused
     ? "提醒已暂停"
     : live.focus_left > 0
@@ -749,7 +792,43 @@ function updateHero(state) {
   }
   document.getElementById("hero-elapsed").textContent = `已用 ${fmtClock(live.streak)}`;
   document.getElementById("hero-target").textContent = `目标 ${fmtClock(live.target)}`;
+
+  ui.legible ??= keepLegible(document.getElementById("hero-map"), [
+    ...document.querySelectorAll("#hero-map .hero-line"),
+  ].map((el) => [el, el.id === "hero-digits" ? 1.4 : 1.9])); // large figures need less
+  const picture = `${theme}|${view.scene.id}|${view.phase}|${view.season}`;
+  if (picture !== ui.lastPicture) ui.legible((ui.lastPicture = picture));
 }
+
+/** The chosen layout, or what 沉浸 opens into after a click. */
+function arrange(state = ui.state) {
+  const chosen = state.config?.home_layout || "even";
+  if (chosen !== "immerse") ui.opened = false;
+  const layout = chosen === "immerse" && ui.opened ? "wide" : chosen;
+  document.body.classList.toggle("immersed", layout === "immerse" && ui.view === "main");
+  document.body.classList.toggle("can-immerse", chosen === "immerse" && ui.opened);
+  const main = document.getElementById("view-main");
+  if (main.dataset.layout === layout) return;
+  main.dataset.layout = layout;
+  renderInsights(state);
+  fitNote();
+}
+
+function immerse(on) {
+  if (ui.view !== "main" || ui.state?.config?.home_layout !== "immerse" || ui.opened !== on) return;
+  ui.opened = !on;
+  playOpen(themeId(ui.state.desk.theme), !on);
+  arrange();
+  replay(document.getElementById("view-main"), "view-enter");
+}
+
+const LAYOUTS = [
+  ["immerse", "沉浸", "只有景色和时间，点一下看全部"],
+  ["view", "赏景", "整幅景色铺满上方，其他往下排"],
+  ["wide", "宽景", "景色占大半，信息仍在一屏里"],
+  ["even", "均衡", "景色和信息各占一半"],
+  ["info", "信息", "景色收成一条，多看数据和统计"],
+];
 
 function updateMainBody(state) {
   const theme = themeId(state.desk.theme);
@@ -858,10 +937,14 @@ function updateMainBody(state) {
     <span>上次休息<b>${live.last_break ? fmtDur(live.last_break.seconds) : "暂无"}</b></span>
   `;
 
+  const brief = { today: fmtDur(live.daily), left: `${Math.max(0, Math.round(st.stamina_pct))}%`, rests: `${live.today_effective} 次` };
+  for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = v;
+
   setHTML(document.getElementById("footer-ornament"), renderOrnament(theme));
   const ch = live.choice || { name: "室内远眺", seconds: 70 };
   document.getElementById("proposal-icon").textContent = activityIcon(ch.name);
   document.getElementById("proposal-name").textContent = `${ch.name} · ${ch.seconds} 秒`;
+  document.getElementById("brief-rest").textContent = `建议休息：${ch.name} ${ch.seconds} 秒`;
 
   updateBanners(state);
 }
@@ -961,7 +1044,7 @@ function fitNote() {
     note.style.maxHeight = ui.noteFit = "";
     return;
   }
-  const card = note.parentElement;
+  const card = note.closest(".desk-card");
   const key = [note.value, list.innerHTML, card.clientWidth, card.clientHeight].join("|");
   if (key === ui.noteFit) return;
   ui.noteFit = key;
@@ -1040,12 +1123,13 @@ function updateDesk(state) {
     paused: state.live.paused,
     resting: Boolean(state.live.rest),
   };
-  if (ui.widgetPrevTheme !== theme || !stage.querySelector("svg")) {
+  if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
-    stage.innerHTML = renderSculpturalWidget(theme, wData);
+    stage.innerHTML = `<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`;
   } else {
-    patchSculpturalWidget(stage.querySelector("svg"), theme, wData);
+    patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   }
+  seatOnWidget(stage.querySelector(".pet-host"), theme, state.live, state.config.pet !== false);
 }
 
 const seg = (attr, options, active) =>
@@ -1405,11 +1489,22 @@ function renderSettingsView(state) {
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <b>${w.name}</b>
-              <span class="scene-sub">${w.mode}</span>
+              <span class="scene-sub">${SCENES[w.id].length > 1 ? `${SCENES[w.id].length} 处景色` : w.mode}</span>
             </div>
             <span class="scene-sub">${w.desc}</span>
           </button>`
         ).join("")}
+      </div>
+    </section>
+
+    <section class="desk-card" style="margin-bottom:14px;">
+      <div class="desk-head"><h3>主页布局</h3><small>点一下就换</small></div>
+      <div class="layout-row">
+        ${LAYOUTS.map(([id, name, desc]) => `
+          <button type="button" class="layout-card ${(c.home_layout || "even") === id ? "active" : ""}" data-layout-pick="${id}">
+            <span class="layout-sketch sketch-${id}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <span><b>${name}</b><span class="scene-sub">${desc}</span></span>
+          </button>`).join("")}
       </div>
     </section>
 
@@ -1418,11 +1513,12 @@ function renderSettingsView(state) {
         <div class="desk-head"><h3>启动与氛围</h3></div>
         ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
         ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
+        ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
         <div class="form-row">
           <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网</div></div>
           <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((n) => `<option ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</select>
         </div>
-        ${checkField("home_time", "两个杭州主题按杭州时间走", Boolean(c.home_time), "打开后，那边天亮，这边的西湖也天亮")}
+        ${checkField("home_time", "三个杭州主题按杭州时间走", Boolean(c.home_time), "打开后，那边天亮，这边的西湖也天亮")}
         ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
       </section>
 
@@ -1542,6 +1638,11 @@ function renderSettingsView(state) {
       });
       return;
     }
+    const layoutBtn = ev.target.closest("[data-layout-pick]");
+    if (layoutBtn) {
+      const res = await dispatch("save_config", { config: { home_layout: layoutBtn.dataset.layoutPick } });
+      return renderSettingsView(res?.state || ui.state);
+    }
     const stepBtn = ev.target.closest("[data-step]");
     if (stepBtn) {
       const inp = document.getElementById(`cfg-${stepBtn.dataset.step}`);
@@ -1598,7 +1699,7 @@ function renderSettingsView(state) {
         volume: Number(document.getElementById("cfg-volume").value),
         dim_rest: document.getElementById("cfg-dim_rest").checked,
         motion: document.getElementById("cfg-motion").checked,
-        ...Object.fromEntries(["startup", "sky", "home_time", "pet", "checkin", "game_kind"].map((k) => [k, document.getElementById(`cfg-${k}`).checked])),
+        ...Object.fromEntries(["startup", "sky", "ui_sky", "home_time", "pet", "checkin", "game_kind"].map((k) => [k, document.getElementById(`cfg-${k}`).checked])),
         city: document.getElementById("cfg-city").value,
         backlight: document.getElementById("cfg-backlight").value,
         visual_trial: document.getElementById("cfg-visual_trial").checked,
@@ -1640,12 +1741,15 @@ function armReset(kind) {
 /** Swap themes with a circle that opens from the pointer. */
 function revealFrom(ev, update) {
   const still = document.body.classList.contains("no-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (still || !document.startViewTransition) return update();
+  // Starting a second one while the first still runs can crash the browser engine.
+  if (still || ui.revealing || !document.startViewTransition) return update();
+  ui.revealing = true;
   const { clientX: x, clientY: y } = ev;
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-  document
-    .startViewTransition(update)
-    .ready.then(() =>
+  const swap = document.startViewTransition(update);
+  swap.finished.finally(() => (ui.revealing = false));
+  swap.ready
+    .then(() =>
       document.documentElement.animate(
         { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
         { duration: 620, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" }
@@ -1659,12 +1763,12 @@ function applyState(state) {
   ui.state = state;
   const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
+  arrange(state);
   if (ui.theme !== theme) {
     ui.theme = theme;
     mountAmbient(document.getElementById("ambient"), theme);
   }
   document.body.dataset.theme = String(theme);
-  document.body.dataset.tone = WORLDS[theme].tone;
   document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
 
   const soundOn = state.desk?.sound !== false;
@@ -1701,8 +1805,15 @@ async function boot() {
   ui.inTauri = await isTauri();
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
-  new ResizeObserver(fitNote).observe(document.getElementById("quick-note").parentElement);
-  document.addEventListener("visibilitychange", () => document.body.classList.toggle("asleep", document.hidden));
+  new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
+  document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("asleep", document.hidden);
+    if (document.hidden && ui.opened) { // next time it opens on the landscape again
+      ui.opened = false;
+      arrange();
+    }
+  });
+  wireTouch(() => themeId(ui.state?.desk?.theme));
   await initBridge();
 
   const params = new URLSearchParams(window.location.search);

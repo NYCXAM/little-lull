@@ -20,6 +20,9 @@ const TIMES = {
 
 let uid = 0;
 
+/** How far a boat has moved since the scene was composed, `reach` over a whole round. */
+export const drift = (x, reach) => (x.p - 0.45) * reach;
+
 export function makeKit({ phase = "day", seed = 84, paused = false, resting = false, progress = 0.4 } = {}) {
   const id = `sc${++uid}`;
   const [skyTop, skyMid, skyLow, haze, [tint, strength]] = TIMES[phase] || TIMES.day;
@@ -86,7 +89,7 @@ export function makeKit({ phase = "day", seed = 84, paused = false, resting = fa
   const glitter = (x, y, w, c, count = 26, o = 0.7) =>
     `<g class="ripple" opacity="${o}">${repeat(count, (i) => { const t = i / count, half = w * (0.25 + t * 0.75) * rnd(0.3, 1); return `<path d="M${f(x - half + rnd(-w, w) * 0.25)} ${f(y + t * (276 - y))}h${f(half * 1.6)}" stroke="${c}" stroke-width="${f(1 + t * 1.6)}" stroke-linecap="round" opacity="${f(0.9 - t * 0.6)}"/>`; })}</g>`;
   /** Mirror of something standing on the water line. */
-  const mirror = (art, y, o = 0.24, squash = 0.8) => `<g transform="translate(0 ${f(y * (1 + squash))}) scale(1 -${squash})" opacity="${o}">${art.replace(/ class="[^"]*"/g, "")}</g>`;
+  const mirror = (art, y, o = 0.24, squash = 0.8) => `<g transform="translate(0 ${f(y * (1 + squash))}) scale(1 -${squash})" opacity="${o}">${art.replace(/ class="[^"]*"|<defs>.*?<\/defs>/gs, "")}</g>`;
 
   const sun = (x, y, r = 24, c = "#fff1c4") => `<g class="halo">${lit(x, y, r * 3.4, c, 0.6)}</g><circle cx="${f(x)}" cy="${f(y)}" r="${r}" fill="${c}"/>`;
   /** `age` 0 new, 0.5 full, 1 new again. */

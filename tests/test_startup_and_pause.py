@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from eyecare.bridge import HeadlessController
+from eyecare.bridge import SHARED_SOUNDS, THEME_SOUNDS, HeadlessController
 from eyecare.core.config import ROOT
 from eyecare.core.live import Live, defaults
 from eyecare.core.workspace import Desk
@@ -65,6 +65,49 @@ class DeskTests(unittest.TestCase):
         c = HeadlessController(testing=True)
         c.perform("desk_widget_config", dict(vista="duanqiao"))
         self.assertEqual(c.state_snapshot()["desk"]["vista"], "duanqiao")
+        c.perform("desk_set_theme", dict(theme=4))  # the same theme again
+        self.assertEqual(c.state_snapshot()["desk"]["vista"], "duanqiao")
+        c.perform("desk_set_theme", dict(theme=5))
+        self.assertEqual(c.state_snapshot()["desk"]["vista"], "")
+
+    def test_time_of_day_is_kept_until_it_follows_the_clock_again(self):
+        c = HeadlessController(testing=True)
+        phase = lambda: c.state_snapshot()["desk"]["vista_phase"]
+        for value, want in (("night", "night"), ("noon", "night"), ("", "")):
+            c.perform("desk_widget_config", dict(vista_phase=value))
+            self.assertEqual(phase(), want)
+        c.perform("desk_widget_config", dict(vista_phase="dusk"))
+        c.perform("desk_widget_config", dict(vista="su"))
+        self.assertEqual(phase(), "dusk")
+        c.perform("desk_set_theme", dict(theme=10))
+        self.assertEqual(phase(), "")
+
+    def test_own_voices_leave_the_pairs_you_made(self):
+        self.assertEqual(len(set(THEME_SOUNDS)), 11)
+        c = HeadlessController(testing=True)
+        c.desk.data.update(sounds=[*SHARED_SOUNDS], voice_rev=0, theme=4)
+        c.desk.data["sounds"][5] = "bell"  # chosen by hand
+        for _ in range(2):
+            c._ensure_desk_extensions()
+            want = [*THEME_SOUNDS]
+            want[5] = "bell"
+            self.assertEqual(c.desk.data["sounds"], want)
+        c.perform("desk_set_sound", dict(preset=SHARED_SOUNDS[4]))  # the old voice again, on purpose
+        c._ensure_desk_extensions()
+        self.assertEqual(c.desk.data["sounds"][4], SHARED_SOUNDS[4])
+
+    def test_scenes_that_moved_to_the_lake_theme_are_followed(self):
+        moved = [((4, "santan"), (10, "santan")), ((4, "leifeng"), (10, "leifeng")), ((10, "bench"), (10, "bench")),
+                 ((4, "su"), (4, "su")), ((4, ""), (4, "")), ((4, "gone"), (4, "gone")), ((7, "santan"), (7, "santan"))]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "desk.json"
+            for (theme, vista), want in moved:
+                path.write_text(json.dumps(dict(theme=theme, vista=vista, theme_rev=1, note="hi", minutes=40)), encoding="utf-8")
+                for _ in range(2):  # reading it again changes nothing more
+                    desk = Desk(path)
+                    self.assertEqual((desk.data["theme"], desk.data["vista"]), want)
+                    self.assertEqual((desk.data["note"], desk.data["minutes"]), ("hi", 40))
+                    desk.write()
 
 
 class LifetimeTests(unittest.TestCase):

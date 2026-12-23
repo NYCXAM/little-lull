@@ -349,6 +349,13 @@ function buildDemoState() {
       { code: "wood", label: "暖木琴" },
       { code: "drop", label: "溪水微澜" },
       { code: "bowl", label: "暮色颂钵" },
+      { code: "zheng", label: "湖上古筝" },
+      { code: "cup", label: "茶盏清响" },
+      { code: "eaves", label: "檐下雨滴" },
+      { code: "icicle", label: "雪檐冰铃" },
+      { code: "suikin", label: "庭院水琴" },
+      { code: "orbit", label: "轨道微光" },
+      { code: "flute", label: "泛舟竹笛" },
     ],
     last_toast: null,
   };
@@ -371,12 +378,13 @@ function getDemoState() {
 }
 
 let _demoCleared = null;
-const demoSounds = ["drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop"];
+const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute"];
 
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();
   let extra = {};
   if (action === "desk_set_theme") {
+    if (themeId(p.theme) !== s.desk.theme) s.desk.vista = s.desk.vista_phase = "";
     s.desk.theme = themeId(p.theme);
     s.config.sound_preset = demoSounds[s.desk.theme];
   } else if (action === "desk_set_sound") {
@@ -420,6 +428,7 @@ function applyDemoAction(action, p = {}) {
     if ("show_charts" in p) s.desk.show_charts = Boolean(p.show_charts);
     if (Array.isArray(p.widget_modules)) s.desk.widget_modules = p.widget_modules;
     if ("vista" in p) s.desk.vista = String(p.vista);
+    if ("vista_phase" in p) s.desk.vista_phase = String(p.vista_phase);
     if ("widget_open" in p) s.desk.widget_open = Boolean(p.widget_open);
   } else if (action === "desk_sound_toggle") {
     s.desk.sound = !s.desk.sound;

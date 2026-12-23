@@ -19,7 +19,7 @@ class Desk:
         self.deadline = None
         self.auto_paused = False
         self.error = ""
-        self.data = dict(theme=4, theme_rev=1, vista="", size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
+        self.data = dict(theme=4, theme_rev=1, vista="", vista_phase="", voice_rev=0, size=1, parts=[list(p) for p in [[], PARTS[:2], PARTS]],
                          tasks=[], note="", minutes=25, day="", rounds=0, sound=True, sounds=[], position=[],
                          show_charts=True, active_task=-1, widget_open=False, widget_modules=[],
                          widget_layouts={}, widget_scale=1., note_height=0)
@@ -31,6 +31,9 @@ class Desk:
                         self.data[key] = raw[key]
                 if "theme_rev" not in raw:  # saved before the Hangzhou themes became the default
                     self.data["theme"] = 4
+                # 三潭印月 and 雷峰夕照 moved from the pavilion theme to the one on the lake
+                if self.data["theme"] == 4 and self.data["vista"] in ("santan", "leifeng"):
+                    self.data["theme"] = 10
                 if "widget_scale" not in raw:
                     self.data["widget_scale"] = SCALES[self.data["size"] % 3]
             except (OSError, ValueError, AttributeError):

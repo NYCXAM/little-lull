@@ -1,5 +1,5 @@
 /**
- * Procedural Web Audio tactile soundscape synchronized with all 4 miniature worlds.
+ * Procedural Web Audio tactile soundscape with its own material and reminder voice for each theme.
  * Zero external audio files, ultra-low latency (<5ms), gentle attack/release envelopes.
  */
 
@@ -17,6 +17,7 @@ function ensureCtx(force = false) {
     if (!AC) return null;
     ctx = new AC();
   }
+  lastSound = performance.now();
   if (ctx.state === "suspended") ctx.resume().catch(() => {});
   return ctx;
 }
@@ -63,28 +64,74 @@ function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q
 
 const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23]; // one per theme
 
-/** Magnetic per-minute tactile click while dragging the circular Pomodoro ring */
-export function playDialTick(world, minuteValue = 25) {
-  const theme = world % 4; // four feels, shared among the themes
+/**
+ * What a press feels like in each theme: pitch, wave, length, lowpass, bend, and a breath of noise (level, band).
+ * Every interface sound is made from this one touch, so a theme always sounds like one material.
+ */
+const TOUCH = [
+  { hz: 480, wave: "triangle", dur: 0.07, cut: 1800, bend: -0.06 },                    // hollow wood
+  { hz: 780, wave: "sine", dur: 0.04, cut: 3600, noise: [0.03, 3200] },                // brass compass
+  { hz: 620, wave: "sine", dur: 0.09, cut: 2600, bend: 0.14 },                         // a drop of water
+  { hz: 260, wave: "triangle", dur: 0.05, cut: 950, noise: [0.035, 1100] },            // amplifier knob
+  { hz: 587, wave: "triangle", dur: 0.16, cut: 2400, bend: -0.03, noise: [0.01, 2600] }, // plucked string
+  { hz: 1174, wave: "sine", dur: 0.12, cut: 5200, noise: [0.008, 4200] },              // porcelain
+  { hz: 700, wave: "sine", dur: 0.06, cut: 2200, bend: 0.3 },                          // rain on a sill
+  { hz: 1046, wave: "sine", dur: 0.18, cut: 4600 },                                    // ice
+  { hz: 392, wave: "triangle", dur: 0.08, cut: 1500, bend: -0.12, noise: [0.018, 900] }, // bamboo
+  { hz: 880, wave: "sine", dur: 0.06, cut: 3200, bend: -0.2 },                         // cabin switch
+  { hz: 440, wave: "sine", dur: 0.1, cut: 1700, bend: 0.06, noise: [0.02, 700] },      // oar in water
+];
+let lastSound = -1000;
+
+function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1 } = {}) {
   const ac = ensureCtx();
   if (!ac) return;
-  const norm = Math.max(0, Math.min(1, (minuteValue - 5) / 85));
-  const scale = 0.85 + norm * 0.45;
-  if (theme === 0) {
-    // Pine Lake: crisp hollow wood-block tap
-    note(ac, 480 * scale, { dur: 0.055, gain: 0.055, type: "triangle", bend: -0.06, filterHz: 1800 });
-  } else if (theme === 1) {
-    // Red Sand: precision brass compass ratchet click
-    noiseBurst(ac, { dur: 0.02, gain: 0.04, bandHz: 3200 * scale, q: 4.5 });
-    note(ac, 780 * scale, { dur: 0.032, gain: 0.035, type: "sine", filterHz: 3600 });
-  } else if (theme === 2) {
-    // Moon Tide: tiny luminous water droplet
-    note(ac, 620 * scale, { dur: 0.075, gain: 0.045, type: "sine", bend: 0.14, filterHz: 2600 });
-  } else {
-    // Vinyl Tea Room: tactile analog rotary knob detent
-    noiseBurst(ac, { dur: 0.018, gain: 0.045, bandHz: 1100, q: 2.5 });
-    note(ac, 260 * scale, { dur: 0.04, gain: 0.045, type: "triangle", filterHz: 950 });
-  }
+  const t = TOUCH[theme] || TOUCH[0];
+  if (t.noise) noiseBurst(ac, { start, dur: 0.022, gain: t.noise[0], bandHz: t.noise[1] * pitch, q: 2.5 });
+  note(ac, t.hz * pitch, { start, dur: t.dur * long, gain, type: t.wave, bend: t.bend, filterHz: t.cut });
+}
+
+/** Any button without a sound of its own. */
+const playTap = (theme) => touch(theme, 1, { gain: 0.034 });
+/** Between pages: up when moving right along the tabs, down when moving back. */
+export function playNav(theme, step = 1) {
+  touch(theme, step > 0 ? 0.84 : 1.12, { gain: 0.036 });
+  touch(theme, step > 0 ? 1.12 : 0.84, { start: 0.075, gain: 0.042, long: 1.5 });
+}
+export function playSwitch(theme, on) {
+  touch(theme, on ? 1 : 1.12, { gain: 0.04 });
+  touch(theme, on ? 1.335 : 0.84, { start: 0.06, gain: 0.04, long: 1.4 });
+}
+/** The full-window view opens with three rising touches and closes with them falling. */
+export function playOpen(theme, open = true) {
+  (open ? [0.75, 1, 1.5] : [1.5, 1, 0.75]).forEach((p, i) => touch(theme, p, { start: i * 0.06, gain: 0.034, long: 1.8 }));
+}
+/** A slider passing its marks; `at` runs from 0 to 1. */
+const playSlide = (theme, at) => touch(theme, 0.8 + 0.7 * at, { gain: 0.026, long: 0.8 });
+/** Per-minute click while dragging the Pomodoro ring */
+export const playDialTick = (theme, minutes = 25) => touch(theme, 0.85 + 0.45 * Math.max(0, Math.min(1, (minutes - 5) / 85)), { gain: 0.04 });
+
+/** Gives everything pressable on the page a sound, unless its own handler has just made one. */
+export function wireTouch(getTheme) {
+  document.addEventListener("click", (ev) => {
+    if (!ev.target.closest("button, summary, a[href]")) return;
+    const pressed = performance.now();
+    setTimeout(() => lastSound < pressed && playTap(getTheme())); // after the handlers, which come later
+  }, true);
+  document.addEventListener("change", (ev) => {
+    if (ev.target.type === "checkbox") playSwitch(getTheme(), ev.target.checked);
+    else if (ev.target.tagName === "SELECT" && performance.now() - lastSound > 60) setTimeout(() => performance.now() - lastSound > 60 && playTap(getTheme()));
+  });
+  let mark = null;
+  document.addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (el.type !== "range") return;
+    const at = (el.value - el.min) / (el.max - el.min || 1);
+    const now = Math.round(at * 24);
+    if (now === mark || performance.now() - lastSound < 40) return;
+    mark = now;
+    playSlide(getTheme(), at);
+  });
 }
 
 /** Interactive miniature map prop foley (lantern / balloon / lighthouse / tonearm / tea / canoe) */
@@ -176,14 +223,29 @@ export function playApproachingEnd(theme, secondsLeft) {
 }
 
 /*
- * Reminder voices. Same four presets as eyecare/core/audio.py: root, attack, tuning offset and
- * partials (ratio, level, damping), then semitone melodies. Keep the two files in step.
+ * Reminder voices, one for each theme; the names are in eyecare/core/audio.py. Root, attack, tuning offset and
+ * partials (ratio, level, damping), then semitone melodies. Optional: `fade` (how fast a note dies, 2.4 unless
+ * given), `sway` (vibrato: turns a second, depth) and `beats` (its own rhythm for the start melody).
  */
 const VOICES = {
   bell: { root: 392, attack: 0.048, bend: 0, partials: [[2.01, 0.15, 5], [3, 0.045, 9]], start: [0, 4, 9, 7], finish: [7, 9, 4, 2, 0] },
   wood: { root: 293.66, attack: 0.042, bend: 0.008, partials: [[2, 0.2, 7], [4, 0.07, 15]], start: [0, 7, 4, 9], finish: [9, 7, 2, 4, 0] },
   drop: { root: 349.23, attack: 0.058, bend: -0.045, partials: [[1.5, 0.15, 4], [2, 0.07, 6]], start: [2, 0, 7, 4], finish: [4, 9, 7, 4, 0] },
   bowl: { root: 220, attack: 0.085, bend: 0, partials: [[1.009, 0.32, 1], [2.003, 0.22, 2], [3.007, 0.09, 4]], start: [0, 5, 7, 12], finish: [12, 7, 9, 5, 0] },
+  zheng: { root: 293.66, attack: 0.006, bend: 0.03, fade: 3.4, partials: [[2, 0.42, 4], [3, 0.24, 7], [4, 0.13, 10], [5, 0.07, 14]], start: [0, 4, 7, 9, 12], finish: [12, 9, 7, 4, 0],
+    beats: [[0, 0.6, 0.7], [0.11, 0.6, 0.78], [0.22, 0.6, 0.85], [0.36, 0.7, 0.9], [0.72, 1.1, 1]] },
+  cup: { root: 659.25, attack: 0.004, bend: 0, fade: 5, partials: [[2.76, 0.34, 9], [5.4, 0.14, 18]], start: [0, 7, 4], finish: [7, 4, 9, 2, 0],
+    beats: [[0, 0.5, 0.9], [0.34, 0.5, 0.75], [0.62, 0.9, 1]] },
+  eaves: { root: 523.25, attack: 0.008, bend: -0.35, fade: 6, partials: [[2, 0.12, 9]], start: [7, 3, 10, 0, 5, 3], finish: [10, 7, 5, 3, 0],
+    beats: [[0, 0.3, 0.8], [0.17, 0.3, 0.6], [0.42, 0.3, 0.95], [0.54, 0.3, 0.55], [0.83, 0.3, 0.8], [1.08, 0.5, 1]] },
+  icicle: { root: 880, attack: 0.01, bend: 0, fade: 2.6, partials: [[2.41, 0.2, 5], [3.9, 0.09, 9]], start: [0, 7, 12], finish: [12, 9, 7, 4, 0],
+    beats: [[0, 0.8, 0.8], [0.3, 0.8, 0.8], [0.66, 1.2, 1]] },
+  suikin: { root: 392, attack: 0.005, bend: -0.16, fade: 3, partials: [[1.52, 0.3, 5], [2.7, 0.16, 8]], start: [0, 1, 5, 7], finish: [8, 7, 5, 1, 0],
+    beats: [[0, 0.6, 0.9], [0.46, 0.5, 0.6], [0.66, 0.6, 0.85], [1.18, 0.9, 1]] },
+  orbit: { root: 220, attack: 0.14, bend: 0, fade: 1.2, sway: [5, 0.004], partials: [[1.5, 0.4, 0.6], [2, 0.3, 1], [3, 0.12, 2]], start: [0, 7, 14], finish: [14, 12, 7, 2, 0],
+    beats: [[0, 0.8, 0.8], [0.42, 0.8, 0.9], [0.84, 1.1, 1]] },
+  flute: { root: 440, attack: 0.09, bend: -0.03, fade: 0.9, sway: [5.4, 0.006], partials: [[2, 0.16, 0.8], [3, 0.05, 1.5]], start: [0, 2, 4, 9, 7], finish: [9, 7, 4, 2, 0],
+    beats: [[0, 0.34, 0.8], [0.27, 0.2, 0.6], [0.4, 0.5, 0.9], [0.8, 0.3, 0.8], [1.04, 0.9, 1]] },
 };
 const RHYTHMS = {
   start: [[0, 0.43, 0.84], [0.225, 0.39, 0.76], [0.43, 0.46, 1], [0.725, 0.62, 0.86]],
@@ -197,19 +259,20 @@ function voiceSamples(preset, kind) {
   const key = `${preset}:${kind}`;
   if (voiceCache.has(key)) return voiceCache.get(key);
   const v = VOICES[preset];
-  const rhythm = RHYTHMS[kind];
+  const rhythm = (kind === "start" && v.beats) || RHYTHMS[kind];
   const out = new Float32Array(Math.ceil(Math.max(...rhythm.map(([s, d]) => s + d)) * VOICE_RATE) + 1);
   rhythm.forEach(([start, dur, level], n) => {
     const w = 2 * Math.PI * v.root * 2 ** (v[kind][n] / 12);
     const offset = Math.floor(start * VOICE_RATE);
     for (let i = 0; i < Math.floor(dur * VOICE_RATE); i++) {
       const t = i / VOICE_RATE;
-      const phase = w * (t + v.bend * 0.05 * (1 - Math.exp(-t / 0.05)));
+      const [turns, depth] = v.sway || [1, 0];
+      const phase = w * (t + v.bend * 0.05 * (1 - Math.exp(-t / 0.05)) - (depth * Math.cos(2 * Math.PI * turns * t)) / (2 * Math.PI * turns));
       const rise = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / v.attack));
       const tail = Math.max(0, (t - v.attack) / (dur - v.attack));
       let tone = Math.sin(phase);
       for (const [ratio, weight, damping] of v.partials) tone += weight * Math.exp(-damping * t) * Math.sin(ratio * phase);
-      out[offset + i] += level * rise * (0.5 + 0.5 * Math.cos(Math.PI * tail)) * Math.exp(-2.4 * t) * tone;
+      out[offset + i] += level * rise * (0.5 + 0.5 * Math.cos(Math.PI * tail)) * Math.exp(-(v.fade ?? 2.4) * t) * tone;
     }
   });
   const peak = out.reduce((m, x) => Math.max(m, Math.abs(x)), 1e-6);
@@ -239,10 +302,8 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
   src.start();
 }
 
-/** Tactile magnetic snap when reordering widget modules */
+/** Something falls into place */
 export function playSnap(theme) {
-  const ac = ensureCtx();
-  if (!ac) return;
-  noiseBurst(ac, { dur: 0.025, gain: 0.035, bandHz: 2100, q: 3.0 });
-  note(ac, ROOTS[theme] * 1.5, { dur: 0.09, gain: 0.045, type: "triangle" });
+  touch(theme, 1);
+  touch(theme, 1.5, { start: 0.028, gain: 0.03 });
 }

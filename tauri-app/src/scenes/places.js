@@ -1,5 +1,9 @@
 /** Rainy window, snowy hot spring, Kyoto garden and space capsule. */
 
+import { sceneDetails } from "./details.js";
+import { garden } from "./studio.js";
+import { detailedTrees } from "./trees.js";
+
 function rain(k) {
   const { path, line, repeat, rnd, rect, circle, oval, wrap } = k;
   // Outside: a street seen through wet glass
@@ -99,14 +103,19 @@ function capsule(k, { x }) {
   a += p("M0 226H800V280H0Z", "#39445b") + p("M0 224H800V231H0Z", "#dfe4ec") + box(560, 238, 96, 30, "#0c1a2c", 'rx="5"') + `<path d="M566 254h14l5 -9 7 17 6 -12 4 4h48" fill="none" stroke="#6ff0c4" stroke-width="1.800" class="shimmer" stroke-linejoin="round"/>`;
   a += repeat(9, (i) => `<rect x="${672 + (i % 5) * 20}" y="${240 + Math.floor(i / 5) * 15}" width="13" height="9" rx="2" fill="${["#ff8a5c", "#6fd0ff", "#ffd36e", "#8ef0b0"][i % 4]}" class="${i % 3 ? "" : "winlight"}" opacity=".9"/>`) + `<circle cx="532" cy="254" r="13" fill="#1a2438" stroke="#dfe4ec" stroke-width="2.500"/><path class="sweep" style="transform-origin:532px 254px" d="M532 254L539 246" stroke="#ffb45e" stroke-width="2.400" stroke-linecap="round"/>`;
   // Weightless things
-  a += `<g transform="translate(330 164)"><g class="float">${p("M-13 -4H13L10 15H-10Z", "#e8ecf3") + p("M-15 -8H15V-3H-15Z", "#ff9a62") + repeat(5, (i) => `<g transform="rotate(${-52 + i * 26} 0 -8)">${p("M0 -8Q-7 -22 0 -36Q7 -22 0 -8Z", i % 2 ? "#4f9a68" : "#74bd83")}</g>`)}</g></g>`;
-  a += `<g transform="translate(424 178) rotate(-18)"><g class="float" style="animation-delay:-2.600s">${p("M-14 -9H14V9H-14Z", "#f0e6cf") + line("M-9 -4H9M-9 0H9M-9 4H3", "#8d97a9", 1.200)}</g></g>`;
+  a += `<g transform="translate(330 153)"><g class="orbit-plant">${p("M-13 -4H13L10 15H-10Z", "#e8ecf3") + p("M-15 -8H15V-3H-15Z", "#ff9a62") + repeat(5, (i) => `<g transform="rotate(${-52 + i * 26} 0 -8)">${p("M0 -8Q-7 -22 0 -36Q7 -22 0 -8Z", i % 2 ? "#4f9a68" : "#74bd83")}</g>`)}</g></g>`;
+  a += `<g transform="translate(424 178) rotate(-18)"><g class="orbit-mail" style="animation-delay:-2.600s">${p("M-14 -9H14V9H-14Z", "#f0e6cf") + line("M-9 -4H9M-9 0H9M-9 4H3", "#8d97a9", 1.200)}</g></g>`;
   return a + `<g fill="#b98452">${[[462, 162], [470, 170], [458, 174]].map(([px, py], i) => `<circle cx="${px}" cy="${py}" r="${4 - i}" class="ripple" style="animation-delay:-${i}s"/>`).join("")}</g>`;
 }
 
+const wooded = (draw) => (k, env) => {
+  detailedTrees(k);
+  return draw(k, env);
+};
+
 export const PLACES = [
-  { id: "rain", name: "雨天窗边", at: "dusk", draw: rain },
-  { id: "onsen", name: "雪山温泉", at: "night", draw: onsen },
-  { id: "kyoto", name: "京都庭院", at: "day", season: "autumn", draw: kyoto },
-  { id: "capsule", name: "太空舱", at: "day", draw: capsule },
+  { id: "rain", name: "雨天窗边", at: "dusk", draw: (k) => rain(k) + sceneDetails(6) },
+  { id: "onsen", name: "雪山温泉", at: "night", draw: wooded((k, env) => onsen(k, env) + sceneDetails(7)) },
+  { id: "kyoto", name: "京都庭院", at: "day", season: "autumn", draw: wooded((k, env) => kyoto(k, env) + sceneDetails(8) + garden(k)) },
+  { id: "capsule", name: "太空舱", at: "day", draw: (k, env) => capsule(k, env) + sceneDetails(9) },
 ];

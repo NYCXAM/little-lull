@@ -1,5 +1,5 @@
 """Live decision state. Only preferences, aggregate outcomes and usage totals persist."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 import json
 import math
 from eyecare.core.config import ROOT, read
@@ -37,7 +37,7 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             checkin=True,backlight="auto",game_kind=True,sky=True,home_time=False,pet=True,city="")
+             checkin=True,backlight="auto",game_kind=True,sky=True,home_time=False,pet=True,city="",ui_sky=True,home_layout="even")
     for a in c["activities"]:
         a["day"]=True
     return c

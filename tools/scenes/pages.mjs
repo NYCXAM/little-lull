@@ -130,7 +130,8 @@ function page(kind) {
 const SIZES = [[3440, 1392], [1720, 1392], [1720, 1392], [2300, 1392], [1080, 1872], [1080, 1872], [1920, 1032], [1280, 900], [1500, 1000]];
 
 const profile = mkdtempSync(join(tmpdir(), "scene-pages-"));
-spawn(EDGE, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+const edge = spawn(EDGE, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--hide-scrollbars", "--edge-skip-compat-layer-relaunch", "--disable-extensions", "about:blank"], { stdio: "ignore" });
+process.on("exit", () => edge.kill());
 const portFile = join(profile, "DevToolsActivePort");
 let port = "";
 for (let i = 0; i < 100 && !port; i++) {

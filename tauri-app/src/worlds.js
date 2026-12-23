@@ -1,11 +1,13 @@
 /**
- * The themes: names, hero scenes and footer ornaments. Scenes 0-3 are drawn here, the rest in scenes/.
+ * The themes: names, hero scenes and footer ornaments. 松间湖 and 赤砂谷 are drawn here, the rest in scenes/.
  *
  * All SVG animations live on INNER <g> nodes (never on <g transform="...">)
  * so CSS transforms never override SVG positioning.
  * The desktop widgets live in widgets.js and scenes/sculpts.js.
  */
+import { sceneDetails } from "./scenes/details.js";
 import { makeKit } from "./scenes/kit.js";
+import { bay, recordRoom } from "./scenes/studio.js";
 import { SCENES } from "./sky.js";
 
 export const WORLDS = [
@@ -62,11 +64,11 @@ export const WORLDS = [
     attachName: "唱片抽屉",
   },
   {
-    id: 4, badge: "❀", tone: "light", name: "西湖", desc: "六处湖景 · 随季节和时辰换", mode: "浅色",
+    id: 4, badge: "❀", tone: "light", name: "西湖亭桥", desc: "断桥、苏堤、曲院、平湖 · 随季节换", mode: "浅色",
     swatch: "#2f7a72", swatch2: "#ffd3dc", heroBg: "#16413f", attachClass: "attach-knots", attachName: "湖心亭",
   },
   {
-    id: 5, badge: "❧", tone: "light", name: "茶山与运河", desc: "龙井、九溪、满陇、拱宸桥、钱塘江", mode: "浅色",
+    id: 5, badge: "❧", tone: "light", name: "杭城茶叙", desc: "龙井、九溪、满陇、拱宸桥、钱塘江", mode: "浅色",
     swatch: "#5d7f2b", swatch2: "#f4d472", heroBg: "#2c3d1a", attachClass: "attach-bamboo", attachName: "龙井茶杯",
   },
   {
@@ -86,7 +88,7 @@ export const WORLDS = [
     swatch: "#6fdcff", swatch2: "#26365e", heroBg: "#0a1226", attachClass: "attach-cables", attachName: "小飞船",
   },
   {
-    id: 10, badge: "❁", tone: "light", name: "湖畔长椅", desc: "坐在柳树下，看断桥、莲叶和小船", mode: "浅色",
+    id: 10, badge: "❁", tone: "light", name: "西湖泛舟", desc: "三潭印月、雷峰夕照、湖畔长椅", mode: "浅色",
     swatch: "#a8476a", swatch2: "#8dbb7c", heroBg: "#1f4540", attachClass: "attach-stems", attachName: "三潭印月",
   },
 ];
@@ -105,6 +107,9 @@ export const VINYL_DISCS = {
 const LIGHT_GRADES = { dawn: ["multiply", "#d9c4e0", "#ffd9c4"], dusk: ["multiply", "#a4668f", "#ff9c66"], night: ["multiply", "#1b2b5e", "#3f5a92"] };
 const DARK_GRADES = { dawn: ["screen", "#5a4a78", "#8f5a52"], day: ["screen", "#4f86a8", "#5f8f98"], dusk: ["screen", "#4a3568", "#94513f"] };
 
+/** A wash of colour that turns a scene drawn for one hour into another. */
+const grade = (blend, fill) => `<rect width="800" height="280" fill="${fill}" style="mix-blend-mode:${blend}"/>`;
+
 let uid = 0;
 
 /**
@@ -115,6 +120,13 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
   if (theme > 3) {
     const kit = makeKit({ phase, paused, resting, progress });
     return kit.svg(scene.draw(kit, { x: { p: progress, season, moon } }));
+  }
+  if (theme > 1) {
+    // Lit from within, so the scene keeps its own light and the hour is added to it.
+    const kit = makeKit({ phase: scene.at, paused, resting, progress });
+    if (theme === 3) return kit.svg(recordRoom(kit, { at: phase, disc: VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"] }));
+    const [blend, ...tints] = DARK_GRADES[phase] || [];
+    return kit.svg(bay(kit) + (blend ? grade(blend, kit.grad(tints, { lit: true })) : ""));
   }
   const id = `hw${++uid}`;
   const url = (n) => `url(#${id}${n})`;
@@ -136,14 +148,9 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
   const [sky, land, shade] = [
     ["#9ecab7", "#fff1be", "#0e372e"],
     ["#f4a45e", "#ffebbd", "#7d3519"],
-    ["#12203f", "#688ca9", "#0c1733"],
-    ["#47271b", "#8a4d2c", "#26140e"],
   ][theme];
 
-  let defs =
-    grad("sky", sky, land) +
-    grad("sea", "#4e87a6", "#13274c") +
-    grad("wood", "#5e3322", "#2d1811", true);
+  let defs = grad("sky", sky, land);
 
   let art = path("M0 0H800V280H0Z", url("sky"));
 
@@ -213,7 +220,7 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
     art += path("M0 198Q360 146 516 280H0ZM800 185Q698 195 616 280H800Z", "#113d32");
     art += repeat(18, () => circle((320 + rnd() * 420).toFixed(1), (92 + rnd() * 140).toFixed(1), (rnd() * 1.8 + 0.6).toFixed(1), "#ffe995", `class="mote" style="animation-delay:-${(rnd() * 7).toFixed(1)}s"`));
     art += repeat(9, (i) => `<g transform="translate(${320 + i * 52} 0)"><g class="leaf" style="animation-delay:-${(i * 2.3).toFixed(1)}s;animation-duration:${11 + (i % 4) * 2}s">${path("M0 0q7 -7 13 0q-6 7 -13 0z", ["#e3b04b", "#d9793f", "#a9c46c"][i % 3])}</g></g>`);
-  } else if (theme === 1) {
+  } else {
     // ---- WORLD 1: 赤砂谷 (Bright sunlit desert golden hour + terracotta dunes + gently bobbing balloon) ----
     const sunX = Math.round(548 + (p - 0.5) * 80);
     const sunY = Math.round(70 + Math.abs(p - 0.5) * 28);
@@ -246,105 +253,23 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
         path("M-6 36H6L4.5 45H-4.5Z", "#853820") +
         "</g>"
     );
-  } else if (theme === 2) {
-    // ---- WORLD 2: 月潮湾 (Moonlit bay + lighthouse beam + cleanly gliding sailboat!) ----
-    art += `<g>${`<g class="halo">${circle(571, 74, 74, "#fff5d7", 'opacity=".15"')}</g>` + circle(571, 74, 51, "#fff5d7", 'opacity=".16"') + circle(571, 74, 35, "#fff5d7")}</g>`;
-    art += repeat(76, () => circle((rnd() * 800).toFixed(1), (rnd() * 124).toFixed(1), (rnd() * 1.3 + 0.3).toFixed(1), "#fffddd", `class="mote" style="animation-delay:-${(rnd() * 8).toFixed(1)}s"`));
-    art += [[300, 18, 0], [470, 8, 5], [690, 26, 9]].map(([x, y, d]) => `<g transform="translate(${x} ${y}) rotate(24)"><g class="meteor" style="animation-delay:${d}s">${line("M0 0h46", "#fffbe0", 1.8) + circle(46, 0, 1.8, "#fff")}</g></g>`).join("");
-    art += path("M0 115L300 95L460 148L535 134L641 150L735 98L800 124V280H0Z", "#3e5377");
-    art += path("M0 152H800V280H0Z", url("sea"));
-    art += '<g class="ripple">' + repeat(50, () => { const y = rnd() * 106; return line("M" + (569 + (rnd() - 0.5) * (y + 14) - 20).toFixed(0) + " " + (153 + y).toFixed(0) + "h" + (4 + rnd() * 32).toFixed(0), "#ffeab577", 1.7); }) + "</g>";
-    art += repeat(24, () => line("M" + (200 + rnd() * 600).toFixed(0) + " " + (157 + rnd() * 102).toFixed(0) + "h" + (rnd() * 48 + 5).toFixed(0), "#9ecbd444", 1.8));
-    art += path("M800 103L713 139L670 146L627 180L800 201Z", "#263b5c");
-    const beamOp = paused ? 0.1 : 0.34;
-    art += group(
-      675, 84, 1,
-      `<g class="${paused ? "" : "sweep"}">${path("M0 0L-310 6L-308 -42Z", `rgba(255,241,188,${beamOp})`)}</g>` +
-        path("M-7 7H7L16 82H-16Z", "#ffebcb") +
-        path("M0 7H7L16 82H3Z", "#c3b7ab") +
-        path("M-9 25H9L11 41H-11Z M-13 58H13L15 72H-15Z", "#ce5f52") +
-        path("M-12 7H12V11H-12ZM-12 -5L0 -16L12 -5Z", "#172742") +
-        path("M-7 -5H7V7H-7Z", paused ? "#8ea0b5" : "#ffdf91") +
-        circle(0, 0, 20, "#ffe8ab44")
-    );
-    art += path("M800 139L740 154L705 143L664 158L619 194L570 210L800 228ZM0 87L320 151L426 160L492 192L0 280Z", "#152743");
-    art += path("M0 140L346 176L464 259L527 280H0ZM800 173L706 199L637 252L529 280H800Z", "#101c35");
-    art += `<g class="wave">${line("M-80 214" + repeat(12, () => "q20 -6 40 0t40 0"), "#9ecbd4", 1.6)}</g><g class="wave w2" opacity=".6">${line("M-80 236" + repeat(12, () => "q20 -7 40 0t40 0"), "#9ecbd4", 1.8)}</g>`;
-    // FIXED: Sailboat animation is on INNER <g class="ripple">, NEVER on the outer transform group!
-    const sx = Math.round(448 + p * 82);
-    art += group(sx, 179, 1.05, `<g class="ripple">${path("M0 0H31L25 5H6Z M14 -34V-3H0Z M17 -25L29 -3H17Z", "#e8d8c1")}</g>`);
-  } else {
-    // ---- WORLD 3: 黑胶茶室 (Rich Dark Espresso Walnut Studio + Glowing Amber Window + Spinning LP) ----
-    const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
-    const armAngle = paused || resting ? -24 : 2;
-    defs += grad("window", ...{ dawn: ["#8f7fa0", "#ffcfa0"], day: ["#86b9cf", "#eee6cb"], dusk: ["#6b362b", "#df9a5e"], night: ["#10183a", "#42365c"] }[phase]) + grad("table", "#5c3320", "#29150e");
-    art = path("M0 0H800V280H0Z", url("wood"));
-    art += repeat(13, (i) => line("M" + (255 + 45 * i) + " 0v228", "#1f100b66", 2));
-    art += path("M452 188V103A129 129 0 0 1 710 103V188Z", "#26130e") + path("M465 180V105A116 116 0 0 1 697 105V180Z", url("window"));
-    art += circle(601, 88, phase === "night" ? 24 : 42, { dawn: "#ffe2b8", day: "#fff3c8", dusk: "#ffd98c", night: "#f3ecd0" }[phase], 'opacity="0.88"') + path("M465 133L505 116L566 130L670 98L697 108V182H465Z", "#5c2f24");
-    art += repeat(13, (i) => { const x = 465 + i * 18, h = 15 + rnd() * 41; return path("M" + x + " 180v-" + h.toFixed(0) + "h18v" + h.toFixed(0) + "Z", "#3e1f18") + line("M" + (x + 6) + " " + (189 - h).toFixed(0) + "v5", "#f5be6b", 3.5).replace("<path", `<path class="winlight" style="animation-delay:-${(i * 1.7).toFixed(1)}s"`); });
-    art += path("M537 0H545V180H537ZM617 0H625V180H617ZM465 98H697V105H465Z M444 175H715V187H444Z", "#351b13");
-    art += path("M0 188H800V280H0Z", url("table")) + line("M288 190H800", "#c98b4e", 2.5);
-    art += group(425, 0, 1, '<g class="lamp">' + path("M-44 76H44L104 190H-104Z", "#ffd98c", `opacity="${paused ? 0.03 : 0.11}"`) + line("M0 0V51", "#1e110c", 4) + circle(0, 78, 17, "#ffd982") + path("M-46 76Q-34 43 0 43T46 76Z", "#22453b") + line("M-46 76H46", "#e0a254", 3.5) + "</g>");
-    art += group(755, 141, 1, repeat(8, (i) => `<g transform="rotate(${-71 + i * 19})">` + path("M0 0Q-32 -42 0 -" + (63 + rnd() * 54).toFixed(0) + "Q24 -54 0 0Z", i % 2 ? "#355136" : "#1d352a") + "</g>") + path("M-34 -7H34L25 50H-25Z", "#9e623a") + line("M-34 0H34", "#4a2417", 5));
-    art += group(667, 198, 1,
-      circle(28, -18, 11, "none", 'stroke="#f0d2a2" stroke-width="6"') +
-        path("M-31 -34H31Q30 2 11 3H-11Q-29 0 -31 -34Z", "#f0d2a2") +
-        path("M-29 -33Q0 -40 29 -33Q0 -26 -29 -33Z", "#522c1d") +
-        '<g class="smoke">' + line("M-8 -45q-12 -8 0 -19t0 -16M9 -41q-8 -9 1 -17", "#ffeec6aa", 3) + "</g>"
-    );
-    const spinCls = paused ? "" : "spin";
-    const vinyl = group(
-      0, 0, 0.54,
-      circle(4, 8, 162, "#120a07cc") +
-        circle(0, 0, 161, "#d9a566") +
-        circle(0, 0, 155, disc.rim) +
-        repeat(24, (i) => circle(0, 0, 56 + i * 4, "none", 'stroke="#4a403a" stroke-width="1"')) +
-        `<g class="${spinCls}">` +
-        path("M0 0L-136 -70A153 153 0 0 1 -38 -148Z M0 0L136 70A153 153 0 0 1 38 148Z", "#fff3cb18") +
-        circle(0, 0, 52, disc.label) +
-        circle(0, 0, 39, "none", `stroke="${disc.ring}" stroke-width="2.2"`) +
-        circle(0, 0, 7, "#fff1c3") +
-        "</g>"
-    );
-    const arm = group(
-      102, -46, 0.54,
-      `<g class="arm" style="transform:rotate(${armAngle}deg)">` +
-        circle(0, 0, 26, "#2c1913") +
-        circle(0, 0, 19, "#c4945a") +
-        line("M0 0L-23 105L-78 150", "#170d0988", 13) +
-        line("M0 0L-25 100L-80 145", "#f5d08e", 8) +
-        path("M-75 127L-61 145L-89 164L-103 147Z", "#d9a45f") +
-        "</g>",
-      'class="map-prop" data-prop="tonearm" title="点击唱针：暂停 / 继续"'
-    );
-    art += group(
-      490, 181, 1,
-      '<g transform="matrix(1 .03 -.38 .53 0 0)">' +
-        path("M-101 -101H147V117H-101Z", "#2b160f") +
-        path("M-101 -101H147V98H-101Z", "#b87c44") +
-        path("M-95 -95H141V92H-95Z", "#5e3621") +
-        vinyl + arm +
-        circle(116, 65, 12, "#241812") + circle(114, 62, 10, "#e0ad68") + circle(116, 34, 4.5, paused ? "#665245" : "#ffca72") +
-        "</g>"
-    );
   }
+  art += sceneDetails(theme);
 
-  // The other three were drawn for one time of day; the rest of the day is a colour grade over them.
-  if (theme < 3 && phase !== scene.at) {
-    const grade = theme === 2 ? DARK_GRADES[phase] : LIGHT_GRADES[phase];
-    defs += grad("grade", grade[1], grade[2]);
-    art += `<rect width="800" height="280" fill="${url("grade")}" style="mix-blend-mode:${grade[0]}"/>`;
+  // Both were drawn for daylight; the rest of the day is a colour grade over them.
+  if (phase !== scene.at) {
+    const [blend, ...tints] = LIGHT_GRADES[phase];
+    defs += grad("grade", ...tints);
+    art += grade(blend, url("grade"));
     if (phase === "night") art += repeat(46, () => circle((rnd() * 800).toFixed(0), (rnd() * 92).toFixed(0), (rnd() + 0.4).toFixed(1), "#fffbe3", `class="mote" style="animation-delay:-${(rnd() * 8).toFixed(1)}s"`));
-  }
-  if (theme === 3) {
-    art += repeat(16, (i) => circle(350 + ((i * 61) % 170), 88 + ((i * 29) % 96), 0.8 + (i % 3) * 0.5, "#ffe3a6", `class="mote" style="animation-delay:-${(i * 0.8).toFixed(1)}s"`));
-    if (!paused && !resting) {
-      art += [0, 1, 2].map((i) => `<g transform="translate(${470 + i * 22} 150)"><g class="notes" style="animation-delay:-${i * 2.4}s">${path(i % 2 ? "M0 0a4.500 3.500 0 1 1 -2 -3V-18l12 -3V-6a4.500 3.500 0 1 1 -2 -3V-15l-8 2z" : "M0 0a4.500 3.500 0 1 1 -2 -3V-18q9 2 7 10q-2 -4 -5 -4z", "#ffe0a0")}</g></g>`).join("");
-    }
   }
 
   return `<svg viewBox="0 0 800 280" preserveAspectRatio="xMaxYMid slice" class="hero-svg" aria-hidden="true"><defs>${defs}</defs>${art}</svg>`;
+}
+
+/** After a redraw, carry on every movement from where it would have been, so nothing jumps back to its start. */
+export function keepTime(art) {
+  for (const a of art.getAnimations({ subtree: true })) a.currentTime = document.timeline.currentTime;
 }
 
 export function renderOrnament(theme) {
@@ -370,4 +295,3 @@ export function renderOrnament(theme) {
   ];
   return `<svg viewBox="0 0 230 80" fill="currentColor" aria-hidden="true">${drawings[theme]}</svg>`;
 }
-

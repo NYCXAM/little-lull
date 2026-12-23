@@ -8,7 +8,6 @@ from eyecare.core.archive import Archive
 from eyecare.core.live import Live, defaults
 from eyecare.core.ml import (
     AcceptPredictor,
-    BehaviorModels,
     BreakThresholdModel,
     TaskClassifier,
     extract_accept_features,

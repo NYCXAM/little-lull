@@ -1,0 +1,244 @@
+// The real main page and widget window, clicked like a person would.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { hasBrowser, launch, sleep } from "./browser.mjs";
+
+const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const HEALTH = `(() => {
+  const ids = [...document.querySelectorAll("[id]")].map((n) => n.id);
+  return { repeated: ids.filter((id, i) => ids.indexOf(id) !== i), broken: /NaN|undefined/.test(document.body.innerHTML), art: document.querySelectorAll(".hero-svg, .sculpt-svg").length };
+})()`;
+const healthy = async (page, name) => {
+  const h = await page.run(HEALTH);
+  assert.deepEqual([h.repeated, h.broken, h.art > 0, page.errors], [[], false, true, []], name);
+};
+let browser;
+before(async () => { if (hasBrowser) browser = await launch(); });
+after(() => browser?.close());
+const opts = { skip: !hasBrowser && "Microsoft Edge is not installed", concurrency: true };
+
+test("pages", opts, async (t) => {
+  // Three pages at a time in one browser: each takes a few hundred megabytes.
+  const widgets = t.test("widgets", async () => {
+    const page = await browser.page(420, 520);
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}`);
+      await healthy(page, `widget ${theme}`);
+      const pet = theme === 1 ? "[data-passenger]" : "#w-pet";
+      assert.equal(await page.run(`document.querySelectorAll(".pet").length`), 1, "one animal");
+      await page.click(`${pet} .pet-head`);
+      assert.ok(await page.run(`Boolean(document.querySelector("${pet} .is-happy"))`), `${theme}: the animal can be stroked`);
+      // The thing in the drawing that pauses it: nothing may lie over it, not even the animal's empty corners
+      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40]][theme];
+      const under = prop && await page.run(`(() => {
+        const r = document.querySelector("${typeof prop === "string" ? `[data-slot=${prop}]` : ".sculpt-svg"}").getBoundingClientRect(), [x, y] = ${JSON.stringify(typeof prop === "string" ? [50, 50] : prop)};
+        return document.elementFromPoint(r.x + (r.width * x) / 100, r.y + (r.height * y) / 100)?.closest("[data-wact]")?.dataset.wact;
+      })()`);
+      if (prop) assert.equal(under, "toggle_pause", `${theme}: the thing itself pauses`);
+      if (theme === 0) {
+        for (const want of [true, false]) {
+          await page.click("[data-slot=win]");
+          assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, "the lit window under the roof pauses too");
+        }
+      }
+      // Pause from the badge or the part that does it, and go on again
+      const button = { 0: "[data-slot=lbody]", 1: "[data-slot=flame]", 3: "[data-wact=toggle_pause] circle" }[theme] || "[data-slot=picon]";
+      for (const want of [true, false]) {
+        await page.click(button);
+        assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, `${theme}: paused ${want}`);
+      }
+      // Live updates patch the drawing; they add nothing and replace nothing
+      const [before, same, count] = await page.run(`(async () => {
+        const svg = document.querySelector(".sculpt-svg"), pet = document.querySelector("${pet} .pet"), n = document.querySelectorAll("*").length, loops = () => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length, m = loops();
+        await new Promise((r) => setTimeout(r, 2200));
+        return [n, svg.isConnected && pet.isConnected && loops() === m, document.querySelectorAll("*").length];
+      })()`);
+      assert.ok(same && before === count, `${theme}: stable while running`);
+      await page.click("[data-wact=start_rest] text");
+      assert.equal(await page.run(`document.querySelector("[data-slot=rest]").textContent`), "休息中", `${theme}: rest`);
+      assert.match(await page.run(`document.querySelector("${pet} .pet").getAttribute("class")`), /pet-asleep/);
+    }
+  });
+
+  const mains = [THEMES.slice(0, 6), THEMES.slice(6)].map((themes) => t.test(`main page, themes ${themes[0]} to ${themes.at(-1)}`, async () => {
+    const page = await browser.page(1280, 860);
+    for (const theme of themes) {
+      await page.open(`index.html?theme=${theme}`);
+      await healthy(page, `main ${theme}`);
+      const clear = await page.run(`(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect(), pet = box("#hero-pet"), map = box("#hero-map"), rail = box(".hero-rail-wrap"), keys = box(".hero-actions");
+        return pet.bottom <= rail.top + 2 && pet.right <= map.right && pet.top >= keys.bottom - 2;
+      })()`);
+      assert.ok(clear, `${theme}: the animal keeps off the rail, the buttons and the edge`);
+      assert.equal(await page.run(`document.getElementById("hero-vista").textContent.trim()`), "");
+
+      await page.click("#hero-vista");
+      const scenes = await page.run(`[...document.querySelectorAll("[data-scene]")].map((b) => b.dataset.scene)`);
+      assert.equal(await page.run(`document.querySelectorAll(".vista-view h2, .vista-view p").length`), 0, "no title or verse");
+      assert.equal(await page.run(`document.querySelectorAll(".vista-view .pet").length`), theme === 9 ? 1 : 0);
+      for (const scene of scenes.length ? scenes : [null])
+        for (const phase of ["dawn", "day", "dusk", "night"]) {
+          if (scene !== null) await page.click(`[data-scene="${scene}"]`);
+          await page.click(`.vista-view [data-phase="${phase}"]`);
+          assert.ok(await page.run(`document.querySelector('.vista-view [data-phase="${phase}"]').classList.contains("on")`));
+          await healthy(page, `${theme} ${scene} ${phase}`);
+        }
+      // What was chosen here is still there after closing
+      await page.click(`.vista-view [data-phase="dawn"]`);
+      if (scenes.length) await page.click(`[data-scene="${scenes.at(-1)}"]`);
+      const chosen = `(() => { const s = document.querySelector("#hero-art .hero-svg").innerHTML.replace(/\\b(sc|hw|sw)\\d+/g, ""); return s; })()`;
+      await page.key("Escape", 27);
+      const dawn = await page.run(chosen);
+      await page.click("#hero-vista");
+      await page.click(`.vista-view [data-phase="night"]`);
+      await page.key("Escape", 27);
+      assert.notEqual(await page.run(chosen), dawn, `${theme}: the time of day is kept`);
+      // The dots under the rail: one for each scene, and back to following the clock
+      const dots = `[...document.querySelectorAll("#hero-spots button")].map((b) => b.dataset.spot + (b.classList.contains("on") ? "*" : ""))`;
+      if (!scenes.length) assert.deepEqual(await page.run(dots), []);
+      else {
+        const list = scenes.slice(1);
+        await page.click(`#hero-spots [data-spot="${list[0]}"]`);
+        assert.deepEqual(await page.run(dots), ["", list[0] + "*", ...list.slice(1)]);
+        await page.click(`#hero-spots [data-spot=""]`);
+        assert.equal((await page.run(dots))[0], "*");
+        await page.run(`document.getElementById("hero-vista").focus()`);
+      }
+      assert.deepEqual(await page.run(`[document.querySelectorAll(".vista-view").length, document.activeElement.id]`), [0, "hero-vista"]);
+    }
+  }));
+  await Promise.all([widgets, ...mains]);
+
+  await t.test("layouts and the colours of the hour", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&view=settings");
+    const size = async (w, h) => { await page.size(w, h); await sleep(120); };
+    const pick = async (layout) => {
+      await page.run(`document.querySelector('[data-nav="settings"]').click()`);
+      await page.run(`document.querySelector('[data-layout-pick="${layout}"]').click()`);
+      await sleep(80);
+      await page.run(`document.querySelector('[data-nav="main"]').click()`);
+      await sleep(80);
+    };
+    const seen = `(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), map = box("#hero-map"), art = box("#hero-art"), pet = box("#hero-pet");
+      const shown = [...document.querySelectorAll("#view-main .desk-card, #main-card, #work-body, .hero-map")].filter((e) => e.offsetWidth && getComputedStyle(e).display !== "contents" && !(e.matches(".hero-map") && e.closest("#main-card").offsetWidth)).map((e) => [e, e.getBoundingClientRect()]);
+      const covered = shown.some(([a, r], i) => shown.some(([b, q], j) => j > i && !a.contains(b) && r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1));
+      const spilt = shown.filter(([e, r]) => [...e.querySelectorAll("button, textarea, .todo-list, .tl-list")].some((b) => {
+        const list = b.parentElement.closest(".todo-list, .tl-list"); // rows out of sight in a scrolling list are fine
+        return b.offsetParent && !(list && getComputedStyle(list).overflowY !== "visible") && b.getBoundingClientRect().bottom > r.bottom + 1;
+      })).map(([e]) => e.querySelector("h3")?.textContent || e.id);
+      const focus = Number(document.getElementById("hero-map").style.getPropertyValue("--focus"));
+      return { map: [Math.round(map.width), Math.round(map.height)], covered, spilt, gap: art.left > map.left + 1 || art.right < map.right - 1,
+        heart: (art.left + art.width * focus - map.left) / map.width, pet: pet.left >= map.left && pet.right <= map.right && pet.bottom <= box(".hero-rail-wrap").top + 2, note: document.getElementById("quick-note").offsetHeight, whole: Math.abs(art.width - map.width) < 2 && Math.abs(art.height - map.height) < 2 };
+    })()`;
+    for (const [w, h] of [[1240, 760], [1600, 960], [1970, 1060], [980, 700]]) {
+      await size(w, h);
+      const tall = {};
+      for (const layout of ["info", "even", "wide", "view", "immerse"]) {
+        await pick(layout);
+        const s = await page.run(seen);
+        tall[layout] = s.map[1];
+        assert.deepEqual([s.covered, s.spilt, s.gap, s.pet], [false, [], false, true], `${layout} at ${w}x${h}: ${JSON.stringify(s)}`);
+        assert.ok(s.heart > 0.25 && s.heart < 0.85, `${layout} at ${w}x${h}: the heart of the picture is in view`);
+        if (layout === "immerse") assert.deepEqual(s.map, [w, h], "the landscape is the window");
+        if (layout === "wide" && w >= 1480) assert.ok(s.note > 200, `the note has room: ${s.note}`);
+        if (layout === "view") assert.ok(s.map[0] > w * 0.9, "the landscape spans the window");
+      }
+      assert.ok(tall.info < tall.even && tall.even < tall.view, `${w}x${h}: ${JSON.stringify(tall)}`);
+    }
+    // 宽景 with a full day behind it: long lists scroll in their cards and never squeeze the landscape
+    await pick("wide");
+    const fill = `(() => {
+      const list = document.querySelector("#view-main .insight-timeline .tl-list"), todos = document.getElementById("todo-list"), note = document.getElementById("quick-note");
+      if (list && list.children.length < 40) list.innerHTML = list.innerHTML.repeat(15);
+      if (todos.children.length < 20) todos.innerHTML = todos.innerHTML.repeat(9);
+      note.value = "一行很长的随手记\\n".repeat(60);
+      return [list?.offsetHeight ? list.children.length : 0, todos.children.length];
+    })()`;
+    for (const h of [900, 1000, 1096, 1300]) {
+      let last = 0;
+      for (const w of [1300, 1479, 1480, 1700, 1970, 2300, 2600]) {
+        await size(w, h);
+        const [rows, todos] = await page.run(fill);
+        assert.ok(todos >= 20 && (w < 1480 || rows >= 40), `the lists are long at ${w}x${h}: ${rows}, ${todos}`);
+        await sleep(40);
+        const s = await page.run(seen);
+        assert.deepEqual([s.covered, s.spilt, s.gap, s.pet], [false, [], false, true], `long lists at ${w}x${h}: ${JSON.stringify(s)}`);
+        assert.ok(s.map[1] >= Math.max(280, h * 0.32) - 1 && s.map[1] >= last - 24, `long lists at ${w}x${h}: ${s.map[1]} high after ${last}`);
+        last = s.map[1];
+      }
+    }
+    // 沉浸: a click opens everything, Esc closes it again; the buttons on the picture still do their own thing
+    await size(1240, 760);
+    await pick("immerse");
+    const now = `[document.getElementById("view-main").dataset.layout, document.body.classList.contains("immersed")]`;
+    await page.click("#btn-pause");
+    assert.deepEqual(await page.run(now), ["immerse", true]);
+    await page.click("#btn-pause");
+    await page.click("#hero-map");
+    assert.deepEqual(await page.run(now), ["wide", false]);
+    await page.key("Escape", 27);
+    assert.deepEqual(await page.run(now), ["immerse", true]);
+    await page.click("#hero-map");
+    await page.click("#home-back");
+    assert.deepEqual(await page.run(now), ["immerse", true]);
+    await page.click("#brief-start");
+    await sleep(150);
+    assert.deepEqual(await page.run(`[document.getElementById("rest-sanctuary").offsetHeight, document.getElementById("hero-map").offsetHeight, document.querySelector(".hero-overlay").offsetHeight]`), [760, 760, 0], "a break keeps the landscape");
+    await page.click("[data-ract=complete]");
+    await sleep(150);
+    // The interface follows the picture's hour, unless told not to
+    await size(1240, 760);
+    await pick("even");
+    const paper = `getComputedStyle(document.querySelector(".desk-card")).backgroundColor.match(/\\d+/g).slice(0, 3).reduce((a, b) => a + Number(b), 0) / 3`;
+    const at = async (phase) => {
+      await page.click("#hero-vista");
+      await page.click(`.vista-view [data-phase="${phase}"]`);
+      await page.key("Escape", 27);
+      await sleep(1900);
+      return page.run(paper);
+    };
+    const [day, night] = [await at("day"), await at("night")];
+    assert.ok(day > 235 && night < 60, `day ${day}, night ${night}`);
+    await page.run(`(() => { document.querySelector('[data-nav="settings"]').click(); document.getElementById("cfg-ui_sky").click(); document.getElementById("btn-save-settings").click(); })()`);
+    await sleep(2100);
+    await page.run(`document.querySelector('[data-nav="main"]').click()`);
+    assert.ok((await page.run(paper)) > 235, "switched off: the theme's own colours at night too");
+    await healthy(page, "layouts");
+  });
+
+  await t.test("theme changes leave nothing behind", async () => {
+    const page = await browser.page(1280, 860);
+    await page.open("index.html?theme=1&view=settings");
+    for (const theme of [1, 10, 9, 4, 1, 3]) {
+      await page.run(`document.querySelector('[data-theme-pick="${theme}"]').click()`);
+      await sleep(120);
+      const seen = await page.run(`({ pets: document.querySelectorAll("#widget-preview-stage .pet").length, boats: document.querySelectorAll("#widget-preview-stage .skiff").length,
+        afloat: document.querySelectorAll("#hero-map .orbit-cat").length, hidden: document.querySelector("#widget-preview-stage .pet-host").classList.contains("hidden") })`);
+      assert.deepEqual(seen, { pets: 1, boats: Number(theme === 10), afloat: Number(theme === 9), hidden: theme === 1 }, `theme ${theme}`);
+      await healthy(page, `after changing to ${theme}`);
+    }
+  });
+
+  await t.test("the record turns on one axis", async () => {
+    const page = await browser.page(420, 520);
+    const sample = (parts) => page.run(`(() => {
+      const nodes = ${JSON.stringify(parts)}.map((q) => document.querySelector(q)), turning = document.getAnimations().filter((a) => a.animationName === "spinLP");
+      const centre = (n) => { const m = n.getScreenCTM(), x = n.cx.baseVal.value, y = n.cy.baseVal.value; return [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]; };
+      const angles = new Set(); let first, off = 0;
+      for (let i = 0; i < 72; i++) {
+        for (const a of turning) { a.pause(); a.currentTime = (a.effect.getTiming().duration * i) / 72; }
+        const m = nodes[0].getScreenCTM();
+        angles.add(Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI));
+        for (const n of nodes) { const c = centre(n); first ??= c; off = Math.max(off, Math.hypot(c[0] - first[0], c[1] - first[1])); }
+      }
+      return { angles: angles.size, off };
+    })()`);
+    await page.open("widget.html?theme=3");
+    const disc = await sample(["[data-slot=disc-label]", "[data-slot=disc-ring]", "[data-slot=disc-rim]"]);
+    await page.open("index.html?theme=3");
+    const platter = await sample(["#hero-art .platter circle"]);
+    for (const seen of [disc, platter]) assert.ok(seen.angles >= 65 && seen.off < 0.1, JSON.stringify(seen));
+  });
+});

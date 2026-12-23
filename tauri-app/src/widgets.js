@@ -7,6 +7,7 @@
  * inside its viewBox so neither the shadow nor a moving part reaches the window edge.
  */
 import { VINYL_DISCS } from "./worlds.js";
+import { widgetDetails } from "./scenes/details.js";
 import { renderSculpt, patchSculpt } from "./scenes/sculpts.js";
 
 let uid = 0;
@@ -88,9 +89,10 @@ function cabin(id, { timeStr, pct, task, scene, paused, resting }) {
 
     <path d="M160 52L238 112H82Z" fill="#6f4a33"/>
     ${repeat(9, (i) => `<path d="M${96 + i * 16} 112V${112 - Math.max(0, 48 - Math.abs(i - 4) * 12)}" stroke="#4b3021" stroke-width="1.3" opacity=".7"/>`)}
+    <g class="widget-action" data-wact="toggle_pause"><title>点亮着的窗：暂停 / 继续提醒</title>
     <circle data-slot="glow" cx="160" cy="88" r="34" fill="url(#${id}halo)" opacity="${paused ? 0.08 : 0.8}"/>
     <circle data-slot="win" cx="160" cy="88" r="15" fill="${lit}" stroke="#3b2417" stroke-width="3.5"/>
-    <path d="M160 74V102M146 88H174" stroke="#3b2417" stroke-width="2.4"/>
+    <path d="M160 74V102M146 88H174" stroke="#3b2417" stroke-width="2.4"/></g>
 
     <path d="M160 20L294 126L274 141L160 51L46 141L26 126Z" fill="url(#${id}roof)" stroke="#5d2415" stroke-width="2" stroke-linejoin="round"/>
     ${shingles(1)}${shingles(-1)}
@@ -132,6 +134,7 @@ function cabin(id, { timeStr, pct, task, scene, paused, resting }) {
       </g>
     </g>
     <g fill="#fff3a8">${[[30, 170], [96, 226], [298, 206], [22, 214], [246, 222]].map(([x, y], i) => `<circle class="firefly" style="animation-delay:-${i * 1.7}s" cx="${x}" cy="${y}" r="2.300"/>`).join("")}</g>
+    ${widgetDetails(0)}
   </svg>`;
 }
 
@@ -148,7 +151,7 @@ function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
     .join("");
   const seams = edges.slice(1, -1).map((t) => `<path d="M150 14${down(t)}" fill="none" stroke="#7d2f16" stroke-width="1" opacity=".38"/>`).join("");
   return `
-  <svg class="sculpt-svg" viewBox="0 0 300 326" data-wtheme="1" role="img" aria-label="赤砂谷热气球摆件">
+  <svg class="sculpt-svg" viewBox="0 0 300 370" data-wtheme="1" role="img" aria-label="赤砂谷热气球摆件">
     <defs>
       <clipPath id="${id}env"><path d="${envelope}"/></clipPath>
       <radialGradient id="${id}lit" cx="34%" cy="24%" r="80%"><stop stop-color="#fff8dc" stop-opacity=".5"/><stop offset=".42" stop-color="#fff8dc" stop-opacity="0"/><stop offset="1" stop-color="#571a0b" stop-opacity=".62"/></radialGradient>
@@ -159,7 +162,7 @@ function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
       ${shadow(id, "#521d0f", 0.32)}
     </defs>
     <g data-slot="float" class="${paused ? "" : "float-gentle"}">
-      <g filter="url(#${id}sh)"><path class="${id}sil" transform="translate(0 7)" d="${envelope}M102 256H198V304H102Z"/></g>
+      <g filter="url(#${id}sh)"><path class="${id}sil" transform="translate(0 7)" d="${envelope}M102 302H198V350H102Z"/></g>
       ${gores}
       <g clip-path="url(#${id}env)">
         <path d="M30 60Q150 84 270 60" fill="none" stroke="#fff1c9" stroke-width="7" opacity=".85"/>
@@ -181,7 +184,7 @@ function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
       <path data-slot="bar" d="M103 192Q150 207 197 192" fill="none" stroke="#ffe188" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="${pct} 200"/>
 
       <path d="M121 220H179L174 230H126Z" fill="#7d2f16"/><path d="M121 220q7 7 14.500 0q7 7 14.500 0q7 7 14.500 0q7 7 14.500 0" fill="#fbe4b4"/>
-      <path d="M126 229L108 260M174 229L192 260M138 229L132 260M162 229L168 260" stroke="#c79656" stroke-width="2"/>
+      <path d="M126 229L99 305M174 229L201 305M138 229L120 305M162 229L180 305" stroke="#c79656" stroke-width="2"/>
       <g class="widget-action" data-wact="toggle_pause">
         <title>点击火焰：暂停 / 继续提醒</title>
         <circle data-slot="lglow" cx="150" cy="240" r="24" fill="url(#${id}heat)" opacity="${paused ? 0 : 0.95}"/>
@@ -190,6 +193,8 @@ function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
         <rect x="128" y="222" width="44" height="36" fill="transparent"/>
       </g>
 
+      <g data-passenger class="pet-basket" transform="translate(103 239) scale(.85)"></g>
+      <g transform="translate(0 46)">
       <g class="widget-action" data-wact="start_rest">
         <title>开始休息</title>
         <path d="M102 262H198L192 298Q190 306 182 306H118Q110 306 108 298Z" fill="url(#${id}weave)" stroke="#5a2c14" stroke-width="1.600"/>
@@ -201,6 +206,8 @@ function balloon(id, { timeStr, pct, task, scene, domDim, paused, resting }) {
         <text data-slot="rest" x="162" y="289.500" text-anchor="middle" fill="#fff4dc" font-size="14" font-weight="700">${resting ? "休息中" : "休息"}</text>
       </g>
       <g fill="#c99355" stroke="#6d3d1c" stroke-width="1.200"><path d="M96 268q-9 3 -8 15q1 7 8 7t8 -7q1 -12 -8 -15zM204 268q-9 3 -8 15q1 7 8 7t8 -7q1 -12 -8 -15z"/></g>
+      </g>
+      ${widgetDetails(1)}
     </g>
     <g fill="#fff6e2" stroke="#efcfa0" stroke-width="1">
       <path class="cloudlet" d="M14 236q2 -10 13 -9q5 -12 18 -7q10 -3 13 7q10 1 9 9z"/>
@@ -288,14 +295,16 @@ function globe(id, { timeStr, pct, task, scene, paused, resting }) {
       <circle cx="213" cy="282.500" r="14.500" fill="#16294b" stroke="#9bdcf2" stroke-width="1.600"/>
       <path data-slot="picon" d="${paused ? PLAY : PAUSE}" fill="#d9f6ff"/>
     </g>
+    ${widgetDetails(2)}
   </svg>`;
 }
 
 /* ---- 3 · 黑胶茶室: a walnut turntable with a VU meter and a cup of tea ---- */
+/** The shine on the disc is lopsided, so it stays out of the turning group and off its axis. */
 function turntable(id, { timeStr, pct, task, scene, paused, resting }) {
   const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
   return `
-  <svg class="sculpt-svg" viewBox="0 0 344 286" data-wtheme="3" role="img" aria-label="黑胶唱机摆件">
+  <svg class="sculpt-svg" viewBox="0 -52 344 330" data-wtheme="3" role="img" aria-label="黑胶唱机摆件">
     <defs>
       <linearGradient id="${id}wood" x2="1" y2="1"><stop stop-color="#8a5534"/><stop offset=".5" stop-color="#5f3621"/><stop offset="1" stop-color="#371d12"/></linearGradient>
       <linearGradient id="${id}brass" x2="1" y2="1"><stop stop-color="#ffe9b8"/><stop offset=".5" stop-color="#d9a358"/><stop offset="1" stop-color="#8d5d28"/></linearGradient>
@@ -325,8 +334,8 @@ function turntable(id, { timeStr, pct, task, scene, paused, resting }) {
       <circle r="94" fill="url(#${id}wax)"/>
       <path d="M0 0L-82 -45A94 94 0 0 1 -44 -83ZM0 0L82 45A94 94 0 0 1 44 83Z" fill="#fff6da" opacity=".13"/>
       <path d="M0 0L-70 -62A94 94 0 0 1 -56 -75ZM0 0L70 62A94 94 0 0 1 56 75Z" fill="#fff6da" opacity=".16"/>
+      <path d="M-66 20A69 69 0 0 0 -30 62" stroke="#fff6da" stroke-opacity=".2" stroke-width="1.500" fill="none"/>
       <g data-slot="spin" class="spin">
-        <path d="M-66 20A69 69 0 0 0 -30 62" stroke="#fff6da" stroke-opacity=".2" stroke-width="1.500" fill="none"/>
         <circle data-slot="disc-label" r="40" fill="${disc.label}"/>
         <circle data-slot="disc-ring" r="34" fill="none" stroke="${disc.ring}" stroke-width="1.600"/>
         <path d="M-12 -27q12 -7 24 0M-14 27q14 6 28 0" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="2" stroke-linecap="round"/>
@@ -374,6 +383,7 @@ function turntable(id, { timeStr, pct, task, scene, paused, resting }) {
       <path d="M-21 -3Q0 4 21 -3" fill="none" stroke="#2b8a6b" stroke-width="2.500"/>
       <ellipse cy="-14" rx="22" ry="5.500" fill="#fbeed3"/><ellipse cy="-13.500" rx="18" ry="3.800" fill="#8d4a22"/>
     </g>
+    ${widgetDetails(3)}
   </svg>`;
 }
 

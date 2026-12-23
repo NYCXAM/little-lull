@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 import unittest
 
 from eyecare.core.checkin import Checkin

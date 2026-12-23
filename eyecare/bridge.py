@@ -26,7 +26,6 @@ from eyecare.core.live import (
     ELIGIBLE,
     GAMES,
     LABEL,
-    NAMES,
     UNSAFE_PROMPT,
     Live,
     category,
@@ -45,14 +44,15 @@ from eyecare.platforms import Availability, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
-THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # default voice of each theme
+THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute")  # default voice of each theme
+SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
 MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 # What "restore defaults" covers. Excluded apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "home_time", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "home_time", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -157,6 +157,9 @@ class HeadlessController:
             saved[i] if known and i < len(saved) and saved[i] in SOUND_CODES else voice
             for i, voice in enumerate(THEME_SOUNDS)
         ]
+        if not d["voice_rev"]:  # pairs the user made stay; untouched ones get the theme's own voice
+            d["sounds"] = [own if kept == old else kept for kept, old, own in zip(d["sounds"], SHARED_SOUNDS, THEME_SOUNDS)]
+            d["voice_rev"] = 1
         # First run with per-theme sounds: keep the voice the user already had.
         current = self.live.c.get("sound_preset")
         if not known and not self.testing and self.pref_path.exists() and current in SOUND_CODES:
@@ -818,6 +821,8 @@ class HeadlessController:
             # ---- Desk (Theme, Pomodoro, Todo, Quick Notes, Widget Customization) ----
             elif action == "desk_set_theme":
                 idx = int(p.get("theme", 0)) % THEMES
+                if idx != self.desk.data["theme"]:
+                    self.desk.data["vista"] = self.desk.data["vista_phase"] = ""  # picked in the last theme
                 self.desk.data["theme"] = idx
                 m.c["sound_preset"] = self.desk.data["sounds"][idx]
                 if not self.testing:
@@ -906,6 +911,8 @@ class HeadlessController:
                     self.desk.data["note_height"] = max(40, min(600, h)) if h > 0 else 0
                 if "vista" in p:  # a scene picked by hand; empty follows the hour
                     self.desk.data["vista"] = str(p["vista"])[:20]
+                if p.get("vista_phase") in ("", "dawn", "day", "dusk", "night"):  # empty follows the clock
+                    self.desk.data["vista_phase"] = p["vista_phase"]
                 if "widget_open" in p:
                     self.desk.data["widget_open"] = bool(p["widget_open"])
                 self.desk.write()
@@ -1032,6 +1039,7 @@ class HeadlessController:
                 desk=dict(
                     theme=self.desk.data["theme"],
                     vista=self.desk.data["vista"],
+                    vista_phase=self.desk.data["vista_phase"],
                     scale=self.desk.data["widget_scale"],
                     show_charts=self.desk.data["show_charts"],
                     widget_modules=self.desk.data["widget_modules"],

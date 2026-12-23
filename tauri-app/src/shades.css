@@ -1,0 +1,53 @@
+/*
+ * The interface through the day, when "界面配色跟着景色的时间变" is on (body[data-shade] follows the landscape).
+ * Light themes: rosy at dawn, amber at dusk, and a dark set of their own at night. Dark themes stay dark and only
+ * lift or warm a little by day. A theme's colours in styles.css are its own hour: day for light, night for dark.
+ */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: #eef3ed; }
+@property --paper { syntax: "<color>"; inherits: true; initial-value: #fcfdf9; }
+@property --ink { syntax: "<color>"; inherits: true; initial-value: #1d3a31; }
+@property --muted { syntax: "<color>"; inherits: true; initial-value: #60776d; }
+@property --line { syntax: "<color>"; inherits: true; initial-value: #dde7de; }
+@property --wash { syntax: "<color>"; inherits: true; initial-value: #ebf3ea; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #226b52; }
+/* Only while the hour turns, so the page fades instead of flicking over */
+body.shade-turning { transition: --bg 1.6s ease, --paper 1.6s ease, --ink 1.6s ease, --muted 1.6s ease, --line 1.6s ease, --wash 1.6s ease, --accent 1.6s ease; }
+
+body[data-theme="0"][data-shade="dawn"] { --bg: #f1ece5; --paper: #fcfaf5; --muted: #556d62; --line: #e2e3d9; --wash: #eeeee4; }
+body[data-theme="0"][data-shade="dusk"] { --bg: #e2dac7; --paper: #f4f0e7; --muted: #476056; --line: #d3d2bf; --wash: #e0dcca; }
+body[data-theme="0"][data-shade="night"] { --bg: #0f1c18; --paper: #172823; --ink: #e8f2ea; --muted: #9db5a9; --line: #284038; --wash: #1f342d; --accent: #8fd0a8; --accent-ink: #0e2019; }
+body[data-theme="1"][data-shade="dawn"] { --bg: #fcece1; --paper: #fff9f2; --muted: #875c45; --line: #f3dcc7; --wash: #fbe8d6; }
+body[data-theme="1"][data-shade="dusk"] { --bg: #eed9c2; --paper: #f9f0e5; --muted: #79503a; --line: #e7caac; --wash: #eed6bb; }
+body[data-theme="1"][data-shade="night"] { --bg: #1c120d; --paper: #291b14; --ink: #f8eadb; --muted: #c0a18c; --line: #443023; --wash: #36251b; --accent: #f0975c; --accent-ink: #2a1307; }
+body[data-theme="2"][data-shade="dawn"] { --bg: #1a1f31; --paper: #212b41; --muted: #abc1d7; --line: #32415d; --wash: #283752; }
+body[data-theme="2"][data-shade="day"] { --bg: #1c273a; --paper: #233349; --muted: #abc1d7; --line: #334865; --wash: #2a3e5a; }
+body[data-theme="2"][data-shade="dusk"] { --bg: #181d2b; --paper: #20293b; --muted: #abc1d7; --line: #314058; --wash: #27354c; }
+body[data-theme="3"][data-shade="dawn"] { --bg: #241b19; --paper: #2e2420; --muted: #bfaa93; --line: #43342d; --wash: #372b26; }
+body[data-theme="3"][data-shade="day"] { --bg: #262322; --paper: #302b28; --muted: #bfaa93; --line: #453c35; --wash: #39332f; }
+body[data-theme="3"][data-shade="dusk"] { --bg: #221913; --paper: #2d221a; --muted: #bfaa93; --line: #423327; --wash: #362920; }
+body[data-theme="4"][data-shade="dawn"] { --bg: #edece8; --paper: #fbfaf7; --muted: #506c66; --line: #dae1db; --wash: #e7ebe6; }
+body[data-theme="4"][data-shade="dusk"] { --bg: #ded9ca; --paper: #f4f0e9; --muted: #43605b; --line: #cdcfc1; --wash: #d9dacc; }
+body[data-theme="4"][data-shade="night"] { --bg: #0e1a1c; --paper: #15262a; --ink: #e6f1f0; --muted: #98b1b1; --line: #263d41; --wash: #1d3337; --accent: #7fcabf; --accent-ink: #0b201e; }
+body[data-theme="5"][data-shade="dawn"] { --bg: #f4ecdd; --paper: #fefaf1; --muted: #616a44; --line: #e7e1c7; --wash: #f0ebd5; }
+body[data-theme="5"][data-shade="dusk"] { --bg: #e6dabf; --paper: #f7f0e3; --muted: #565f3b; --line: #d9cfad; --wash: #e2dabb; }
+body[data-theme="5"][data-shade="night"] { --bg: #15190d; --paper: #1f2515; --ink: #f0f2e0; --muted: #adb492; --line: #353d25; --wash: #2a321c; --accent: #b5d172; --accent-ink: #1a2208; }
+body[data-theme="6"][data-shade="dawn"] { --bg: #22242b; --paper: #2a2f38; --muted: #aebec9; --line: #3c4552; --wash: #333a46; }
+body[data-theme="6"][data-shade="day"] { --bg: #242b33; --paper: #2c3640; --muted: #aebec9; --line: #3d4c5a; --wash: #34414e; }
+body[data-theme="6"][data-shade="dusk"] { --bg: #212225; --paper: #292d32; --muted: #aebec9; --line: #3b434c; --wash: #323840; }
+body[data-theme="7"][data-shade="dawn"] { --bg: #ece9ed; --paper: #fbfafb; --muted: #516982; --line: #dcdee6; --wash: #e8e8ee; }
+body[data-theme="7"][data-shade="dusk"] { --bg: #ddd6d0; --paper: #f4f0ee; --muted: #455c76; --line: #cecdcc; --wash: #dad7d5; }
+body[data-theme="7"][data-shade="night"] { --bg: #0f1826; --paper: #172437; --ink: #eaf1f9; --muted: #9bb0c8; --line: #293b54; --wash: #203148; --accent: #f09a7c; --accent-ink: #2b100a; }
+body[data-theme="8"][data-shade="dawn"] { --bg: #f4e7da; --paper: #fef8f0; --muted: #705e4f; --line: #e7d7c3; --wash: #f2e3d2; }
+body[data-theme="8"][data-shade="dusk"] { --bg: #e6d3bc; --paper: #f7efe2; --muted: #625244; --line: #dbc5a9; --wash: #e5d2b8; }
+body[data-theme="8"][data-shade="night"] { --bg: #1a1410; --paper: #261d17; --ink: #f5ebdc; --muted: #b8a48f; --line: #3f3127; --wash: #33271f; --accent: #ee8d76; --accent-ink: #2c0e08; }
+body[data-theme="9"][data-shade="dawn"] { --bg: #151624; --paper: #1d2137; --muted: #a6bad5; --line: #303958; --wash: #242945; }
+body[data-theme="9"][data-shade="day"] { --bg: #171d2d; --paper: #1f283f; --muted: #a6bad5; --line: #324060; --wash: #26314d; }
+body[data-theme="9"][data-shade="dusk"] { --bg: #13141e; --paper: #1c1f31; --muted: #a6bad5; --line: #2f3753; --wash: #22273f; }
+body[data-theme="10"][data-shade="dawn"] { --bg: #eeece1; --paper: #fbfaf7; --muted: #546b62; --line: #dce0d1; --wash: #eaebde; }
+body[data-theme="10"][data-shade="dusk"] { --bg: #dfd9c4; --paper: #f4f0e9; --muted: #486058; --line: #cecfb7; --wash: #dcdac5; }
+body[data-theme="10"][data-shade="night"] { --bg: #10191a; --paper: #182527; --ink: #ebf3ec; --muted: #a0b5ac; --line: #2a3d3b; --wash: #213433; --accent: #f0a0bd; --accent-ink: #2f0e1c; }
+body[data-shade="night"]:is([data-theme="0"], [data-theme="1"], [data-theme="4"], [data-theme="5"], [data-theme="7"], [data-theme="8"], [data-theme="10"]) {
+  --card-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 13%, transparent), 0 16px 38px rgba(3, 7, 10, 0.5);
+}
+body[data-theme="1"][data-shade="night"] .attach-ropes .attach-card { background: linear-gradient(180deg, #33221a, #251812); color: var(--ink); border-color: #a5642f; }
+body[data-tone="dark"] :is(input, select, textarea) { color-scheme: dark; }

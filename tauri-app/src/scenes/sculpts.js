@@ -2,6 +2,10 @@
  * Desktop widgets of the newer themes, all 320 x 306. They share one set of data slots
  * (time, meta, rest, bar, tide, picon), so patchSculpt() keeps every one of them up to date.
  */
+import { widgetDetails } from "./details.js";
+import { makeKit } from "./kit.js";
+import { willow } from "./trees.js";
+
 const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
 const PAUSE = "M-5 -6h3.6v12h-3.6zM1.4 -6h3.6v12h-3.600z";
 const PLAY = "M-3.500 -6.500L6 0L-3.500 6.500Z";
@@ -34,30 +38,43 @@ const pauseBtn = (d, x, y, fill, stroke, ink, art = "", hit = "") => `
     <path data-slot="picon" transform="translate(${x} ${y})" d="${d.paused ? PLAY : PAUSE}" fill="${ink}"/>
   </g>`;
 
-/* ---- 4 · 西湖: a pavilion on the lake, with one of the stone lanterns ---- */
+/* ---- 4 · 西湖亭桥: an open pavilion on the lake under a willow, with one of the stone lanterns ---- */
+/** Willow, posts, beam and the single eave, drawn with the scenes' kit: the willow is the one on 苏堤. */
+function openPavilion(tiles){
+ const k=makeKit({phase:'day'})
+ const {line,path,rect,repeat,wrap,circle}=k
+ const tree=wrap(39,246,willow(k,0,0,125,{c:'#507e40',c2:'#8fb858'}),[.55,1])
+ const beam='#48362b',jade='#294c49',gold='#d5b271'
+ const roof=path('M20 85Q81 108 145 39L160 27 175 39Q239 108 300 85Q287 113 160 114Q33 113 20 85Z',tiles)+
+ repeat(33,i=>{
+  const t=(i-16)/16
+  return line(`M${160+t*14} 39Q${160+t*60} ${90+17*t*t} ${160+t*128} ${109-16*t*t}`,'#88afa0',1.2,'opacity=".72"')
+ })+
+ line('M20 85Q81 108 145 39L160 27 175 39Q239 108 300 85M20 85Q40 113 160 113T300 85',jade,4)+
+ line('M24 89Q65 110 160 110T296 89M155 28H165',gold,2)+
+ line('M24 86Q95 114 160 30Q225 114 296 86',jade,3.5)+
+ path('M153 34L155 27Q149 20 160 9Q171 20 165 27L167 34Z',gold)+
+ line('M152 33H168M156 27H164','#86652f',2)
+ const posts=[1,-1].map(d=>wrap(160,0,
+  rect(64,112,6,123,'#68544a')+rect(81,108,11,132,'#833d2d')+
+  rect(83,113,3,119,'#bd6950')+rect(79,228,15,11,'#90877a')+
+  path('M49 120H101L92 128H85Q74 129 69 146L65 146V130Z',beam)+
+  line('M53 123H93M68 135L78 125',gold,1.6)+
+  rect(75,115,23,6,'#a95b3b')+circle(86,119,1.8,gold),[d,1])).join('')
+ return tree+posts+rect(61,106,198,16,beam)+rect(65,110,190,8,jade)+
+ repeat(17,i=>line(`M${67+i*11} 113l5 3 5-3`,gold,1.3))+roof
+}
+
 function pavilion(id, d) {
-  const roof = (y, half, rise) => `
-    <path d="M${160 - half} ${y}Q${160 - half * 0.7} ${y - rise * 0.2} ${160 - half * 0.42} ${y - rise}H${160 + half * 0.42}Q${160 + half * 0.7} ${y - rise * 0.2} ${160 + half} ${y}Q${160 + half * 0.8} ${y + 7} ${160 + half * 0.72} ${y + 5}Q160 ${y - 3} ${160 - half * 0.72} ${y + 5}Q${160 - half * 0.8} ${y + 7} ${160 - half} ${y}Z" fill="url(#${id}tile)" stroke="#1d3a37" stroke-width="1.800" stroke-linejoin="round"/>
-    ${repeat(15, (i) => { const t = (i - 7) / 7; return `<path d="M${(160 + t * half * 0.4).toFixed(1)} ${y - rise + 2}Q${(160 + t * half * 0.58).toFixed(1)} ${(y - rise * 0.34).toFixed(1)} ${(160 + t * half * 0.76).toFixed(1)} ${y + 1}" fill="none" stroke="#1d3a37" stroke-width="1.200" opacity=".55"/>`; })}
-    <path d="M${160 - half * 0.42} ${y - rise}H${160 + half * 0.42}" stroke="#d3b36a" stroke-width="4" stroke-linecap="round"/>`;
   return frame(id, "西湖湖心亭摆件", d, {
     defs: lg(`${id}tile`, [["#5f8f86"], ["#2f5a55"]]) + lg(`${id}lake`, [["#8fd0c6"], ["#2f7c80"]]) + lg(`${id}bar`, [["#e88aa0"], ["#ffd9a0"]], true) + rg(`${id}glow`, "#ffdf95"),
-    silhouette: "M160 14L214 34L236 74L296 104L262 122V228L306 256Q300 288 160 292Q20 288 14 256L58 228V122L24 104L84 74L106 34Z",
+    silhouette: "M20 85Q81 108 145 39L160 27 175 39Q239 108 300 85Q287 113 160 114Q33 113 20 85Z M63 110H257V122H63Z M68 119H79V236H68Z M241 119H252V236H241Z M50 231H270L306 256Q300 288 160 292Q20 288 14 256Z",
     art: `
       <path d="M12 256Q30 234 92 232H228Q290 234 308 256Q300 288 160 291Q20 288 12 256Z" fill="url(#${id}lake)"/>
       <g class="ripple" fill="none" stroke="#e8fbf5" stroke-width="1.800" stroke-linecap="round" opacity=".8"><path d="M34 268q18 7 40 8M236 280q26 -2 42 -10M108 284q44 3 84 0"/></g>
-      <g transform="translate(40 246)"><path d="M-3 4Q3 -60 -6 -104L4 -106Q10 -50 7 4Z" fill="#5b4634"/>
-        ${repeat(3, (k) => `<g class="sway" style="animation-delay:-${k * 1.600}s">${repeat(7, (i) => { const t = (i * 3 + k - 10) / 10; return `<path d="M${(t * 12).toFixed(1)} -108Q${(t * 30).toFixed(1)} -124 ${(t * 40).toFixed(1)} ${(-34 - Math.abs(Math.sin(i * 2 + k)) * 30).toFixed(1)}" fill="none" stroke="${i % 2 ? "#8fc063" : "#5f9a4e"}" stroke-width="3.400" stroke-dasharray="5.500 2.800" stroke-linecap="round"/>`; })}</g>`)}</g>
-      <circle cx="160" cy="26" r="5.500" fill="#e3c06c"/><path d="M160 8Q155 16 160 22Q165 16 160 8Z" fill="#e3c06c"/>
-      <rect x="112" y="68" width="96" height="16" fill="#8e3f33"/>${repeat(7, (i) => `<rect x="${117 + i * 13}" y="71" width="8" height="11" fill="#f1d08c"/>`)}
-      ${roof(70, 84, 38)}
-      <rect x="62" y="116" width="196" height="122" fill="#f3ead6"/><rect x="62" y="116" width="196" height="16" fill="#2f5a55"/>
-      ${repeat(12, (i) => `<path d="M${70 + i * 16.300} 120l6 4 6 -4v8l-6 -4 -6 4z" fill="#d3b36a" opacity=".85"/>`)}
-      ${repeat(13, (i) => `<path d="M72 ${139 + i * 7.400}H248" stroke="#d9c9a5" stroke-width="1"/>`)}
-      ${roof(116, 134, 32)}
-      <rect x="62" y="120" width="12" height="120" rx="2" fill="#a8473a"/><rect x="246" y="120" width="12" height="120" rx="2" fill="#a8473a"/><path d="M65 122v116M249 122v116" stroke="#d98270" stroke-width="2" opacity=".7"/>
-      ${time(d, 160, 176, "#20403b")}
-      ${meta(d, 160, 196, "#4a5f56")}${bar(d, 84, 204, 152, "#d9cba8", `url(#${id}bar)`)}
+      ${openPavilion(`url(#${id}tile)`)}
+      ${time(d, 160, 176, "#20403b").replace("<text", '<text paint-order="stroke" stroke="#fff9e6" stroke-width="4" stroke-linejoin="round"')}
+      <rect x="86" y="181" width="148" height="20" rx="10" fill="#f6f1dc" opacity=".94"/>${meta(d, 160, 196, "#4a5f56")}${bar(d, 84, 204, 152, "#d9cba8", `url(#${id}bar)`)}
       <path d="M46 238H274L284 254H36Z" fill="#c9c3b3"/><path d="M36 254H284V262H36Z" fill="#96907f"/>
       ${repeat(13, (i) => `<path d="M${52 + i * 18} 226v14" stroke="#e9e3d2" stroke-width="4"/>`)}<path d="M46 226H274" stroke="#e9e3d2" stroke-width="4" stroke-linecap="round"/>
       <g transform="translate(70 276)"><ellipse rx="25" ry="8" fill="#3f8757"/><ellipse cx="-6" cy="-2" rx="15" ry="4" fill="#62a86c" opacity=".7"/><path d="M4 -3Q-11 -8 -8 -20Q-1 -14 4 -3Q19 -8 16 -20Q9 -14 4 -3Z" fill="#fbd0d9"/><path d="M4 -3Q-4 -14 4 -27Q12 -14 4 -3Z" fill="#f290aa"/></g>
@@ -70,7 +87,7 @@ function pavilion(id, d) {
   });
 }
 
-/* ---- 5 · 茶山与运河: a glass of Longjing; the tea is the energy left ---- */
+/* ---- 5 · 杭城茶叙: a glass of Longjing; the tea is the energy left ---- */
 function teaGlass(id, d) {
   const leaf = (x, y, r, k = 1) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${k})"><path d="M0 0Q-6 -13 0 -27Q6 -13 0 0Z" fill="#6f9a3c"/><path d="M0 0Q3 -10 10 -17Q9 -5 0 0Z" fill="#8db44e"/></g>`;
   return frame(id, "龙井茶杯摆件", d, {
@@ -96,7 +113,10 @@ function teaGlass(id, d) {
         <path d="M-9 -46H9L7 -36Q20 -26 18 -10Q16 2 8 4H-8Q-16 2 -18 -10Q-20 -26 -7 -36Z" fill="url(#${id}vase)"/></g>
       <path d="M22 244H298L306 262H14Z" fill="url(#${id}wood)"/><path d="M14 262H306L300 290H20Z" fill="#5a3822"/><path d="M26 247H294" stroke="#d9a878" stroke-width="1.600" opacity=".7"/>
       ${restBtn(d, 152, 250, 122, "#4f7d45", "#eef0b8")}
-      ${pauseBtn(d, 278, 268, "#3f2616", "#eef0b8", "#eef0b8", `<path d="M258 186h40v58h-40z" fill="#4f7d45"/><path d="M256 180q0 -8 22 -8t22 8v9h-44z" fill="#3f6638"/><rect x="264" y="198" width="28" height="36" rx="3" fill="#f7f2dc"/><text x="278" y="213" text-anchor="middle" font-size="13" font-weight="700" fill="#4a3a26" font-family="KaiTi, STKaiti, serif">龙</text><text x="278" y="228" text-anchor="middle" font-size="13" font-weight="700" fill="#4a3a26" font-family="KaiTi, STKaiti, serif">井</text>`)}`,
+      ${pauseBtn(d, 278, 268, "#3f2616", "#eef0b8", "#eef0b8", `<path d="M258 186h40v58h-40z" fill="#4f7d45"/><path d="M256 180q0 -8 22 -8t22 8v9h-44z" fill="#3f6638"/><path d="M260 191q18 3 36 0M260 239q18 3 36 0" fill="none" stroke="#b8bd78" stroke-width="1.4"/>
+<rect x="267" y="198" width="22" height="36" rx="5" fill="#e3dfba"/>
+<rect x="269" y="200" width="18" height="32" rx="3" fill="none" stroke="#a59860" stroke-width=".9"/>
+<text text-anchor="middle" font-family="KaiTi,STKaiti,serif" font-size="11.5" font-weight="500" fill="#475434"><tspan x="278" y="214">龙</tspan><tspan x="278" y="227">井</tspan></text>`)}`,
   });
 }
 
@@ -122,7 +142,7 @@ function rainWindow(id, d) {
       ${bar(d, 40, 238, 62, "#5a3f2b", `url(#${id}bar)`, 8)}
       <g transform="translate(62 214)"><path d="M-17 -24H17L13 1H-13Z" fill="#d9795a"/><rect x="-19" y="-28" width="38" height="7" rx="2" fill="#e8957a"/>${repeat(7, (i) => `<g transform="rotate(${-62 + i * 20.500} 0 -26)"><path d="M0 -26Q-8 -44 0 ${-60 - (i % 2) * 9}Q8 -44 0 -26Z" fill="${i % 2 ? "#5b8f6c" : "#7db487"}"/></g>`)}</g>
       ${restBtn(d, 172, 231, 118, "#33566b", "#ffd59a")}
-      ${pauseBtn(d, 272, 246, "#3f2c1f", "#ffd59a", "#ffe6c0", `<circle class="when-on" cx="262" cy="176" r="38" fill="url(#${id}glow)"/><path d="M249 184H275V213H249Z" fill="#f3e9d4"/><path d="M249 184Q253 192 256 186Q262 196 267 186Q271 190 275 184Z" fill="#fffaf0"/><path d="M262 184V178" stroke="#3a332f" stroke-width="1.800"/><g class="when-on"><path class="flame" d="M262 160Q254 173 262 180Q270 173 262 160Z" fill="#ffb84f"/></g>`, "M240 150H296V262H240Z")}`,
+      ${pauseBtn(d, 272, 246, "#3f2c1f", "#ffd59a", "#ffe6c0", `<g transform="translate(16 0)"><circle class="when-on" cx="262" cy="176" r="38" fill="url(#${id}glow)"/><path d="M249 184H275V213H249Z" fill="#f3e9d4"/><path d="M249 184Q253 192 256 186Q262 196 267 186Q271 190 275 184Z" fill="#fffaf0"/><path d="M262 184V178" stroke="#3a332f" stroke-width="1.800"/><g class="when-on"><path class="flame" d="M262 160Q254 173 262 180Q270 173 262 160Z" fill="#ffb84f"/></g></g>`, "M254 146H306V262H254Z")}`,
   });
 }
 
@@ -181,57 +201,73 @@ function spaceCraft(id, d) {
   return frame(id, "太空舱摆件", d, {
     shade: "#050a1a",
     defs: lg(`${id}hull`, [["#ffffff"], ["#aab5c8"]]) + lg(`${id}ring`, [["#62e0ff"], ["#8ef0b0"]], true) + `<radialGradient id="${id}glass" cx=".4" cy=".3" r=".9"><stop stop-color="#24407a"/><stop offset="1" stop-color="#070d22"/></radialGradient>` + rg(`${id}jet`, "#7fd6ff"),
-    silhouette: "M160 14Q262 20 268 100H316V182H266Q262 240 216 262L206 292H114L104 262Q58 240 54 182H4V100H52Q58 20 160 14Z",
+    silhouette: "M160 14C224 14 248 78 250 135Q251 218 205 262H115Q69 218 70 135C72 78 96 14 160 14Z",
     art: `
-      <path d="M46 134H60V148H46ZM260 134H274V148H260Z" fill="#8b97ad"/>${panel(4)}${panel(274)}
+      <path d="M46 134H76V148H46ZM244 134H274V148H244Z" fill="#8b97ad"/>${panel(4)}${panel(274)}
       <path d="M116 256H204L216 282H104Z" fill="#6b778f"/><path d="M104 282H216V288H104Z" fill="#4a556c"/>
-      <ellipse class="when-on" cx="160" cy="292" rx="46" ry="13" fill="url(#${id}jet)"/>
-      <path d="M160 16Q264 20 266 134Q266 236 210 262H110Q54 236 54 134Q56 20 160 16Z" fill="url(#${id}hull)" stroke="#7f8ba3" stroke-width="2"/>
-      <path d="M76 82Q92 38 150 28" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M160 16V6" stroke="#8b97ad" stroke-width="3"/><circle cx="160" cy="6" r="4" fill="#ff7a5a" class="winlight"/>
-      <circle cx="160" cy="128" r="92" fill="#8b97ad"/><circle cx="160" cy="128" r="82" fill="url(#${id}glass)"/>
+      <path d="M160 14C224 14 248 78 250 135Q251 218 205 262H115Q69 218 70 135C72 78 96 14 160 14Z" fill="url(#${id}hull)" stroke="#7f8ba3" stroke-width="2"/>
+      <path d="M95 74Q110 36 150 26" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M160 16V6" stroke="#8b97ad" stroke-width="3"/><circle cx="160" cy="6" r="4" fill="#ff7a5a" class="winlight"/>
+      <g transform="translate(16 12.8) scale(.9)"><circle cx="160" cy="128" r="92" fill="#8b97ad"/><circle cx="160" cy="128" r="82" fill="url(#${id}glass)"/>
       ${repeat(26, (i) => `<circle cx="${(160 + Math.cos(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" cy="${(128 + Math.sin(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" r="${0.8 + (i % 3) * 0.5}" fill="#fff" class="mote" style="animation-delay:-${(i * 0.7).toFixed(1)}s"/>`)}
       <g transform="translate(206 86)"><circle r="13" fill="#e9b56a"/><path d="M-12 -4Q0 1 12 -4M-12 4Q0 9 12 3" stroke="#c98a45" stroke-width="2" fill="none"/><ellipse rx="22" ry="5" transform="rotate(-18)" fill="none" stroke="#f6dca8" stroke-width="2"/></g>
       <path d="M90 170A82 82 0 0 0 230 170Q160 146 90 170Z" fill="#3d8fd6"/><path d="M104 172Q120 160 140 166Q138 180 118 186ZM168 164Q196 160 212 172Q198 188 178 182Z" fill="#62b07a"/>
       <circle cx="160" cy="128" r="87" fill="none" stroke="#2a3550" stroke-width="7"/><circle data-slot="ring" cx="160" cy="128" r="87" fill="none" stroke="url(#${id}ring)" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="${d.pct} 200" transform="rotate(-90 160 128)"/>
+      </g>
       <rect x="88" y="98" width="144" height="70" rx="16" fill="#060c1e" opacity=".66"/>
       ${time(d, 160, 140, "#eaf6ff", 47, "Consolas, 'Segoe UI', monospace")}${meta(d, 160, 160, "#a9c8e8")}
-      <path d="M102 92Q116 64 142 56" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".4"/>
-      ${repeat(4, (i) => `<circle cx="${[74, 246, 84, 236][i]}" cy="${[92, 92, 206, 206][i]}" r="2.600" fill="#7f8ba3"/>`)}
+      <path d="M106 93Q120 71 142 66" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".4"/>
+      ${repeat(4, (i) => `<circle cx="${[86, 234, 96, 224][i]}" cy="${[92, 92, 206, 206][i]}" r="2.600" fill="#7f8ba3"/>`)}
       ${restBtn(d, 152, 226, 112, "#ff8a5c", "#ffffff", "#2b1408", 16)}
-      ${pauseBtn(d, 228, 242, "#1c2a48", "#ffffff", "#8ef0b0")}`,
+      ${pauseBtn(d, 228, 242, "#1c2a48", "#ffffff", "#8ef0b0", `<g class="when-on"><ellipse cx="160" cy="292" rx="46" ry="13" fill="url(#${id}jet)"/><path class="flame jet" d="M136 288Q160 326 184 288Z" fill="#7fd6ff"/><path class="flame jet" d="M147 288Q160 309 173 288Z" fill="#f2fdff"/></g>`, "M116 262H204L216 282V310H104V282Z")}`,
   });
 }
 
-/* ---- 10 · 湖畔长椅: the stone towers of 三潭印月, moonlight in the round opening ---- */
-function moonTowers(id, d) {
-  const cap = "M160 40Q146 58 118 66Q82 76 44 98Q48 104 58 104Q160 88 262 104Q272 104 276 98Q238 76 202 66Q174 58 160 40Z";
-  const small = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-15 0L-11 -12H11L15 0Z" fill="#8f8c80"/><path d="M-8 -12h16v-6h-16z" fill="#7d7a6e"/><ellipse cy="-34" rx="21" ry="18" fill="url(#${id}stone)"/><path d="M-27 -47Q-10 -53 -7 -63H7Q10 -53 27 -47Q0 -41 -27 -47Z" fill="#8a877a"/><path d="M-6 -63Q-9 -72 0 -75Q9 -72 6 -63ZM-3 -75Q-5 -83 0 -89Q5 -83 3 -75Z" fill="#aaa698"/><g class="lampface"><circle cy="-34" r="7"/><ellipse cx="-14" cy="-34" rx="3" ry="5.500"/><ellipse cx="14" cy="-34" rx="3" ry="5.500"/></g></g>`;
-  return frame(id, "三潭印月摆件", d, {
-    defs: `<radialGradient id="${id}stone" cx=".36" cy=".26" r=".9"><stop stop-color="#dcd8ca"/><stop offset=".55" stop-color="#b5b1a2"/><stop offset="1" stop-color="#7d7b70"/></radialGradient><radialGradient id="${id}moon"><stop stop-color="#fffdf0"/><stop offset=".72" stop-color="#ffefbd"/><stop offset="1" stop-color="#f1cf82"/></radialGradient>` +
-      lg(`${id}cap`, [["#a5a294"], ["#6f6d62"]]) + lg(`${id}lake`, [["#8fd0c6"], ["#2f7480"]]) + lg(`${id}bar`, [["#d9628a"], ["#f3a77c"]], true) + rg(`${id}glow`, "#ffe39a"),
-    silhouette: "M160 6L178 48L204 64L276 98L264 112Q286 160 254 208L212 238L306 260Q298 290 160 292Q22 290 14 260L108 238L66 208Q34 160 56 112L44 98L116 64L142 48Z",
-    art: `
-      <path d="M12 258Q34 238 96 236H224Q286 238 308 258Q300 290 160 292Q20 290 12 258Z" fill="url(#${id}lake)"/>
-      <ellipse class="when-on" cx="160" cy="278" rx="66" ry="11" fill="#fff0bd" opacity=".55"/>
-      <g class="ripple" fill="none" stroke="#f2fbf4" stroke-width="1.800" stroke-linecap="round" opacity=".8"><path d="M30 270q18 7 42 8M112 284q44 4 92 0M238 262q20 0 40 -4M52 252q12 -4 30 -4"/></g>
-      ${small(34, 252, 0.72)}
-      <path d="M116 252L126 232H194L204 252Q160 260 116 252Z" fill="#96938a"/><path d="M116 252Q160 260 204 252V260Q160 268 116 260Z" fill="#757268"/>
-      <ellipse cx="160" cy="164" rx="108" ry="76" fill="url(#${id}stone)" stroke="#6c6a60" stroke-width="1.800"/>
-      <path d="M84 208Q120 236 176 236Q222 232 246 204Q214 222 168 224Q118 224 84 208Z" fill="#6f8f5a" opacity=".55"/><path d="M62 134q10 -14 22 -18M70 196q-8 -10 -11 -22M250 188q8 -12 9 -24" stroke="#8d8a7e" stroke-width="2" fill="none" stroke-linecap="round" opacity=".7"/>
-      <g stroke="#77746a" stroke-width="2"><ellipse cx="66" cy="164" rx="8" ry="25" fill="#f3d58f"/><ellipse cx="254" cy="164" rx="8" ry="25" fill="#f3d58f"/></g>
-      <circle class="when-on" cx="160" cy="164" r="104" fill="url(#${id}glow)" opacity=".55"/>
-      <circle cx="160" cy="163" r="73" fill="#8b887c"/><circle cx="160" cy="163" r="68" fill="url(#${id}moon)" stroke="#69675d" stroke-width="2"/>
-      <path d="${cap}" fill="url(#${id}cap)" stroke="#5f5d54" stroke-width="1.800" stroke-linejoin="round"/><path d="M70 92Q112 76 128 66M250 92Q208 76 192 66M160 86V52" fill="none" stroke="#5f5d54" stroke-width="1.500" opacity=".6"/><path d="M58 98Q104 78 138 62" stroke="#d6d2c4" stroke-width="2.500" fill="none" stroke-linecap="round" opacity=".7"/>
-      <path d="M146 50Q136 40 144 32Q160 24 176 32Q184 40 174 50Q160 55 146 50Z" fill="url(#${id}stone)" stroke="#6c6a60" stroke-width="1.500"/><path d="M152 30Q148 20 160 6Q172 20 168 30Q160 33 152 30Z" fill="url(#${id}stone)" stroke="#6c6a60" stroke-width="1.500"/>
-      ${time(d, 160, 170, "#3b3323", 44)}${meta(d, 160, 191, "#6a5733")}${bar(d, 118, 200, 84, "#e2c98d", `url(#${id}bar)`)}
-      <g transform="translate(78 281)"><ellipse rx="24" ry="7.500" fill="#3f8757"/><ellipse cx="-6" cy="-2" rx="14" ry="3.800" fill="#62a86c" opacity=".7"/><path d="M4 -3Q-11 -8 -8 -20Q-1 -14 4 -3Q19 -8 16 -20Q9 -14 4 -3Z" fill="#fbd0d9"/><path d="M4 -3Q-4 -14 4 -27Q12 -14 4 -3Z" fill="#f290aa"/></g>
-      ${restBtn(d, 160, 236, 118, "#a8476a", "#ffe6c0")}
-      ${pauseBtn(d, 284, 272, "#4a4940", "#ffe6c0", "#fff3cf", `<circle class="when-on" cx="284" cy="224" r="30" fill="url(#${id}glow)"/>${small(284, 254, 0.82)}`, "M258 178H310V286H258Z")}`,
-  });
+/* ---- 10 · 西湖泛舟: the three stone towers seen across the lake; pressing any of them pauses ---- */
+function lakeTowers(id, d) {
+ const tower=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})">
+ <ellipse rx="38" ry="4" fill="#153c48" opacity=".45"/>
+ <g fill="url(#${id}stone)" stroke="#354644" stroke-width=".9">
+ <path d="M-22 0v-6l4-5h36l4 5v6Q0 3-22 0Z M-18-11l4-6h28l4 6Z"/>
+ <path d="M-11-16C-31-29-20-50-13-51H13C21-48 28-29 11-16Z"/>
+ <path d="M-21-51Q-19-56-9-57V-69H9V-57Q19-56 21-51Q0-49-21-51Z"/>
+ <path d="M-17-69Q-13-73-6-73Q-15-84-5-86Q-11-92-3-97L0-107 3-97Q11-92 5-86Q15-84 6-73Q13-73 17-69Z"/>
+ </g>
+ <path d="M-18-6H19M-16-12H16M-18-53H18M-14-70H14M-7-85H7" stroke="#f7e4bb" opacity=".7" stroke-width="1.6"/>
+ <g fill="#403f36" stroke="#e1c694" stroke-width="1.3"><circle cx="-6" cy="-34" r="6"/><ellipse cx="14" cy="-34" rx="3.5" ry="5.5"/><path d="M-5-59v-7h5v7z"/></g>
+ <circle class="lampface" cx="-6" cy="-34" r="4"/><circle class="when-on" cx="-6" cy="-34" r="16" fill="url(#${id}shine)"/>
+ <path d="M-24 1h48m-42 5h32m-34 6h30m-21 6h15m-17 7h11" stroke="#294953" stroke-width="3" opacity=".55"/>
+ <path d="M-37 3h31m17 0h18M-23 9h15m2 6h21" stroke="#f9f4da" stroke-width="1.3"/></g>`
+ return `
+  <svg class="sculpt-svg ${d.paused ? "is-off" : ""}" viewBox="0 0 320 306" role="img" aria-label="三潭印月摆件">
+ <defs>
+ <linearGradient id="${id}stone"><stop stop-color="#414944"/><stop offset=".44" stop-color="#737369"/><stop offset=".8" stop-color="#b1a587"/><stop offset="1" stop-color="#e3d5af"/></linearGradient>
+ <linearGradient id="${id}water" x2="0" y2="1"><stop stop-color="#b9d8cc"/><stop offset=".32" stop-color="#569697"/><stop offset=".63" stop-color="#215868"/><stop offset="1" stop-color="#153e50"/></linearGradient>
+ <radialGradient id="${id}shine"><stop stop-color="#ffcd65" stop-opacity=".8"/><stop offset="1" stop-color="#ffb549" stop-opacity="0"/></radialGradient>
+ <clipPath id="${id}shore"><path d="M9 146Q10 103 54 70Q113 23 207 49Q308 75 311 158L305 236Q295 286 161 291Q22 289 15 242Z"/></clipPath>
+ </defs>
+ <g clip-path="url(#${id}shore)">
+ <rect width="320" height="300" fill="#dce9e3"/><circle cx="180" cy="79" r="29" fill="#fff7d9"/>
+ <path d="M0 99Q48 46 102 81T199 78T320 79V143H0" fill="#abc3bf"/>
+ <path d="M0 103Q50 76 90 92T201 91T322 93V133H0" fill="#709695"/>
+ <g fill="#355b60"><path d="M85 49v50h2V49Z"/>${repeat(6,i=>`<path transform="translate(86 ${61+i*6}) scale(${.55+i*.09})" d="M-17 0Q-7-1 0-7Q7-1 17 0L10 2V8H-10V2Z"/>`)}</g>
+ <path d="M0 110Q67 81 111 100T207 101T320 99V135H0Z" fill="#446d65"/>
+ ${repeat(80,i=>`<circle cx="${i*4}" cy="${106-8*Math.sin(i/9)-(i*13%7)}" r="${4+i%5}" fill="${['#335953','#40675a','#567e67'][i%3]}"/>`)}
+ <path d="M0 113H320V300H0Z" fill="url(#${id}water)"/>
+ ${repeat(155,i=>`<path d="M${i*71%320} ${114+i*37%174}h${4+i*7%24}" stroke="${i%3?'#eeffed':'#14495a'}" stroke-width="${.6+i%3*.4}" opacity="${i%4*.06+.04}"/>`)}
+ </g>
+ ${tower(66,135,.52)}${tower(272,141,.62)}${tower(206,161,1.14)}
+ <g text-anchor="middle" fill="#fff9df" font-family="Segoe UI,sans-serif" font-weight="650">
+ <text data-slot="time" x="163" y="210" font-size="46" letter-spacing="-2">${d.timeStr}</text>
+ <text class="w-meta" data-slot="meta" x="163" y="230" font-size="13">${d.metaText}</text>
+ ${bar(d, 105, 237, 116, "#ffffff44", "#ffe0a1", 4)}
+ <g class="widget-action" data-wact="start_rest"><title>开始休息</title><rect x="109" y="249" width="106" height="30" rx="15" stroke="#9fd6cb" fill="#163d45"/><text data-slot="rest" x="162" y="269" font-size="14">${d.resting ? "休息中" : "开始休息"}</text></g>
+ </g>
+ ${pauseBtn(d, 247, 254, "#dfefdb", "none", "#204e55", "", "M164 32H249V166H164ZM249 70H299V150H249ZM42 74H91V142H42Z")}
+ </svg>`;
 }
 
-const SCULPTS = [pavilion, teaGlass, rainWindow, hotSpring, roundWindow, spaceCraft, moonTowers];
-export const renderSculpt = (index, id, d) => SCULPTS[index](id, d);
+const SCULPTS = [pavilion, teaGlass, rainWindow, hotSpring, roundWindow, spaceCraft, lakeTowers];
+export const renderSculpt = (index, id, d) => SCULPTS[index](id, d).replace(/<\/svg>\s*$/, `${widgetDetails(index + 4)}</svg>`);
 
 export function patchSculpt(svg, pct, paused) {
   const q = (slot) => svg.querySelector(`[data-slot="${slot}"]`);

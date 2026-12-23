@@ -113,12 +113,23 @@ class ControllerTest(unittest.TestCase):
         c.perform("reset_config", {})
         self.assertNotEqual(m.c["adaptive_s"], 3000)
         self.assertEqual(m.c["pom_remind"], "smart")
+        self.assertEqual((m.c["home_layout"], m.c["ui_sky"]), ("even", True))
         self.assertTrue(m.c["capture"])
         self.assertEqual(m.c["exclude"], ["secret.exe"])
         self.assertEqual(m.habits.delay["code"], 7)
         self.assertEqual(c.desk.data["theme"], 2)
         self.assertEqual(c.desk.data["tasks"][-1]["text"], "keep me")
         self.assertEqual(m.c["sound_preset"], THEME_SOUNDS[2])
+
+    def test_home_layout_is_checked_and_kept(self):
+        c, m = self.c, self.c.live
+        c.perform("save_config", {"config": {"home_layout": "view", "ui_sky": False}})
+        self.assertEqual((m.c["home_layout"], m.c["ui_sky"]), ("view", False))
+        for name in ("even", "info", "wide", "immerse", "view"):
+            c.perform("save_config", {"config": {"home_layout": name}})
+        with self.assertRaises(ValueError):
+            c.perform("save_config", {"config": {"home_layout": "sideways"}})
+        self.assertEqual(m.c["home_layout"], "view")
 
     def test_bulk_clear_and_undo_actions(self):
         c = self.c

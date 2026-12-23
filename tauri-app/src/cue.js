@@ -4,7 +4,8 @@
  */
 import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
 import { themeId } from "./format.js";
-import { setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
+import { shadeLike } from "./shade.js";
+import { wireTouch, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
 
 const esc = (s) =>
   String(s ?? "")
@@ -77,6 +78,7 @@ function render(state) {
   currentState = state;
   const theme = themeId(state.desk.theme);
   document.body.dataset.theme = String(theme);
+  shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   setAudioEnabled(state.desk.sound !== false);
 
@@ -175,6 +177,7 @@ function wire() {
 }
 
 async function boot() {
+  wireTouch(() => themeId(currentState?.desk?.theme));
   wire();
   inTauri = await isTauri();
   await initBridge();

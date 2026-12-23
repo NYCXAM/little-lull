@@ -2,17 +2,14 @@
 natural rest tiers, trigger tracking)."""
 from dataclasses import replace
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from eyecare.core.archive import Archive
 from eyecare.core.engine import Usage, apply_recovery, load_seconds, suggested_seconds
 from eyecare.core.game_session import GameSession, PostGameHistory
-from eyecare.core.inputs import Summary
 from eyecare.core.live import Live, defaults, upgrade
 from eyecare.core.timing import TimingStats
-from eyecare.core.vision import Frame, Signals, TextBaseline, local_text_density, logical_height, visual_rate
+from eyecare.core.vision import Frame, TextBaseline, local_text_density, logical_height, visual_rate
 
 
 class Phase1CalibrationAndTrackingTests(unittest.TestCase):

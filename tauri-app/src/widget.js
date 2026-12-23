@@ -4,10 +4,12 @@
  * patched every second, so resizing or reordering never restarts the animations.
  */
 import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
-import { setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
+import { wireTouch, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { fmtClock, themeId } from "./format.js";
-import { mountPet, strokePet } from "./pet.js";
+import { strokePet } from "./pet.js";
+import { seatOnWidget } from "./seat.js";
+import { shadeLike } from "./shade.js";
 import { makeSortable } from "./sortable.js";
 import { WORLDS } from "./worlds.js";
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
@@ -175,9 +177,7 @@ const TIES = {
   "attach-noren": `stroke="#5a3d29" stroke-width="3"`,
   "attach-cables": `stroke="#6fdcff" stroke-width="2.5" stroke-linecap="round"`,
 };
-const TIE_BASE = [110, 46, 60, 0, 104, 108, 0, 92, 116, 44, 44]; // half width of each sculpture's foot
-/** Where the animal sits: left, top and width in percent of the sculpture. */
-const PET_SPOT = [[69, 65, 15], [7, 56, 17], [2, 79, 17], [20, 1.5, 13], [68, 80, 15], [17, 65, 18], [57, 53.5, 17], [15, 74, 17], [63, 64, 18], [2, 62, 18], [17, 73, 16]];
+const TIE_BASE = [110, 46, 60, 0, 104, 108, 0, 92, 116, 44, 104]; // half width of each sculpture's foot
 const PROP_SOUNDS = ["lantern", "burner", "lighthouse", "tonearm", "stone", "tea", "lantern", "stone", "stone", "lighthouse", "stone"];
 
 /** Hang every card from whatever is above it: the sculpture's base, or one or two cards. */
@@ -239,6 +239,7 @@ function render(state) {
   const theme = themeId(desk.theme);
   const attached = attachedModules(desk);
   document.body.dataset.theme = String(theme);
+  shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   setAudioEnabled(desk.sound !== false);
   $("widget-stage").classList.toggle("paused", live.paused);
@@ -258,10 +259,7 @@ function render(state) {
   } else {
     patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art);
   }
-  const pet = $("w-pet");
-  const [left, top, width] = PET_SPOT[theme];
-  Object.assign(pet.style, { left: `${left}%`, top: `${top}%`, width: `${width}%` });
-  mountPet(pet, theme, live, state.config?.pet !== false);
+  seatOnWidget($("w-pet"), theme, live, state.config?.pet !== false);
 
   const sig = cardSignature(theme, attached, desk);
   if (sig !== st.cardSig && !st.sorter.active) {
@@ -324,9 +322,10 @@ const CARD_ACTIONS = {
 
 function wireEvents() {
   const root = $("widget-root");
+  wireTouch(() => st.theme);
   // The drawing itself moves the window; anything you can press does not.
   root.addEventListener("mousedown", (ev) => {
-    if (ev.button !== 0 || ev.target.closest("button, input, textarea, [data-wact], .attach-card, .w-edit, #w-pet")) return;
+    if (ev.button !== 0 || ev.target.closest("button, input, textarea, [data-wact], .attach-card, .w-edit, #w-pet, [data-passenger]")) return;
     if (st.inTauri) tauriCall("widget_start_drag");
   });
 
@@ -344,8 +343,9 @@ function wireEvents() {
       playSnap(st.theme);
       return dispatch("desk_widget_config", { layout: { [cardKey]: hit("att-layout").dataset.attLayout } });
     }
-    if (ev.target.closest("#w-pet")) {
-      strokePet($("w-pet"));
+    const pet = ev.target.closest("#w-pet, [data-passenger]");
+    if (pet) {
+      strokePet(pet);
       return playSnap(st.theme);
     }
     if (hit("wact")) {

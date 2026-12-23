@@ -7,6 +7,8 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 双击 `启动Tauri版.cmd`。关闭窗口后它留在托盘，左键打开主页，右键可以显示摆件或退出。
 “设置 → 启动与氛围”里可以打开开机自启。自启时只出现托盘图标，上次开着的摆件会回到原来的位置。
 
+“设置 → 主页布局”有五种：沉浸、赏景、宽景、均衡、信息。沉浸模式只留景色和时间，点一下画面看全部，按 Esc 收起。
+
 ## 目录
 
 | 目录 | 内容 |
@@ -15,10 +17,10 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 | `eyecare/platforms/windows` | 前台窗口、键鼠、画面、显示器亮度、自启 |
 | `eyecare/bridge.py` | 后台进程，只在本机 127.0.0.1 上给界面提供数据 |
 | `native` | 两个 C++ 小程序：`capture.exe` 把画面变成数字，`input.dll` 统计键鼠次数 |
-| `tauri-app/src` | 界面、桌面摆件、提醒卡片。风景在 `scenes`，日夜和换景在 `sky.js` |
+| `tauri-app/src` | 界面、桌面摆件、提醒卡片。风景和动物在 `scenes`，日夜和换景在 `sky.js`，昼夜配色在 `shade.js` 和 `shades.css` |
 | `tauri-app/src-tauri` | 窗口、托盘、单实例、启动后台 |
 | `tools/scenes` | 训练场景识别用的样张和脚本 |
-| `tests` | 测试 |
+| `tests`、`tauri-app/test` | 后台和界面的测试 |
 | `docs/DEVELOPMENT_BRIEF.md` | 最初的设想 |
 
 ## 编译
@@ -39,7 +41,11 @@ npm run tauri build
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
+cd tauri-app
+npm test
 ~~~
+
+界面测试会在后台打开一个隐藏的 Edge，约一分钟，结束后自动关闭。
 
 ## 隐私
 
