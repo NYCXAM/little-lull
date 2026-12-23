@@ -443,13 +443,15 @@ class Live:
                 self.ml.last_task_pred=(ml_task,ml_conf,ml_prob)
                 rule_task=classify_coarse_task(ctx,scene_name)
                 use_ml_task=(self.c.get("ml_assist",False) and self.ml.task.labeled>=5 and ml_prob>=0.58)
-                chosen_task=ml_task if (use_ml_task or (rule_task=="其他" and ml_prob>=0.65 and frame is not None)) else rule_task
+                # Untaught, the model calls a scrolling page a game; whether one runs is judged elsewhere.
+                guess=rule_task=="其他" and ml_prob>=0.65 and frame is not None and ml_task!="游戏"
+                chosen_task=ml_task if use_ml_task or guess else rule_task
                 chosen_conf=ml_conf if chosen_task==ml_task and use_ml_task else ("较强" if ctx in GAMES|{"code","pdf"} else scene_conf)
             else:
                 chosen_task=classify_coarse_task(ctx,scene_name)
                 chosen_conf="高" if idle or ctx in ("locked","sleep") else scene_conf
             name=""
-            if ctx in ELIGIBLE|{"video"} and fine and fine[1]!="弱":
+            if ctx in ELIGIBLE|{"video","busy"} and fine and fine[1]!="弱":
                 name,chosen_conf=fine
                 chosen_task=COARSE[name]
             if not idle and ctx in ELIGIBLE|GAMES|{"video","busy"} and self.archive.today["current_s"]:

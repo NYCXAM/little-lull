@@ -35,6 +35,7 @@ from eyecare.core.live import (
     upgrade,
     validate,
 )
+from eyecare.core.play import PlayOrWatch
 from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.retry import Backoff
@@ -123,6 +124,8 @@ class HeadlessController:
         self.inputs_health = Backoff()
         self.probe_down = False
         self.game_kind = GameKind()
+        self.play = PlayOrWatch()
+        self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
 
         self.window_id = None
@@ -420,12 +423,27 @@ class HeadlessController:
             return "busy" if full else "video" if ctx == "video" else asked
         return asked
 
+    def _play_or_watch(self, asked, ctx, exe, s, controller, *, sure):
+        """A full screen that moves may be a game or a film: the hands tell. Neither gets a pop-up while it
+        fills the screen, so a wrong answer costs a wrong line in the record, never an interrupted match."""
+        self.watching = self.guessing = False
+        named = self.live.c["app_kinds"].get(exe)
+        if ctx != "immersive" or asked in GAMES or named or sure:
+            return ctx
+        self.guessing = True
+        self.watching = self.play.tick(self.window_id, s, controller=controller) == "视频"
+        return "busy" if self.watching else ctx
+
     def _name_scene(self, ctx, exe, s, moving, exp_frame, pad):
         """Fine activity for ordinary apps, game style (trial) for games."""
         m = self.live
+        if self.watching:
+            if self.backend:
+                self.backend.count_game_keys(True)  # to notice a game after a film
+            return "看视频", "中"
         if ctx in GAMES:
             if self.backend:
-                self.backend.count_game_keys(m.c["game_kind"])
+                self.backend.count_game_keys(m.c["game_kind"] or self.guessing)
             if m.c["game_kind"]:
                 self.game_kind.tick(s, self.signals.frame, pad)
             return None
@@ -517,6 +535,8 @@ class HeadlessController:
             sticky=m.c["sticky_s"], extra_quiet=m.habits.delay.get(ctx, 0), system_busy=system_busy,
         )
         ctx = self._as_told(asked, ctx, m.c["app_kinds"].get(exe), bool(state and state.full))
+        ctx = self._play_or_watch(asked, ctx, exe, s, controller,
+                                  sure=bool(state and state.confined) or shell_state == Availability.FULLSCREEN)
         if m.prompt and ctx in UNSAFE_PROMPT:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
@@ -661,7 +681,7 @@ class HeadlessController:
                    "修图设计": "大块画布，在用鼠标拖动"}[fine]
             if sure == "中":
                 why += "，不太确定"
-        elif ctx == "video":
+        elif ctx == "video" or ctx == "busy" and self.watching:
             title, why = "看视频", "画面一直在变，操作很少"
         elif scene != "未知":
             title, why = scene.removeprefix("疑似"), evidence
@@ -676,7 +696,7 @@ class HeadlessController:
             detail = f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素"
             if self.signals.text_baseline.ready:
                 detail += f"（你平时约 {self.signals.text_baseline.median_height:.0f}）"
-        return dict(title=title, evidence=why, unsure=unsure, can_correct=not told and ctx in ELIGIBLE | {"video"}, source=self.signals.status, detail=detail)
+        return dict(title=title, evidence=why, unsure=unsure, can_correct=not told and (ctx in ELIGIBLE | {"video"} or self.watching), source=self.signals.status, detail=detail)
 
     def reason(self):
         m = self.live

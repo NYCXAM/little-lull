@@ -19,3 +19,4 @@ __pycache__/
 /tauri-app/dist/
 /site/dist/
 /tauri-app/src-tauri/target/
+tools/play/recordings/
