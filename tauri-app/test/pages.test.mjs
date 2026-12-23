@@ -253,7 +253,7 @@ test("pages", opts, async (t) => {
       const box = (s) => document.querySelector(s)?.getBoundingClientRect(), map = box("#hero-map"), pet = box("#hero-pet"), g = box("#hero-map .ledge");
       return g && { n: document.querySelectorAll(".ledge").length, fills: g.right >= map.right - 1 && g.bottom >= map.bottom - 1, under: g.left < pet.left && g.top < pet.bottom && g.top + g.height * 0.2 > pet.bottom - pet.height * 0.12 && g.top + g.height * 0.2 < pet.bottom + 3 };
     })()`;
-    for (const [theme, wanted] of [[0, true], [7, true], [5, true], [2, false], [4, false]]) {
+    for (const [theme, wanted] of [[0, true], [5, true], [2, false], [4, false], [7, false]]) {
       await page.open(`index.html?theme=${theme}&view=settings`);
       for (const layout of ["even", "info", "immerse"]) {
         await page.run(`(() => { document.querySelector('[data-nav="settings"]').click(); document.querySelector('[data-layout-pick="${layout}"]').click(); })()`);

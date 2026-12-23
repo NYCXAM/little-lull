@@ -29,9 +29,20 @@ function capy(mood){
       oval(11,58,3.5,2.4,ink)+path('M8 69q7 3 13-1M24 63l10-2m-9 6 11 1',ink,1.4)+
       path('M28 45q5 3 11-1',ink,2.5)+oval(38,52,5,2.7,'#de976e')+
       oval(35,21,12,9,'#ff982c')+oval(31,18,4,1.8,'#ffcb65')+path('M35 13Q39 4 47 8Q43 15 35 13','#65884a'))+
-    path('M3 76Q24 79 44 76T107 74Q102 89 51 88T3 76','#77c5ca')+
-    path('M5 76q16 3 35 0t35 0t30-1M25 83h18m20-1h24','#e3ffff',2)+
     path('M78 37q-5-5 0-10t0-10M89 41q-5-6 0-11','#fff9e5',2.4)
+}
+const yuzu=(x,y,r)=>oval(x,y,r,r*.92,'#f0a21f')+oval(x-r*.2,y-r*.25,r*.68,r*.55,'#ffc94a')+path(`M${x} ${y-r*.8}q${r*.2} ${-r*.5} ${r*.8} ${-r*.5}q${-r*.1} ${r*.6} ${-r*.8} ${r*.5}`,'#5f8a4a')
+/** The capybara's wooden tub, brim-full, floating with a few yuzu in it: it brings its own water to any corner. */
+function tub(bather){
+  const seams=[-46,-34,-20,-6,8,22,35,46].map(x=>`M${55+x} ${(72+11*Math.sqrt(1-(x/56)**2)).toFixed(1)}L${(55+x*.87).toFixed(1)} ${(89+9*Math.sqrt(1-(x/56)**2)).toFixed(1)}`).join('')
+  return oval(55,95,60,7,'#2c6f7a55')+
+    `<g class="tub">${oval(55,72,58,13,'#8a5a34')+oval(55,72,58,12,'#dba768')+oval(55,72.5,53.5,9.8,'#7a4d2c')+oval(55,73.5,52.5,8.8,'#7fcdcf')}
+    <g transform="translate(9 9) scale(.84)">${bather}</g>
+    ${path('M2.6 73Q26 76.500 52 74.500T107.4 73Q106 82.300 55 82.300T2.6 73Z','#7fcdcf')+path('M9 75.500q12 2.500 25 1t24 0t24 0t18-1M40 80h13','#e9ffff',1.5)}
+    <g class="tub-fruit">${yuzu(97,71.5,5.6)+yuzu(85.5,75.5,5)+yuzu(20,76.5,4.8)}</g>
+    ${path('M-3 72C-2 88 112 88 113 72L105 92Q95 101 55 101T5 92Z','#b97b45')+path('M-3 72C-2 88 112 88 113 72L112 76C108 91 2 91 -2 76Z','#e6b678')+
+      path(seams,'#8f5a30',1.1)+path('M0 82.500C12 95.500 98 95.500 110 82.500','#c9a15a',3)+path('M3.500 90C18 101 92 101 106.500 90','#c9a15a',2.6)}</g>`+
+    path('M-7 94Q2 103 26 103.500M117 94Q108 103 84 103.500M40 105.500h30','#e9ffff',1.6)
 }
 function otter(mood){
   return path('M59 72Q103 83 101 55Q94 68 68 57Z','#694438')+oval(57,68,36,19,'#78503e')+oval(53,68,25,13,'#ebc49e')+
@@ -107,11 +118,11 @@ function astronaut(mood) {
   const suit = path('M33 63Q50 72 67 63','#6697bc',4)+oval(77,38,5,9,'#89b1cd')+oval(77,38,2.5,5,'#e0f6ff')+path('M44 74h12v9H44Z','#547499')+path('M47 77h3','#a2f4fb',2)+oval(54,80,1.3,1.3,'#ffa24c')+path('M87 13l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z','#ffe29d');
   return `<g class="pet-tail" style="transform-origin:70px 82px"><path d="M68 83Q92 84 92 62" fill="none" stroke="${COAT}" stroke-width="9" stroke-linecap="round"/><path d="M92 68V60" stroke="${PATCH}" stroke-width="9" stroke-linecap="round"/></g><g class="pet-breath"><path d="M28 88Q24 56 50 52Q76 56 72 88Z" fill="${COAT}"/><ellipse cx="50" cy="74" rx="12" ry="14" fill="#ffffff"/></g><ellipse cx="40" cy="87" rx="8" ry="5" fill="#ffffff"/><ellipse cx="60" cy="87" rx="8" ry="5" fill="#ffffff"/><g transform="translate(50 40)"><g class="pet-head">${astroHead(mood, true)}</g></g>${suit}`;
 }
-const DRAW={2:otter,4:heron,7:capy,5:mood=>mood==='asleep'?companion(5,mood):teaCat(mood)}
+const DRAW={2:otter,4:heron,7:mood=>tub(capy(mood)),5:mood=>mood==='asleep'?companion(5,mood):teaCat(mood)}
 const shadow=oval(54,89,39,4,'#18253830')
 function draw(theme,mood){
  if(theme===9)return astronaut(mood)
- return shadow+(DRAW[theme]?DRAW[theme](mood):companion(theme,mood))+(mood==='asleep'?'<text class="pet-z" x="80" y="22" fill="white" font-size="18">Z</text>':'')
+ return (theme===7?'':shadow)+(DRAW[theme]?DRAW[theme](mood):companion(theme,mood))+(mood==='asleep'?'<text class="pet-z" x="80" y="22" fill="white" font-size="18">Z</text>':'')
 }
 
 const petMood = (live) =>

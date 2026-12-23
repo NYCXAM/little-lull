@@ -3,7 +3,7 @@ import { mountPet } from "./pet.js";
 import { drawLedge } from "./scenes/ledges.js";
 
 /** Left, top and width in percent of the widget drawing. */
-const ON_WIDGET = [[66, 56, 28], [3, 47, 29], [0, 69, 29], [57, 5.5, 26], [0, 69, 29], [8, 57, 31], [48, 46, 31], [1, 63, 30], [56.5, 54, 29], [0, 55, 30], [2, 51, 30]];
+const ON_WIDGET = [[66, 56, 28], [3, 47, 29], [0, 69, 29], [57, 5.5, 26], [0, 69, 29], [8, 57, 31], [48, 46, 31], [2.5, 64.5, 26], [56.5, 54, 29], [0, 55, 30], [2, 51, 30]];
 /** Always in the bottom right corner: the distance from the right edge of the landscape, in percent; 5 unless listed. */
 const IN_SCENE = { 2: 6, 3: 7, 7: 6, 9: 7, 10: 4 };
 const ON_BENCH = 15; // on the seat, clear of its iron arm

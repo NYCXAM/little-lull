@@ -1721,6 +1721,10 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .pet-host svg * { pointer-events: visiblePainted; }
 .pet-host { cursor: pointer; filter: drop-shadow(0 2px 2px rgba(8, 18, 24, 0.35)); }
 .pet-breath { transform-box: fill-box; transform-origin: 50% 100%; animation: petBreath 3.4s ease-in-out infinite alternate; }
+.tub { transform-origin: 55px 98px; animation: tubFloat 6s ease-in-out infinite alternate; }
+.tub-fruit { animation: tubFruit 4.4s ease-in-out infinite alternate; }
+@keyframes tubFloat { from { transform: rotate(-.9deg); } to { transform: translateY(1.2px) rotate(.9deg); } }
+@keyframes tubFruit { from { transform: translate(-.6px, .3px); } to { transform: translate(.8px, -.5px); } }
 .pet-head { animation: petNod 7s ease-in-out infinite; }
 .pet-tail { animation: petTail 2.8s ease-in-out infinite alternate; }
 .pet-eyes { transform-box: fill-box; transform-origin: center; animation: petBlink 5.2s linear infinite; }

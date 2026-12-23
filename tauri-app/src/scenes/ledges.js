@@ -1,5 +1,5 @@
 /**
- * Something under each animal's feet that belongs to the scene: a bank, a quay, the edge of the pool.
+ * Something under each animal's feet that belongs to the scene: a bank or a quay.
  * The animal keeps to the corner of the window, not to a spot in the picture, so its ground goes with it.
  * Drawn 272 x 200; the animal stands at x 80 to 160 with its feet on y 40, and the rest runs out of the window.
  */
@@ -17,8 +17,6 @@ const quay = (k, top, face, joint, more = "") =>
   k.path("M22 200V54L44 33H278V200Z", face) + k.path("M16 56L42 31H278V56Z", top) + k.path("M16 56H278V61H16Z", k.mix(face, "#10181c", 0.3)) +
   k.repeat(6, (i) => k.line(`M${70 + i * 40} 31L${52 + i * 42} 56`, joint, 1)) + k.line("M29 43.500H278", joint, 1) +
   k.repeat(6, (r) => k.line(`M22 ${76 + r * 16}H278`, joint, 1.200) + k.repeat(6, (i) => k.line(`M${46 + i * 44 + (r % 2) * 22} ${61 + r * 16}v15`, joint, 1.200))) + more;
-const snowStone = (k, x, y, w) => k.oval(x, y, w, w * 0.56, "#66737b") + k.oval(x - w * 0.1, y - w * 0.16, w * 0.84, w * 0.36, "#828f96") +
-  k.path(`M${x - w * 0.86} ${y - w * 0.2}Q${x - w * 0.5} ${y - w * 0.72} ${x} ${y - w * 0.66}T${x + w * 0.84} ${y - w * 0.16}Q${x + w * 0.4} ${y - w * 0.32} ${x} ${y - w * 0.22}T${x - w * 0.86} ${y - w * 0.2}Z`, "#fbfdff");
 const leaf = (k, x, y, c, turn) => `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${turn})" d="M0 0q4 -5 9 0q-4 5 -9 0z" fill="${k.tone(c)}"/>`;
 
 const LEDGES = {
@@ -40,14 +38,6 @@ const LEDGES = {
   qiantang: (k) => quay(k, "#8492a6", "#3e4c63", "#2c394f",
     `<path d="M16 58.500H278" stroke="#ffcb71" stroke-width="2" opacity="${(0.35 + k.lamp * 0.6).toFixed(2)}"/>` + k.repeat(5, (i) => k.lit(40 + i * 52, 60, 15, "#ffbf73", 0.2 + k.lamp * 0.5)) +
     k.rect(200, 6, 4, 32, "#26334a") + k.lit(202, 6, 24, "#ffd58c", k.lamp) + '<circle cx="202" cy="6" r="4.500" fill="#ffe7b3"/>'),
-  // The pool comes round behind the capybara, with its rim of stones
-  onsen: (k) => {
-    const water = k.tone("#a3d8d5");
-    return k.wrap(150, 48, k.lit(0, 0, 128, water, 1) + k.lit(0, 0, 118, water, 1) + k.lit(20, 0, 108, water, 1), [1, 0.36]) +
-      `<path d="M90 14Q170 -4 278 20V66H64Q66 30 90 14Z" fill="${k.grad(["#a9dcd8", ["#a3d8d5", 1], ["#a3d8d5", 0]], { box: [0, 10, 0, 66] })}"/>` +
-      [[80, 14, 14], [108, 6, 16], [144, 2, 18], [182, 3, 19], [220, 9, 20], [258, 18, 23]].map(([x, y, w]) => snowStone(k, x, y, w)).join("") +
-      `<g class="shimmer">${k.line("M60 52h20M170 44h26M196 56h18M88 60h14", "#ffffff", 1.400, 'opacity=".7"')}</g>`;
-  },
   kyoto: (k) => bank(k, "#86a45c", "#5f8049", "#3c5a37",
     pebble(k, 186, 46, 12, "#94969a") + pebble(k, 206, 51, 7, "#77787a") + pebble(k, 50, 62, 8, "#94969a") + spread(k, 12, (x, y, i) => leaf(k, x, y - 8, ["#c8402c", "#e67a3c"][i % 2], i * 53)) + tuft(k, 232, 37, 0.9, "#76984f")),
 };
@@ -57,6 +47,6 @@ export function drawLedge(sceneId, phase) {
   const draw = LEDGES[sceneId];
   if (!draw) return "";
   const k = makeKit({ phase, seed: 31 });
-  const art = draw(k) + (sceneId === "onsen" ? "" : k.oval(120, 40, 36, 4, "#10181c", 'opacity=".28"'));
+  const art = draw(k) + k.oval(120, 40, 36, 4, "#10181c", 'opacity=".28"');
   return k.svg(art, "ledge").replace('viewBox="0 0 800 280" preserveAspectRatio="xMaxYMid slice"', 'viewBox="0 0 272 200"');
 }
