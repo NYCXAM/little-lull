@@ -18,7 +18,7 @@ def capture_stopped():
 
 class Monitor:
     """Explicitly authorized local monitor. A single latest-value slot, no frame queue."""
-    def __init__(self,c,seconds=0):
+    def __init__(self,c,seconds=0,beside=False):
         env=os.environ.copy()
         env["EYE_FULLSCREEN"]="1"
         excluded={exe for exe,off in c.get("app_off",{}).items() if "watch" in off}
@@ -28,7 +28,7 @@ class Monitor:
             excluded|={exe for exe in games if kinds.get(exe,"游戏")=="游戏"}
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
         self.latest=(0,None,"waiting",None)
-        self.proc=subprocess.Popen([str(NATIVE/"capture.exe"),"--follow",str(seconds)],cwd=NATIVE,env=env,
+        self.proc=subprocess.Popen([str(NATIVE/"capture.exe"),"--beside" if beside else "--follow",str(seconds)],cwd=NATIVE,env=env,
                                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
                                    creationflags=subprocess.CREATE_NO_WINDOW)
         self.thread=threading.Thread(target=self.consume,daemon=True)
@@ -66,6 +66,11 @@ class Monitor:
             return stamp,None,"前台窗口已切换，等待新帧"
         if stamp and (f or reason=="no_update") and time.monotonic()-stamp>1.65:return stamp,None,"timeout"
         return stamp,f,reason
+
+    @property
+    def owner(self):
+        """The window the latest numbers are about, None for a bare desktop."""
+        return self.latest[3] or None
 
     def running(self):
         return self.proc.poll() is None

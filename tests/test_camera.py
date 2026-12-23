@@ -1,0 +1,315 @@
+"""What the camera's numbers do. No camera is opened here: the reports are made up."""
+from datetime import datetime, timedelta
+import json
+import unittest
+from unittest.mock import MagicMock
+
+from eyecare.bridge import OWN_EXE, HeadlessController
+from eyecare.core.camera import AWAY_S, AppEyes, Camera, arc_minutes
+from eyecare.core.inputs import Summary
+from eyecare.core.live import defaults
+from eyecare.core.vision import Frame
+from eyecare.platforms import Availability, WindowInfo
+
+CAL = dict(yaw=0, side=35, k=780, cm=60, black=47.9, white=81.9, level=1)
+
+
+def look(**k):
+    return dict(state="on", face=1, moving=0, blinks=0, eyes=1, cm=60, luma=90, room=None, side="main", dark=False) | k
+
+
+def page(light):
+    """A still page with some text, dark or bright all over."""
+    return Frame(p10=light, median=light, p90=light, bright=light, saturation=0, tint=0, contrast=.4, text=.3, height=16, change=0, density=.1, cost=1, cluster=0, unchanged=0)
+
+
+class Numbers(unittest.TestCase):
+    def setUp(self):
+        self.c = defaults() | dict(camera=True, camera_cal=CAL)
+        self.cam, self.mono = Camera(), 100.
+
+    def run_for(self, seconds, blink_every=0, active=False, **k):
+        tips = []
+        see = {n: k.pop(n) for n in ("page", "monitor", "dimmed", "text", "dpi") if n in k}
+        for i in range(seconds):
+            self.mono += 1
+            self.cam.report(look(blinks=int(bool(blink_every) and i % blink_every == 0), **k), self.mono)
+            self.cam.tick(self.c, self.mono, active=active, **see)
+            tip = self.cam.next_tip()
+            if tip:
+                tips.append(tip["kind"])
+        return tips
+
+    def test_an_empty_chair_is_not_a_hidden_head(self):
+        self.run_for(10)
+        self.assertEqual(self.cam.presence, "here")
+        self.run_for(AWAY_S - 1, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "here")
+        self.run_for(1, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "away")
+        self.run_for(30, face=0, moving=.2, cm=None)  # somebody walks past
+        self.assertEqual(self.cam.presence, "away")
+        self.run_for(1)
+        self.assertEqual(self.cam.presence, "here")
+        for sign in (dict(active=True), dict(moving=.1)):
+            self.run_for(1)
+            self.run_for(60, face=0, cm=None, **sign)
+            self.assertEqual(self.cam.presence, "head", sign)
+
+    def test_a_covered_lens_or_no_face_ever_proves_nothing(self):
+        self.run_for(200, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "")
+        self.run_for(10)
+        self.run_for(200, face=0, cm=None, luma=0)
+        self.assertEqual(self.cam.presence, "")
+
+    def test_it_moves_the_reminder_both_ways_and_only_with_what_it_saw(self):
+        self.assertEqual(self.cam.load()[0], 0)
+        self.run_for(200, blink_every=3, room=60, page=.3)
+        weight, calm = self.cam.load()
+        self.assertGreater(weight, .3)
+        self.assertLessEqual(weight, .4)
+        self.assertLess(calm, .1)
+        self.run_for(300, blink_every=20, cm=38, room=15, page=.8)
+        self.assertGreater(self.cam.load()[1], .6)
+        self.assertEqual(set(self.cam.why()), {"眨眼偏少", "离屏幕偏近", "越坐越近", "房间比屏幕暗很多"})
+        self.cam.tick(self.c, self.mono + 30, active=True)  # the window died
+        self.assertEqual((self.cam.load()[0], self.cam.state, self.cam.presence), (0, "off", ""))
+
+    def test_blinks_between_two_ticks_are_all_counted(self):
+        for i in range(100):
+            self.mono += 1
+            self.cam.report(look(blinks=1, eyes=.5), self.mono)
+            self.cam.report(look(eyes=.5), self.mono)
+            self.cam.tick(self.c, self.mono, active=True)
+            self.cam.tick(self.c, self.mono, active=True)  # and none twice
+        self.assertAlmostEqual(self.cam.rate, 60)
+
+    def test_room_light_leaves_out_what_the_screen_adds(self):
+        self.run_for(3, room=47.9 + 34 * .9, page=.9, monitor=1)
+        self.assertGreater(self.cam.room, .9)
+        self.assertFalse(self.cam.dark)
+        self.cam.clear()
+        self.run_for(8, room=8.5 + 34 * .9, page=.9, monitor=1)
+        self.assertLess(self.cam.room, .1)
+        self.assertTrue(self.cam.dark)
+        self.cam.clear()
+        self.c["camera_cal"] = {}
+        self.run_for(8, room=8, dark=True)  # not calibrated: only that the lamp went out is known
+        self.assertEqual((self.cam.room, self.cam.dark), (None, True))
+
+    def test_small_text_is_named_instead_of_the_distance(self):
+        self.assertAlmostEqual(arc_minutes(13, 109, 60), 17.4, delta=.2)
+        self.assertEqual(self.run_for(60, cm=42, text=13, dpi=109), ["font"])
+        self.setUp()
+        self.assertEqual(self.run_for(60, cm=42, text=30, dpi=109), ["near"])
+        self.setUp()
+        self.assertEqual(self.run_for(600, cm=58, text=13, dpi=109), [])  # small, but nobody leans in
+
+    def test_tips_are_rare_and_can_be_switched_off(self):
+        self.assertEqual(self.run_for(1500, cm=40), ["near"] * 3)
+        self.assertEqual(self.run_for(100, face=0, moving=.1, cm=None), ["head"])
+        self.setUp()
+        self.c["camera_tips"] = False
+        self.assertEqual(self.run_for(300, cm=40), [])
+        self.setUp()
+        self.assertEqual(self.run_for(300, room=10, page=.9), ["lamp"])
+
+    def test_nonsense_in_a_report_is_not_seen(self):
+        for bad in (None, [], dict(state="on", face="x", cm=float("nan"), blinks=-3, room=1e9, side=7), dict(state=4)):
+            self.cam.report(bad, self.mono)
+            self.cam.tick(self.c, self.mono, active=False)
+        self.assertEqual(self.cam.presence, "")
+
+
+class PerApp(unittest.TestCase):
+    def test_hardest_first(self):
+        eyes = AppEyes()
+        for i in range(700):
+            eyes.add("code.exe", int(i % 12 == 0), 1, 50)
+            eyes.add("chat.exe", int(i % 4 == 0), 1, 62)
+        eyes.add("once.exe", 0, 1, 60)
+        table = AppEyes(json.loads(json.dumps(eyes.rows))).table()
+        self.assertEqual([r["app"] for r in table], ["code.exe", "chat.exe"])
+        self.assertEqual((table[0]["rate"], table[0]["cm"], table[0]["minutes"]), (5, 50, 12))
+        self.assertEqual(AppEyes(dict(a=[1, 2], b="x")).rows, {})
+
+
+class InTheApp(unittest.TestCase):
+    def setUp(self):
+        self.c = HeadlessController(testing=True)
+        b = self.c.backend = MagicMock(BROWSERS=set())
+        b.foreground_id.return_value = 7
+        b.foreground_exe.return_value = "code.exe"
+        b.snapshot.return_value = WindowInfo(7, False, False, 96, 109)
+        b.running_apps.return_value = set()
+        self.c.backlight = self.c.game_process = self.c.dimmer = None
+        self.c._allowed_shell = lambda: Availability.AVAILABLE
+        self.now = datetime(2026, 12, 23, 14)
+        self.c.live.u.now = self.now
+        self.set(camera=True, camera_cal=CAL)
+
+    def set(self, **k):
+        self.assertTrue(self.c.perform("save_config", dict(config=k))["ok"])
+
+    def seconds(self, n, exe="code.exe", hands=True, rep=None, session=1):
+        for _ in range(n):
+            self.now += timedelta(seconds=1)
+            if rep is not None:
+                self.c.camera_report(look(**rep))
+            s = Summary(releases=int(hands), valid=1, session=session)
+            self.c.sample((self.now, exe, exe, s, -1, -1))
+
+    def test_off_by_default_and_nothing_is_kept(self):
+        self.assertFalse(defaults()["camera"] or defaults()["camera_apps"])
+        self.seconds(200, rep=dict(cm=41, blinks=0))
+        self.assertTrue(self.c.live.u.camera_s)
+        kept = json.dumps(self.c.live.snapshot())
+        self.assertNotIn("camera", kept)
+        self.set(camera=False)
+        self.seconds(2, rep={})
+        self.assertEqual((self.c.camera_report({})["run"], self.c.camera.presence), (False, ""))
+
+    def test_the_records_are_the_same_with_and_without(self):
+        self.seconds(300, rep=dict(cm=38))
+        hours = sum(self.c.live.archive.today["hours"])
+        self.setUp()
+        self.set(camera=False)
+        self.seconds(300)
+        self.assertAlmostEqual(hours, sum(self.c.live.archive.today["hours"]), delta=.01)
+
+    def test_leaving_stops_the_clock_and_coming_back_is_asked_about(self):
+        self.seconds(400, rep={})
+        used = self.c.live.u.streak
+        self.seconds(AWAY_S + 120, hands=False, rep=dict(face=0, cm=None))
+        self.assertLessEqual(self.c.live.u.streak - used, AWAY_S)
+        self.assertTrue(self.c.live.u.idle_paused)
+        self.seconds(2, rep={})
+        asked = self.c.state_snapshot()["live"]["pending_return"]
+        self.assertTrue(asked["seen"])
+        self.assertAlmostEqual(asked["seconds"], AWAY_S + 120, delta=3)
+        self.c.perform("confirm_return", dict(rested=True))
+        self.assertLess(self.c.live.u.streak, 3)
+
+    def test_reading_without_a_move_goes_on_counting(self):
+        self.c.signals.still = 500
+        self.seconds(5, hands=False, rep={})
+        self.assertFalse(self.c.live.u.idle_paused)
+
+    def test_closed_during_rest_pause_and_lock_and_for_single_apps(self):
+        self.seconds(3, rep={})
+        self.assertTrue(self.c.camera_report(look())["run"])
+        self.c.perform("start_rest")
+        self.seconds(2)
+        self.assertEqual(self.c.camera_report(look())["why"], "rest")
+        self.c.perform("complete_rest")
+        self.c.perform("toggle_pause")
+        self.seconds(2)
+        self.assertEqual(self.c.camera_report(look())["why"], "paused")
+        self.c.perform("toggle_pause")
+        self.seconds(2, session=0)
+        self.assertEqual(self.c.camera_report(look())["why"], "locked")
+        self.c.perform("set_app_off", dict(app="zoom.exe", off=["camera"]))
+        self.c.backend.running_apps.return_value = {"zoom.exe"}
+        self.seconds(2)
+        self.assertTrue(self.c.camera_report(look())["run"])  # runs behind, only the front one matters
+        self.seconds(1, exe="zoom.exe")
+        self.assertEqual(self.c.camera_report(look())["why"], "app")
+        self.c.perform("set_app_off", dict(app="zoom.exe", off=["camera_open"]))
+        self.seconds(3)
+        self.assertEqual(self.c.camera_report(look())["why"], "app")
+        self.c.backend.running_apps.return_value = set()
+        self.seconds(3)
+        self.assertTrue(self.c.camera_report(look())["run"])
+
+    def test_sums_per_app_only_when_asked_for(self):
+        self.seconds(20, rep=dict(blinks=1))
+        self.assertEqual(self.c.app_eyes.rows, {})
+        self.set(camera_apps=True)
+        self.seconds(20, rep=dict(blinks=1))
+        self.seconds(5, exe=OWN_EXE, rep=dict(blinks=1))
+        self.assertEqual({k: v[0] for k, v in self.c.app_eyes.rows.items()}, {"code.exe": 20})
+        self.c.perform("camera_apps_clear")
+        self.assertEqual(self.c.app_eyes.rows, {})
+        self.seconds(5, rep={})
+        self.set(camera_apps=False)
+        self.assertEqual(self.c.app_eyes.rows, {})
+
+    def two_screens(self, front=None, other=None, exe="player.exe", primary=True):
+        """Screen 7 is worked on, window 9 is on the other one. Returns what the sampler of the other screen was told."""
+        def screen(c, beside=False):
+            self.opened += [beside]
+            m = MagicMock(owner=9 if beside else 7)
+            m.running.return_value = True
+            m.sample.side_effect = lambda *_: (self.now.timestamp(), *((other, "") if beside else (front, "")))
+            return m
+        self.opened = []
+        b = self.c.backend
+        b.capture_stopped.return_value = False
+        b.Monitor.side_effect = screen
+        b.owner_of.return_value = (exe, 96)
+        b.snapshot.return_value = WindowInfo(7, False, False, 96, 109, primary)
+        self.set(capture_authorized=True)
+        self.c.capture_requested = True
+
+    def test_the_screen_that_is_looked_at_is_the_one_that_counts(self):
+        dark, bright = page(.1), page(.9)
+        self.two_screens(dark, bright)
+        self.seconds(20, rep=dict(side="main"))
+        self.assertEqual(self.opened, [False])
+        low = self.c.signals.rates["bright"]
+        self.assertAlmostEqual(self.c._in_view()[1].bright, .1)
+        self.seconds(20, rep=dict(side="both"))
+        self.assertEqual(self.opened, [False, True])
+        self.assertAlmostEqual(self.c._in_view()[1].bright, .5)
+        middle = self.c._in_view()[0]["bright"]
+        self.assertEqual(self.c.last_app, "code.exe")  # the named activity stays with the window in use
+        self.seconds(20, rep=dict(side="second"))
+        high = self.c._in_view()[0]["bright"]
+        self.assertAlmostEqual(middle, (low + high) / 2, delta=.01)
+        self.assertGreater(high, 3 * low)
+        self.assertEqual((self.c.last_app, self.c.last_scene_card["source"]), ("player.exe", "另一块屏幕"))
+        self.assertEqual(self.c.live.scenes.key, (9, "player.exe"))
+        self.seconds(30, rep=dict(side="main"))
+        self.assertIsNone(self.c.aside_monitor)
+        self.assertAlmostEqual(self.c._in_view()[1].bright, .1)
+
+    def test_the_window_in_use_may_be_on_the_second_screen(self):
+        self.two_screens(page(.1), page(.9), primary=False)
+        self.seconds(20, rep=dict(side="second"))
+        self.assertEqual(self.opened, [False])
+        self.seconds(20, rep=dict(side="main"))
+        self.assertAlmostEqual(self.c._in_view()[1].bright, .9)
+
+    def test_an_app_that_is_not_to_be_watched_is_not_on_the_other_screen_either(self):
+        self.two_screens(page(.1), page(.9))
+        self.c.perform("set_app_off", dict(app="player.exe", off=["watch"]))
+        self.seconds(20, rep=dict(side="second"))
+        self.assertEqual(self.c._in_view(), ({}, None))
+        self.assertEqual(self.c.last_scene_card["title"], "在看另一块屏幕")
+        self.assertFalse(self.c.last_scene_card["can_correct"])
+
+    def test_the_other_screen_stays_closed_without_camera_calibration_or_capture(self):
+        for change in (lambda: self.set(camera=False), lambda: self.set(camera_cal={k: v for k, v in CAL.items() if k != "side"}),
+                       lambda: setattr(self.c, "capture_requested", False)):
+            self.setUp()
+            self.two_screens(page(.1), page(.9))
+            change()
+            self.seconds(20, rep=dict(side="second"))
+            self.assertNotIn(True, self.opened)
+        self.setUp()
+        self.two_screens(page(.1), page(.9))
+        self.seconds(5, rep=dict(side="second"))
+        self.assertIsNotNone(self.c.aside_monitor)
+        self.c.perform("start_rest")
+        self.seconds(2)
+        self.assertIsNone(self.c.aside_monitor)
+
+    def test_bad_settings_are_refused(self):
+        for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x"))):
+            with self.assertRaises(ValueError, msg=bad):
+                self.c.perform("save_config", dict(config=bad))
+
+
+if __name__ == "__main__":
+    unittest.main()

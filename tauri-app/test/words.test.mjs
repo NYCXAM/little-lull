@@ -7,6 +7,7 @@ import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
 import { dimLine } from "../src/format.js";
+import { TIP, cameraLine } from "../src/camera-ui.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
 
@@ -78,6 +79,21 @@ test("what the dimmed screen is said to do", () => {
   setLang("zh");
 });
 
+test("what the camera says", () => {
+  setLang("en");
+  const seen = { on: true, state: "on", hold: "", presence: "here", cm: 58, rate: 12, room: 0.9 };
+  assert.equal(t(cameraLine(seen)), "About 58 cm from the screen · 12 blinks a minute · room bright enough");
+  const others = [{ on: false }, { rate: 1, room: 0.3 }, { dark: true }, { cm: null, rate: null, room: null }, { presence: "away" }, { presence: "head" },
+    ...["starting", "denied", "busy", "missing", "failed", "off"].map((state) => ({ state })), ...["app", "paused", "locked", "rest"].map((hold) => ({ hold }))];
+  const lines = [...others.map((o) => cameraLine({ ...seen, ...o })), ...Object.values(TIP).flatMap(([title, text]) => [title, text(41)])];
+  // Everything else in that file, with 7 for what is filled in
+  const source = readFileSync(resolve(import.meta.dirname, "../src/camera-ui.js"), "utf8").replace(/\/\*[^]*?\*\/|\/\/ .*/g, "");
+  lines.push(...[...source.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).filter((s) => HAN.test(s) && !s.includes("${")));
+  assert.ok(lines.length > 80);
+  assert.deepEqual(lines.filter((s) => HAN.test(t(s))), []);
+  setLang("zh");
+});
+
 let browser;
 before(async () => { if (hasBrowser) browser = await launch(); });
 after(() => browser?.close());
@@ -119,9 +135,9 @@ test("pages in English", opts, async (t) => {
     await page.open("index.html?tour=0&lang=zh");
     await page.click('.tour [data-lang="en"]');
     await sleep(1500);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 9; i++) {
       assert.deepEqual(await page.run(LEFT), [], `step ${i + 1}`);
-      if (i < 7) await page.click('.tour [data-go="next"]');
+      if (i < 8) await page.click('.tour [data-go="next"]');
     }
   });
   await t.test("widget", async () => {

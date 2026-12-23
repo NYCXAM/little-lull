@@ -1,6 +1,7 @@
 // The colours of the interface and of the words on the landscape stay readable at every hour.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { viewOf } from "../src/sky.js";
 import { readFileSync } from "node:fs";
 import { contrast, shadeOf, veilFor } from "../src/legible.js";
 import { SCENES } from "../src/sky.js";
@@ -37,4 +38,19 @@ test("words on the picture get no more veil than they need", () => {
 
 test("every scene says where its heart is", () => {
   for (const s of SCENES.flat()) assert.ok(s.focus > 0.3 && s.focus < 0.8, s.id);
+});
+
+test("the scenery follows a lamp that goes out, by way of dusk, and only when asked to", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const at = (dark, config = {}, desk = {}) => viewOf({ config: { camera: true, ...config }, desk: { theme: 4, ...desk }, camera: { dark }, sky: { local: { rise: 360, set: 1080, now: 720, month: 5 } } }).phase;
+  assert.equal(at(false), "day");
+  assert.equal(at(true), "dusk");
+  t.mock.timers.tick(41000);
+  assert.equal(at(true), "night");
+  assert.equal(at(true, {}, { vista_phase: "dawn" }), "dawn", "a time picked by hand stays");
+  assert.equal(at(false), "dusk");
+  t.mock.timers.tick(41000);
+  assert.equal(at(false), "day");
+  assert.equal(at(true, { camera_scene: false }), "day");
+  assert.equal(at(true, { camera: false }), "day");
 });

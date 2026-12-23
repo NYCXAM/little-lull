@@ -1,5 +1,6 @@
 // Foreground-screen sampler. Prints one line of numbers per second; no image leaves this process.
 //   capture.exe --follow [seconds]   analyse the screen that holds the foreground window
+//   capture.exe --beside [seconds]   analyse the other one of two screens
 //   capture.exe --fixtures           analyse synthetic textures from stdin (tests)
 //   capture.exe --self-test          check the guards without opening a capture session
 #include <windows.h>
@@ -157,6 +158,9 @@ void selfTest(){
     RECT whole{0,0,3440,1440},over{-8,-31,3448,1448},part{0,0,3440,1400};
     if(!covers(whole,whole,true)||!covers(over,whole,false)||covers(over,whole,true)||covers(part,whole,false))
         throw runtime_error("fullscreen_size");
+    if(!worthALook({0,0,900,700},{0,0,1080,1920},false)||worthALook({700,1600,1050,1900},{0,0,1080,1920},true)||
+       worthALook({-2000,0,-1000,900},{0,0,1080,1920},false)||worthALook({0,0,900,700},{0,0,1080,1920},true)||
+       !worthALook({0,0,1080,1920},{0,0,1080,1920},true))throw runtime_error("wrong_window_beside");
     StableOutput stable;
     auto a1=reinterpret_cast<HMONITOR>(1),a2=reinterpret_cast<HMONITOR>(2);
     if(!stable.ready(a1,0)||stable.ready(a2,1000)||!stable.ready(a1,2000)||
@@ -180,7 +184,8 @@ int main(int argc,char** argv){
         string mode=argc>1?argv[1]:"";
         if(mode=="--fixtures")fixtures();
         else if(mode=="--self-test")selfTest();
-        else if(mode=="--follow"){
+        else if(mode=="--follow"||mode=="--beside"){
+            beside=mode=="--beside";
             readExclusions();
             checkEnabled();
             followDesktop(argc>2?stoi(argv[2]):0,1000);

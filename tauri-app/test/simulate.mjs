@@ -1,5 +1,5 @@
-/** Made-up people in front of a made-up camera. node tools/camera/simulate.mjs */
-import { Blinks, Distance, Screens } from "./signals.js";
+/** Made-up people in front of a made-up camera. node test/simulate.mjs */
+import { Blinks, Distance, Screens } from "../src/signals.js";
 
 let seed = 7;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);

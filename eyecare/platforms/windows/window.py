@@ -29,6 +29,7 @@ mini=api("IsIconic",w.BOOL,w.HWND)
 monitor=api("MonitorFromWindow",w.HANDLE,w.HWND,w.DWORD)
 info=api("GetMonitorInfoW",w.BOOL,w.HANDLE,c.POINTER(Monitor))
 mode=api("EnumDisplaySettingsW",w.BOOL,w.LPCWSTR,w.DWORD,c.POINTER(Mode))
+shcore=c.WinDLL("shcore")
 style=api("GetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int)
 
 
@@ -42,6 +43,8 @@ class State:
     monitor_bounds:tuple=()
     window_style:int=0
     dpi:int=0
+    pitch:int=0  # pixels per inch of the screen itself, from what the monitor says about its size
+    primary:bool=True
 
     @property
     def full(self):
@@ -68,6 +71,12 @@ def box(r):
     return (r.left,r.top,r.right,r.bottom)
 
 
+def pitch_of(screen):
+    x,y=w.UINT(),w.UINT()
+    ok=shcore.GetDpiForMonitor(w.HANDLE(screen),2,c.byref(x),c.byref(y))==0  # MDT_RAW_DPI
+    return y.value if ok and 40<=y.value<=600 else 0
+
+
 def snapshot():
     h=fg()
     a,b=w.RECT(),w.RECT()
@@ -75,9 +84,10 @@ def snapshot():
     m.size=c.sizeof(m)
     d=Mode()
     d.size=c.sizeof(d)
+    screen=monitor(h,0) if h else None
     if (not h or mini(h) or not clip(c.byref(a)) or not rect(h,c.byref(b))
-        or not info(monitor(h,0),c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
+        or not info(screen,c.byref(m)) or not mode(m.device,0xffffffff,c.byref(d))
         or h!=fg()):
         return None
     return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]),
-                 box(m.monitor),style(h,-16),dpi_for(h))
+                 box(m.monitor),style(h,-16),dpi_for(h),pitch_of(screen),bool(m.flags&1))

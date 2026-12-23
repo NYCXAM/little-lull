@@ -5,6 +5,7 @@
 import { playCueMelody, playNav, playSnap, playThemeWarp } from "./audio.js";
 import { esc, themeId } from "./format.js";
 import { LANGS, getLang, say } from "./i18n.js";
+import { cameraClick, cameraPage } from "./camera-ui.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { GALLERY } from "./worlds.js";
 
@@ -35,6 +36,11 @@ const STEPS = [
     title: "要不要让它看画面",
     text: "打开后，它能分清你在写代码、看视频还是读长文，也算得更准。画面只在这台电脑上算出亮度、文字多少和变化，不保存截图，也不上传。不打开也能用，只按时间和键鼠估算。",
     body: ({ signals }) => pick("capture", [["on", "打开"], ["off", "先不用"]], signals.capture_requested ? "on" : "off"),
+  },
+  {
+    title: "要不要加上摄像头",
+    text: "这一步可选，不打开也能正常使用。打开后，休息提醒会更准，也能提醒你坐得太近。",
+    body: cameraPage,
   },
   {
     at: "#view-main .desk-top-split > .desk-card",
@@ -156,6 +162,7 @@ export function openTour(app, from = 0) {
   };
 
   host.addEventListener("click", async (ev) => {
+    if (await cameraClick(ev, app, draw)) return;
     const b = ev.target.closest("button");
     if (!b) return;
     const d = b.dataset;
@@ -176,6 +183,7 @@ export function openTour(app, from = 0) {
     }
     if ("listen" in d) playCueMelody(app.state().config, "start", { force: true });
   });
+  host.addEventListener("toggle", place, true); // something folded out: the card has grown
   host.addEventListener("change", async (ev) => {
     const { change, tick: key } = ev.target.dataset;
     if (change === "sound") {

@@ -8,7 +8,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     window::Color,
-    Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewWindow, WindowEvent,
+    Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 #[derive(Clone, Serialize)]
@@ -396,6 +396,111 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
     }
 }
 
+/// Open a web page in the user's own browser.
+#[tauri::command]
+fn open_link(url: String) {
+    let settings = url == "ms-settings:privacy-webcam"; // where Windows itself allows or blocks the camera
+    if !(settings || url.starts_with("https://")) || url.contains(char::is_whitespace) || url.contains('"') {
+        return;
+    }
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
+    #[cfg(target_os = "macos")]
+    let _ = Command::new("open").arg(&url).spawn();
+}
+
+/// Take back an earlier "no" to the camera, so that the next request asks the user again.
+/// The browser part remembers a refusal for good and has no page of its own to change it on.
+#[tauri::command]
+async fn forget_camera_answer(app: tauri::AppHandle, origin: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use webview2_com::{Microsoft::Web::WebView2::Win32::*, SetPermissionStateCompletedHandler};
+        use windows_core::{Interface, HSTRING};
+        let main = app.get_webview_window("main").ok_or("no window")?;
+        let (tell, told) = std::sync::mpsc::channel::<Result<(), String>>();
+        main.with_webview(move |view| {
+            let later = tell.clone();
+            let ask = || unsafe {
+                let profile: ICoreWebView2Profile4 =
+                    view.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+                let done = SetPermissionStateCompletedHandler::create(Box::new(move |result| {
+                    let _ = later.send(result.map_err(|e| e.to_string()));
+                    Ok(())
+                }));
+                profile.SetPermissionState(
+                    COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                    &HSTRING::from(origin.as_str()),
+                    COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+                    &done,
+                )
+            };
+            if let Err(e) = ask() {
+                let _ = tell.send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+        return told.recv_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, origin);
+        Ok(())
+    }
+}
+
+/// A further window of the app. All of them share one browser, which insists on the same arguments for each.
+fn extra_window<'a>(app: &'a tauri::AppHandle, label: &str, page: &str) -> WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    let args = app.config().app.windows.first().and_then(|w| w.additional_browser_args.clone());
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .additional_browser_args(&args.unwrap_or_default())
+        .decorations(false)
+        .skip_taskbar(true)
+        .visible(false)
+}
+
+/// The window that holds the camera: there while the camera is switched on, never shown.
+/// Async, because a window made inside an ordinary command would wait for itself.
+#[tauri::command]
+async fn camera_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
+    match (open, app.get_webview_window("eye")) {
+        (true, None) => extra_window(&app, "eye", "eye.html").focused(false).build().map(|_| ()),
+        (false, Some(w)) => w.destroy(),
+        _ => Ok(()),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// A black sheet over every screen for the light calibration, or none.
+#[tauri::command]
+async fn cover_screens(app: tauri::AppHandle, open: bool) -> Result<usize, String> {
+    for (label, w) in app.webview_windows() {
+        if label.starts_with("cover-") {
+            let _ = w.destroy();
+        }
+    }
+    if !open {
+        return Ok(0);
+    }
+    let screens = app.available_monitors().map_err(|e| e.to_string())?;
+    for (i, m) in screens.iter().enumerate() {
+        let w = extra_window(&app, &format!("cover-{i}"), "cover.html")
+            .background_color(Color(0, 0, 0, 255))
+            .always_on_top(true)
+            .resizable(false)
+            .shadow(false)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let _ = w.set_position(*m.position());
+        let _ = w.set_size(*m.size());
+        if std::env::var_os("EYECARE_TEST").is_none() { // a test must not black out the screens of whoever is working
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+    Ok(screens.len())
+}
+
 fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
     if let Some(mut c) = child_arc.lock().unwrap().take() {
         #[cfg(target_os = "windows")]
@@ -457,6 +562,10 @@ pub fn run() {
             show_cue,
             fit_cue,
             fit_main,
+            camera_window,
+            forget_camera_answer,
+            open_link,
+            cover_screens,
             quit_app,
         ])
         .setup(move |app| {

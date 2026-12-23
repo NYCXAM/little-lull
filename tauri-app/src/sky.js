@@ -21,6 +21,15 @@ function phaseOf({ rise, set, now }) {
   return now < set - 70 ? "day" : "dusk";
 }
 
+/** The lamp went out: dusk for a moment, then night, and the same way back. */
+const ROOM = { dark: false, at: 0 };
+function roomPhase(dark, hour) {
+  if (dark !== ROOM.dark) Object.assign(ROOM, { dark, at: Date.now() });
+  if (hour === "night" || (!dark && !ROOM.at)) return hour;
+  if (Date.now() - ROOM.at < 40000) return "dusk";
+  return dark ? "night" : hour;
+}
+
 /** 0 new moon, 0.5 full moon. */
 const moonAge = (when = Date.now()) => {
   const turns = (when / 86400000 - 10962.76) / 29.530588; // new moon of 6 January 2000
@@ -43,5 +52,6 @@ export function viewOf(state) {
   const auto = HOME[theme]?.(hour || "day", month);
   const scene = picked || list.find((s) => s.id === auto) || list[0];
   const held = PHASES.some(([id]) => id === state.desk?.vista_phase) ? state.desk.vista_phase : "";
-  return { theme, scene, picked: Boolean(picked), phase: held || hour || scene.at, held, hour: hour || scene.at, season: (picked && scene.season) || SEASON(month), moon: live ? moonAge() : 0.42, clock: src?.clock };
+  const room = live ? roomPhase(Boolean(cfg.camera && cfg.camera_scene !== false && state.camera?.dark), hour) : "";
+  return { theme, scene, picked: Boolean(picked), phase: held || room || hour || scene.at, held, hour: hour || scene.at, season: (picked && scene.season) || SEASON(month), moon: live ? moonAge() : 0.42, clock: src?.clock };
 }

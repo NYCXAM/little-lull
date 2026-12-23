@@ -1,8 +1,28 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
+import { cpSync, createReadStream, existsSync } from "fs";
+
+// The camera is only in the desktop app: the pages on the website carry neither its windows nor the 17 MB it needs.
+const desktop = Boolean(process.env.TAURI_ENV_PLATFORM);
+const wasm = resolve(__dirname, "node_modules/@mediapipe/tasks-vision/wasm");
+const parts = {
+  "face/face_landmarker.task": resolve(__dirname, "face/face_landmarker.task"),
+  ...Object.fromEntries(["js", "wasm"].map((x) => [`face/wasm/vision_wasm_internal.${x}`, resolve(wasm, `vision_wasm_internal.${x}`)])),
+};
+const faceParts = {
+  name: "face-parts",
+  configureServer: (server) => void server.middlewares.use((req, res, next) => {
+    const file = parts[req.url.split("?")[0].slice(1)];
+    if (!file || !existsSync(file)) return next();
+    res.setHeader("content-type", file.endsWith(".js") ? "text/javascript" : file.endsWith(".wasm") ? "application/wasm" : "application/octet-stream");
+    createReadStream(file).pipe(res);
+  }),
+  writeBundle: ({ dir }) => desktop && Object.entries(parts).forEach(([to, from]) => cpSync(from, resolve(dir, to))),
+};
 
 export default defineConfig({
   clearScreen: false,
+  plugins: [faceParts],
   server: {
     port: 1420,
     strictPort: true,
@@ -16,6 +36,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         widget: resolve(__dirname, "widget.html"),
         cue: resolve(__dirname, "cue.html"),
+        ...(desktop && { eye: resolve(__dirname, "eye.html"), cover: resolve(__dirname, "cover.html") }),
       },
     },
   },

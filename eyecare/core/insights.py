@@ -1,8 +1,8 @@
 """Round contributions and a bounded, in-memory night highlight detector."""
 from datetime import timedelta
 
-LABELS=("基础时长","当日累积","键鼠输入","亮区","文字细节","画面变化","颜色")
-REASONS=("今天用眼已经很久","键鼠操作较多","画面偏亮","小字或文字较密","画面变化频繁","颜色较鲜艳")
+LABELS=("基础时长","当日累积","键鼠输入","亮区","文字细节","画面变化","颜色","摄像头")
+REASONS=("今天用眼已经很久","键鼠操作较多","画面偏亮","小字或文字较密","画面变化频繁","颜色较鲜艳","眨眼少或坐得近")
 DIM_LABELS=dict(near="小字阅读",glare="画面偏亮",dynamic="画面变化",interaction="持续操作",cumulative="用眼时间")
 ADVICE="夜间亮区持续偏高，可尝试调低显示器亮度或切换深色模式。"
 

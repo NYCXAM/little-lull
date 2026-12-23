@@ -4,7 +4,7 @@ from . import DATA, window
 from .capture import Monitor, capture_stopped
 from .dimmer import Dimmer
 from .display import Backlight
-from .focus import foreground_exe, open_apps, BROWSERS
+from .focus import foreground_exe, open_apps, running_apps, window_exe, BROWSERS
 from .inputs import count_game_keys, input_session
 from .integration import GameProcess, hold_data, notification_state, set_startup, time_zone
 from .window import fg as foreground_id
@@ -16,4 +16,8 @@ def snapshot():
     state = window.snapshot()
     if state is None:
         return None
-    return WindowInfo(state.hwnd, state.full, state.confined, state.dpi or 96)
+    return WindowInfo(state.hwnd, state.full, state.confined, state.dpi or 96, state.pitch, state.primary)
+
+
+def owner_of(window_id):
+    return window_exe(window_id), window.dpi_for(window_id) or 96

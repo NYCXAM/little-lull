@@ -53,7 +53,7 @@ Features::Region visibleRegion(HWND front,const DXGI_OUTPUT_DESC1& desc){
     r.hdr=desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
     RECT window{},clip{};
     auto screen=desc.DesktopCoordinates;
-    if(!IsIconic(front) && SUCCEEDED(DwmGetWindowAttribute(front,DWMWA_EXTENDED_FRAME_BOUNDS,&window,sizeof(window)))
+    if(front && !IsIconic(front) && SUCCEEDED(DwmGetWindowAttribute(front,DWMWA_EXTENDED_FRAME_BOUNDS,&window,sizeof(window)))
         && IntersectRect(&clip,&screen,&window) && clip.right-clip.left>=320 && clip.bottom-clip.top>=240){
         r.x=clip.left-screen.left;r.y=clip.top-screen.top;
         r.w=clip.right-clip.left;r.h=clip.bottom-clip.top;
@@ -72,6 +72,59 @@ UINT dimmed(){
     return UINT(lround(k*1000));
 }
 
+// What is read: the window in front and its screen or, with --beside, the topmost window worth a look on the other of two screens.
+struct Subject {
+    HWND window=nullptr;
+    HMONITOR screen=nullptr;
+    bool operator==(const Subject&) const=default;
+};
+bool beside=false;
+
+// Small things that float above everything (a widget, a toolbar) are not what somebody looks at on a whole screen.
+bool worthALook(const RECT& window,const RECT& screen,bool floating){
+    RECT part{};
+    if(!IntersectRect(&part,&window,&screen))return false;
+    double w=part.right-part.left,h=part.bottom-part.top,all=double(screen.right-screen.left)*(screen.bottom-screen.top);
+    return w>=320 && h>=240 && w*h>=all*(floating?.5:.1);
+}
+
+struct Search {
+    RECT area;
+    HWND found=nullptr;
+    static BOOL CALLBACK look(HWND w,LPARAM data){ // from the top down
+        auto& s=*reinterpret_cast<Search*>(data);
+        if(!IsWindowVisible(w)||IsIconic(w))return TRUE;
+        DWORD hidden=0;
+        if(SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&hidden,sizeof(hidden)))&&hidden)return TRUE;
+        auto kind=GetWindowLongPtrW(w,GWL_EXSTYLE);
+        wchar_t name[64]{};
+        GetClassNameW(w,name,64);
+        RECT r{};
+        if(kind&(WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT)||!wcscmp(name,L"Progman")||!wcscmp(name,L"WorkerW")||
+           !GetWindowRect(w,&r)||!worthALook(r,s.area,kind&WS_EX_TOPMOST))return TRUE;
+        s.found=w;
+        return FALSE;
+    }
+};
+
+Subject subject(){
+    HWND front=GetForegroundWindow();
+    Subject s{front,front?MonitorFromWindow(front,MONITOR_DEFAULTTONULL):nullptr};
+    if(!beside||!s.screen)return s;
+    if(GetSystemMetrics(SM_CMONITORS)!=2)return {};
+    struct Other{HMONITOR not_this,found;} other{s.screen,nullptr};
+    EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR m,HDC,LPRECT,LPARAM data)->BOOL{
+        auto& o=*reinterpret_cast<Other*>(data);
+        if(m!=o.not_this)o.found=m;
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&other));
+    MONITORINFO mi{sizeof(MONITORINFO)};
+    if(!other.found||!GetMonitorInfoW(other.found,&mi))return {};
+    Search search{mi.rcMonitor};
+    EnumWindows(Search::look,reinterpret_cast<LPARAM>(&search));
+    return {search.found,other.found};
+}
+
 struct DesktopStream {
     Output output;
     Device device;
@@ -82,12 +135,12 @@ struct DesktopStream {
     explicit DesktopStream(Output o):output(o),device(output),features(device){
         source.open(device,output);
     }
-    void sample(HWND front){
+    void sample(Subject seen){
+        HWND front=seen.window;
         auto& desc=output.desc;
         auto guard=[&]{
             checkEnabled();
-            if(!safeDesktop()||GetForegroundWindow()!=front||
-               MonitorFromWindow(front,MONITOR_DEFAULTTONULL)!=desc.Monitor)throw runtime_error("system_busy");
+            if(!safeDesktop()||seen.screen!=desc.Monitor||subject()!=seen)throw runtime_error("system_busy");
             if(!Guard{desc.DesktopCoordinates}.isolated())throw runtime_error("shared_display");
         };
         guard();
@@ -123,8 +176,8 @@ void followDesktop(int seconds,int interval){
         checkEnabled();
         if(double left=next-ms();left>0){Sleep(DWORD(min(50.,ceil(left))));continue;}
         next=max(next+interval,ms()+interval/2.); // on the beat: a reader once a second would otherwise meet an old sample now and then
-        HWND front=GetForegroundWindow();
-        auto target=front?MonitorFromWindow(front,MONITOR_DEFAULTTONULL):nullptr;
+        auto seen=subject();
+        auto target=seen.screen;
         try{
             if(!stable.ready(target,ms()))throw runtime_error("switching");
             if(!safeDesktop())throw runtime_error("system_busy");
@@ -145,7 +198,7 @@ void followDesktop(int seconds,int interval){
                 }
             }
             if(!stream)throw runtime_error("display_changed");
-            stream->sample(front);
+            stream->sample(seen);
         }catch(runtime_error const& e){
             string code=e.what();
             if(code=="switching" && stream){

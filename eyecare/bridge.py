@@ -17,6 +17,8 @@ import threading
 import time
 from urllib.parse import urlparse
 
+from eyecare.core.beside import Beside, mix, mix_frames, share
+from eyecare.core.camera import AppEyes, Camera
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming
@@ -51,12 +53,18 @@ THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle
 SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
 MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix", "rest", "stamina", "actions")
+ASIDE_S = 10  # the other screen is read this much longer after the head turned back
+# Why an activity was recognised
+WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
+             "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
+             "看幻灯片": "大字标题和少量文字", "看视频": "画面一直在变，操作很少",
+             "修图设计": "大块画布，在用鼠标拖动"}
 # What "restore defaults" covers. The switches of single apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
     "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
-    "auto_dim", "dim_max", "dim_games",
+    "auto_dim", "dim_max", "dim_games", "camera_tips", "near_cm", "camera_scene",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -127,6 +135,12 @@ class HeadlessController:
 
         self.monitor = None
         self.capture_requested = False
+        self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
+        self.aside_monitor = None
+        self.aside_part = 0.  # how much of the looking goes there: 0, .5 or 1
+        self.aside_exe, self.aside_dpi = "", 96
+        self.aside_left = 0  # seconds since the head turned back
+        self.aside_health, self.aside_retry = Backoff(), 0.
         self.blind_s, self.blind_why = 0, ""  # how long the screen has not been read, and why
         self.retry_after = 0.0
         self.off_reason = "off"
@@ -138,6 +152,9 @@ class HeadlessController:
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
         self.dimming = Dimming()
+        self.camera = Camera()
+        self.camera_hold = ""  # why the camera is closed although it is switched on
+        self.app_eyes = AppEyes(history.get("app_eyes") if c["camera_apps"] else None)
         self.dimmer = self.backend.Dimmer() if (self.backend and not testing) else None
 
         self.window_id = None
@@ -307,6 +324,7 @@ class HeadlessController:
         self.highlights.reset()
         self.capture_requested = retry
         self.retry_after = self.capture_health.fail(time.monotonic()) if retry and not protected else 0.0
+        self._stop_aside()
         if self.monitor:
             try:
                 self.monitor.close()
@@ -316,6 +334,74 @@ class HeadlessController:
         self.signals.clear()
         self.off_reason = "off"
         self.signals.status = "采样关闭"
+
+    def _stop_aside(self):
+        if self.aside_monitor:
+            try:
+                self.aside_monitor.close()
+            except Exception:
+                pass
+        self.aside_monitor = None
+        self.aside.clear()
+        self.aside_part, self.aside_exe = 0., ""
+
+    def _look_aside(self, now, ctx, state):
+        """Read the other screen too while the camera sees the head turned to it. Without a camera nothing changes."""
+        c, cam, part = self.live.c, self.camera, 0.
+        allowed = (
+            c["camera"] and "side" in c["camera_cal"] and self.capture_requested and not self.probe_down
+            and not cam.testing and not self.live.rest and ctx in ELIGIBLE | {"video"}
+        )
+        if allowed and cam.presence == "here":
+            part = share(cam.now.get("side", "main"), state.primary if state else True)
+        self.aside_left = 0 if part else self.aside_left + 1
+        mono = time.monotonic()
+        if self.aside_monitor and not self.aside_monitor.running():
+            self._stop_aside()
+            self.aside_retry = self.aside_health.fail(mono)
+        if self.aside_monitor and (not allowed or self.aside_left > ASIDE_S):
+            self._stop_aside()
+        if part and not self.aside_monitor and mono >= self.aside_retry and not self.backend.capture_stopped():
+            try:
+                self.aside_monitor = self.backend.Monitor(c, beside=True)
+            except OSError:
+                self.aside_retry = self.aside_health.fail(mono)
+        if not self.aside_monitor:
+            self.aside_part = 0.
+            return
+        sample, owner = self.aside_monitor.sample(), self.aside_monitor.owner
+        self.aside_exe, self.aside_dpi = self.backend.owner_of(owner) if owner else ("", 96)
+        if self._off(self.aside_exe, "watch"):
+            sample = (0, None, "shared_display")
+        if sample[1]:
+            self.aside_health.success(mono)
+        self.aside.tick(sample, owner, self.live._is_night(now) or not daylight(c, now)[0],
+                        baseline=self.signals.text_baseline, dpi=self.aside_dpi, backlight=self._light())
+        self.aside_part = part if self.aside.known else 0.  # until it answers, the screen in use stands for both
+
+    def _in_view(self):
+        """(rates, frame) of what the eyes are on: the screen in use, the other one, or half of each."""
+        part, side = self.aside_part, self.aside
+        if part == 1:
+            return side.rates, side.cached
+        if part:
+            return mix(self.signals.rates, side.rates, part), mix_frames(self.signals.exposure, side.cached, part)
+        return self.signals.rates, self.signals.exposure
+
+    def _name_beside(self, wheel):
+        """What is going on over there. The hands stay with the window in front, so they say nothing about it."""
+        m, exe = self.live, self.aside_exe
+        if self.backend:
+            self.backend.count_game_keys(False)
+        kind = m.c["app_kinds"].get(exe)
+        if not exe or not self.aside.cached or self._off(exe, "watch") or kind == "游戏":
+            m.scenes.leave()
+            return None
+        if kind:
+            m.scenes.hold(kind)
+            return kind, "较强"
+        native = dict(code="写代码", pdf="读长文", video="看视频").get(category(exe, m.c))
+        return m.scenes.tick(self.aside.owner, exe, self.aside.cached, wheel=wheel, moving=self.aside.moving, native=native)
 
     def _allowed_shell(self):
         if self.backend is None:
@@ -359,14 +445,56 @@ class HeadlessController:
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
         if ctx == "missing" and not self.dimming.preview:
             return  # a second got lost, nothing changed on the screen
-        hold = ("off" if not c["auto_dim"] else "paused" if m.paused or ctx in ("locked", "sleep")
-                else "app" if self._off(exe, "dim") else "full" if full and not c["dim_games"] else "")
+        cam = self.camera
+        hold = ("off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep")
+                else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
         st = m.stamina_state()
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
-            page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level())
+            page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
+            room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
             self.dimmer.set(amount)
+
+    def _camera_wait(self, ctx, exe):
+        """Why the camera has to be closed at the moment, "" when it may run."""
+        m = self.live
+        off = m.c["app_off"]
+        if exe != OWN_EXE and "camera" in off.get(exe, ()):
+            return "app"
+        wanted = {app for app, what in off.items() if "camera_open" in what}
+        if wanted:
+            if self.backend and (m.t % 2 == 0 or self.camera_hold != "app"):
+                self.camera_running = wanted & self.backend.running_apps()
+            if getattr(self, "camera_running", None):
+                return "app"
+        if self.camera.testing:
+            return ""
+        return "paused" if m.paused else "locked" if ctx in ("locked", "sleep") else "rest" if m.rest else ""
+
+    def _watch_eyes(self, ctx, exe, active, state, front=""):
+        """Count the last report of the camera window, if there is one. `exe` is what is looked at, `front` the window in use."""
+        c, cam = self.live.c, self.camera
+        self.camera_hold = self._camera_wait(ctx, front or exe) if c["camera"] else "off"
+        if self.camera_hold:
+            if cam.now:
+                cam.clear()
+            return
+        frame = self._in_view()[1] if self.aside_part else self.signals.cached
+        cam.tick(
+            c, time.monotonic(), active=active, page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None,
+            monitor=self.backlight_level(), dimmed=self.dimming.shown,
+            text=frame.height if frame and frame.text >= .12 and not self.aside_part else None, dpi=getattr(state, "pitch", 0) or 0)
+        if c["camera_apps"] and cam.second and exe and exe != OWN_EXE and ctx in ELIGIBLE | GAMES | {"video", "busy"} and not self._off(exe, "watch"):
+            self.app_eyes.add(exe, *cam.second)
+
+    def camera_report(self, data):
+        """From the camera window, once a second. The answer says whether the camera may be open."""
+        with self.lock:
+            c = self.live.c
+            if c["camera"] and not self.camera_hold:
+                self.camera.report(data, time.monotonic())
+            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"])
 
     def persist(self):
         if self.testing:
@@ -379,7 +507,8 @@ class HeadlessController:
                     "signals": dict(self.signals.today),
                     "text_baseline": self.signals.text_baseline.snapshot(),
                     "game": dict(self.fight.counts),
-                },
+                }
+                | ({"app_eyes": self.app_eyes.rows} if self.live.c["camera_apps"] else {}),
             )
             self.last_save = self.live.t
         except OSError:
@@ -598,8 +727,13 @@ class HeadlessController:
 
         frame = self.signals.frame
         night = (now.hour - m.c["night_start"]) % 24 < (m.c["night_end"] - m.c["night_start"]) % 24
+        self._look_aside(now, ctx, state)
+        rates, exp_frame = self._in_view()
+        aside = self.aside_part == 1 and not own  # only the other screen is being looked at
+        if aside and self.aside_exe:
+            self.last_app = self.aside_exe
         if not own:
-            self.highlights.tick(now, night or not daylight(m.c, now)[0], self.signals.exposure if ctx in ELIGIBLE | {"video"} and not m.rest else None)
+            self.highlights.tick(now, night or not daylight(m.c, now)[0], exp_frame if ctx in ELIGIBLE | {"video"} and not m.rest else None)
         frame_moved = bool(frame and (frame.change > 0 or frame.cluster > 0))
         resumed = bool(active or (switched and window_id) or frame_moved)
         if ctx in GAMES and self.game_process:
@@ -651,23 +785,30 @@ class HeadlessController:
         else:
             self.return_active = 0
 
-        exp_frame = self.signals.exposure
         if self.backlight:
             self.backlight.look(window_id)
-        fine = None if own or m.rest or ctx == "assistant" else self._name_scene(ctx, exe, s, moving, exp_frame, pad)
+        fine = None if own or m.rest or ctx == "assistant" else (
+            self._name_beside(getattr(s, "scroll", 0) > 0) if aside else self._name_scene(ctx, exe, s, moving, self.signals.exposure, pad))
+        dense, small, dpi_seen = self.signals.last_dense, self.signals.last_small, dpi_now
+        if aside:
+            dpi_seen = self.aside_dpi
+            dense, small = self.signals.text_baseline.classify(exp_frame, dpi_seen)[:2] if exp_frame else (False, False)
         actively_typing = self.interruption.busy and (
             level == "high" or sum(k for k, _ in list(self.signals.recent)[-3:]) >= 1
         )
+        self._watch_eyes(ctx, self.aside_exe if aside else exe, active, state, front=exe)
+        cam = self.camera
         delivery = m.step(
             now, ctx, level, lambda: self.can_deliver(exe),
-            rates=self.signals.rates, resumed=resumed, game_exited=exited,
+            rates=rates, resumed=resumed, game_exited=exited,
             still=self.signals.still, effort=self.levels.effort, typing=actively_typing,
-            frame=exp_frame, boundary=boundary, dense=self.signals.last_dense,
-            active_input=active, scene=self.signals.scene,
+            frame=exp_frame, boundary=boundary, dense=dense,
+            active_input=active, scene=("未知", "不足", "") if aside else self.signals.scene,
             local_density=local_text_density(exp_frame) if exp_frame else 0.0,
-            logical_h=logical_height(exp_frame.height, dpi_now) if exp_frame else -1.0,
-            is_small=self.signals.last_small, wheel=bool(getattr(s, "scroll", 0) > 0),
+            logical_h=logical_height(exp_frame.height, dpi_seen) if exp_frame else -1.0,
+            is_small=small, wheel=bool(getattr(s, "scroll", 0) > 0),
             pad_engaged=bool(controller), quiet_s=self.interruption.quiet, fine=fine,
+            presence=cam.presence, camera=cam.load() if cam.parts else None,
         )
         if not own and m.ask_eyes(self.interruption.quiet):
             self._emit_event("checkin", "眼睛累吗？")
@@ -685,8 +826,11 @@ class HeadlessController:
             self.end_pending = False
         if previous > 0 and m.u.streak == 0:
             self.signals.round.clear()
+            cam.new_round()
+        if cam.presence and ctx in ELIGIBLE and self.can_deliver(exe) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold):
+            cam.next_tip()
 
-        self._dim(now, ctx, exe, frame, shell_state)
+        self._dim(now, ctx, exe, exp_frame if self.aside_part else frame, shell_state)
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -695,7 +839,7 @@ class HeadlessController:
         kb_s = (min(1, (fallback_slots / 20.0) ** 2.2 * 1.35) if fallback_slots > 0 else min(1, s.releases / 8 + s.clicks / 4 + mouse_s)) if s.valid else None
         pad_s = min(1, pad / 8) if pad >= 0 else None
         act_v = max((v for v in (kb_s, pad_s) if v is not None), default=None)
-        seen = exp_frame or self.signals.cached  # a sample a moment late is no gap in the picture
+        seen = exp_frame if aside else exp_frame or self.signals.cached  # a sample a moment late is no gap in the picture
         vals = [
             round(act_v, 3) if act_v is not None else None,
             round(seen.bright, 3) if seen else None,
@@ -708,7 +852,10 @@ class HeadlessController:
             self.history_60 = self.history_60[-60:]
 
         if not own:  # looking at our own window keeps the last app on show
-            self.last_scene_card = self._scene_card(ctx, exp_frame, dpi_now)
+            if aside:
+                self.last_scene_card = self._scene_beside(fine, exp_frame, dpi_seen)
+            else:
+                self.last_scene_card = self._scene_card(ctx, self.signals.exposure, dpi_now)
 
         if delivery and m.prompt:
             a = m.choice()
@@ -733,10 +880,7 @@ class HeadlessController:
             title, why = told, "你在设置里指定的"
         elif ctx in ELIGIBLE | {"video"} and sure != "弱":
             title = fine
-            why = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
-                   "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
-                   "看幻灯片": "大字标题和少量文字", "看视频": "画面一直在变，操作很少",
-                   "修图设计": "大块画布，在用鼠标拖动"}[fine]
+            why = WHY_SCENE[fine]
             if sure == "中":
                 why += "，不太确定"
         elif ctx == "video" or ctx == "busy" and self.watching:
@@ -749,12 +893,25 @@ class HeadlessController:
             unsure = ctx in ELIGIBLE and frame is not None
             title = self.signals.front if self.signals.front != "未知" else LABEL.get(ctx, "日常使用")
             why = "根据当前应用和操作判断" if not frame else "正在观察画面"
-        detail = ""
-        if frame and frame.height > 0:
-            detail = f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素"
-            if self.signals.text_baseline.ready:
-                detail += f"（你平时约 {self.signals.text_baseline.median_height:.0f}）"
+        detail = self._line_height(frame, dpi)
         return dict(title=title, evidence=why, unsure=unsure, can_correct=not told and (ctx in ELIGIBLE | {"video"} or self.watching), source=self.signals.status, detail=detail)
+
+    def _line_height(self, frame, dpi):
+        if not frame or frame.height <= 0:
+            return ""
+        usual = f"（你平时约 {self.signals.text_baseline.median_height:.0f}）" if self.signals.text_baseline.ready else ""
+        return f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素" + usual
+
+    def _scene_beside(self, fine, frame, dpi):
+        """The card while only the other screen is being looked at."""
+        told = self.aside_exe in self.live.c["app_kinds"]
+        card = dict(unsure=False, can_correct=bool(fine) and not told, source="另一块屏幕", detail=self._line_height(frame, dpi))
+        if self._off(self.aside_exe, "watch") or not frame:
+            return card | dict(title="在看另一块屏幕", evidence="那里没有可以分析的画面，只记用眼时间", detail="")
+        if not fine or fine[1] == "弱":
+            return card | dict(title="在看另一块屏幕", evidence="正在观察画面", unsure=True)
+        why = "你在设置里指定的" if told else WHY_SCENE[fine[0]] + ("，不太确定" if fine[1] == "中" else "")
+        return card | dict(title=fine[0], evidence=why)
 
     def reason(self):
         m = self.live
@@ -897,8 +1054,8 @@ class HeadlessController:
                     return dict(ok=False, error="app or kind")
                 kinds = {k: v for k, v in m.c["app_kinds"].items() if k != app}
                 m.change_settings(deepcopy(m.c) | dict(app_kinds=kinds | {app: kind} if kind else kinds))
-                if self.monitor:
-                    self._stop_monitor(retry=True, protected=True)  # comes back at once, knowing which apps are games now
+                if self.monitor or self.aside_monitor:
+                    self._stop_monitor(retry=self.capture_requested, protected=True)  # comes back at once, knowing which apps are games now
                 if app == self.last_app and kind and self.last_scene_card:
                     self.last_scene_card = self.last_scene_card | dict(
                         title=kind, evidence="你在设置里指定的", unsure=False, can_correct=False, pin="")
@@ -915,14 +1072,24 @@ class HeadlessController:
                 if off is None:
                     change["app_kinds"] = {k: v for k, v in m.c["app_kinds"].items() if k != app}  # nothing special about it any more
                 m.change_settings(deepcopy(m.c) | change)
-                if self.monitor:
-                    self._stop_monitor(retry=True, protected=True)  # comes back at once, knowing what to leave out
+                if self.monitor or self.aside_monitor:
+                    self._stop_monitor(retry=self.capture_requested, protected=True)  # comes back at once, knowing what to leave out
                 if not self.testing:
                     save(self.pref_path, m.c)
                 self.persist()
                 return dict(ok=True, app=app)
             elif action == "preview_dim":
                 self.dimming.preview = PREVIEW_S
+                return dict(ok=True)
+            elif action == "camera_testing":  # a calibration runs: no dimming, no holds, for this many seconds
+                self.camera.testing = max(0, min(120, int(p.get("seconds", 60))))
+                return dict(ok=True)
+            elif action == "camera_tip_done":
+                self.camera.tip = None
+                return dict(ok=True)
+            elif action == "camera_apps_clear":
+                self.app_eyes = AppEyes()
+                self.persist()
                 return dict(ok=True)
             elif action == "checkin":
                 if p.get("answer") is None:
@@ -954,6 +1121,10 @@ class HeadlessController:
                 new_c.update(updates)
                 validate(new_c)
                 m.change_settings(new_c)
+                if not new_c["camera"]:
+                    self.camera = Camera()
+                if not new_c["camera_apps"]:
+                    self.app_eyes = AppEyes()  # switched off means gone, not only hidden
                 if "startup" in updates:
                     self._set_startup(new_c["startup"])
                 if not self.testing:
@@ -1185,6 +1356,10 @@ class HeadlessController:
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why,
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
+                camera=self.camera.snapshot() | dict(
+                    on=m.c["camera"], hold=self.camera_hold,
+                    apps=self.app_eyes.table() if m.c["camera_apps"] else [],
+                ),
                 desk=dict(
                     theme=self.desk.data["theme"],
                     vista=self.desk.data["vista"],
@@ -1290,7 +1465,9 @@ def make_handler(ctrl, token):
             except ValueError:
                 self._send_json(400, dict(error="invalid_json"))
                 return
-            if path == "/api/action":
+            if path == "/api/camera":
+                self._send_json(200, ctrl.camera_report(data))
+            elif path == "/api/action":
                 act = str(data.get("action", ""))
                 res = ctrl.perform(act, data.get("payload", data))
                 self._send_json(200, res | dict(state=ctrl.state_snapshot()))

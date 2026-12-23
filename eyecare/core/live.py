@@ -3,6 +3,7 @@ from datetime import timedelta
 import json
 import math
 from eyecare.core.config import ROOT, read
+from eyecare.core.camera import AWAY_S
 from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
 from eyecare.core.daylight import CITY_ZONE, options
 from eyecare.core.habits import Habits
@@ -38,6 +39,7 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
+             camera=False,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
              lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
@@ -154,6 +156,7 @@ class Live:
         self.rest_threshold_x=None
         self.rest_load_ratio=1.0
         self.idle_away_s=0
+        self.gone=False  # this absence was seen by the camera, not guessed from a still mouse
         self.idle_after_game=False
         self.away_run_s=0
         self.pending_return=None
@@ -338,7 +341,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0,fine=None):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0,fine=None,presence="",camera=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -361,9 +364,11 @@ class Live:
             self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app else self.calm+elapsed
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
+        gone=presence=="away" and not self.rest  # the camera sees an empty chair
+        if presence=="here":still=0  # somebody is looking, however little moves: a page being read
         # An outage cannot prove that an already idle viewer has returned.
-        hold=bool(limit and self.u.idle_paused and resumed is False and ctx in ELIGIBLE|{"missing","unknown"})
-        self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest)
+        hold=bool(limit and self.u.idle_paused and resumed is False and presence!="here" and ctx in ELIGIBLE|{"missing","unknown"})
+        self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest) or gone
         if self.rest and (long_gap or ctx in ("sleep","locked")):
             self.action("interrupt",max(0,self.t-elapsed-self.rest[1]))
         if self.rest:
@@ -376,19 +381,24 @@ class Live:
             return False
         if long_gap:self.u.away=threshold-1
         idle=hold or self.still_wait and still>=limit
+        idle=idle or gone
         if self.paused:idle=False  # a pause is not an absence; the round is frozen further down
         # Tier 2 natural rest: track unlocked idle duration; ask on return instead of assuming away from phone.
         if idle:
+            if gone and not self.gone:self.idle_away_s+=AWAY_S  # what it took to be sure
+            self.gone=self.gone or gone
             if elapsed==1:self.idle_away_s+=1
             if self.game_session.duration_s>=600:self.idle_after_game=True
         elif self.idle_away_s>0:
             if ctx in ELIGIBLE:
-                gate=180 if self.idle_after_game else self.c.get("return_prompt_s",300)
+                gate=self.c["effective_break_s"] if self.gone else 180 if self.idle_after_game else self.c.get("return_prompt_s",300)
                 if gate and self.idle_away_s>=gate and (self.u.streak>=300 or self.u.debt>=60 or self.idle_after_game):
-                    self.pending_return=dict(seconds=self.idle_away_s,post_game=self.idle_after_game)
+                    self.pending_return=dict(seconds=self.idle_away_s,post_game=self.idle_after_game,seen=self.gone)
                 self.idle_away_s=0
+                self.gone=False
                 self.idle_after_game=False
             elif ctx in ("locked","sleep"):
+                self.gone=False
                 self.idle_away_s=0
                 self.idle_after_game=False
         # Tier 1 + Tier 4 natural rest: track verified lock/display-off runs for partial micro-break recovery.
@@ -407,18 +417,18 @@ class Live:
         visual_context=ctx in ELIGIBLE|{"video","immersive","busy","assistant"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
-        before=load_seconds(self.u,self.c)
+        before=load_seconds(self.u,self.c)-self.u.camera_s  # the records stay what they are without a camera
         before_vis=self.visual_bonus
         before_dims=self.u.dimensions()
         when=self.u.now
         is_night=self._is_night(when)
         idle=idle or self.paused
         reset=self.u.tick(ctx,level,self.c,idle=idle,rates=self.habits.scale(rates,self.c["visual_percent"]/100*self.checkin.gain),
-                          effort=effort*self.habits.weights["input"],track_debt=bool(self.active))
+                          effort=effort*self.habits.weights["input"],track_debt=bool(self.active),camera=camera)
         if self.paused:self.u.idle_paused=False
         after_dims=self.u.dimensions()
         deltas={k:max(0.0,after_dims[k]-before_dims[k]) for k in after_dims} if not reset else {}
-        self.archive.second(when,max(0.0,load_seconds(self.u,self.c)-before) if not reset else 0,
+        self.archive.second(when,max(0.0,load_seconds(self.u,self.c)-self.u.camera_s-before) if not reset else 0,
                             idle,reset,frame if elapsed==1 else None,dense=dense,night=is_night)
         self.archive.advance(now)
         # Update local TaskClassifier (Markov-smoothed) & Timeline segment.

@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
+from eyecare.core.camera import valid_cal
 from eyecare.core.daylight import ZONES, options
 from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.focus import LABEL, classify
@@ -11,8 +12,8 @@ AWAY = {"locked", "sleep", "rest"}
 SAFE = {"desktop", "pdf", "code", "other"}
 
 
-# What can be switched off for a single app. "camera" is kept for later and not offered yet.
-APP_OFF = ("remind", "watch", "dim", "camera")
+# What can be switched off for a single app: "camera" while it is in front, "camera_open" as long as it runs.
+APP_OFF = ("remind", "watch", "dim", "camera", "camera_open")
 
 
 def validate(c):
@@ -43,6 +44,9 @@ def validate(c):
         raise ValueError("app_off")
     if not 10 <= c.get("dim_max", DIM_MAX) <= DIM_MAX or not all(type(c.get(k, False)) is bool for k in ("auto_dim", "dim_games")):
         raise ValueError("dim")
+    if not all(type(c.get(k, False)) is bool for k in ("camera", "camera_tips", "camera_scene", "camera_apps")) \
+            or not 30 <= c.get("near_cm", 45) <= 70 or not valid_cal(c.get("camera_cal", {})):
+        raise ValueError("camera")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
         raise ValueError("ambiguous or invalid app mapping")
@@ -95,6 +99,7 @@ class Usage:
     input_s: float = 0
     daily_s: float = 0
     visual: dict = field(default_factory=dict)
+    camera_s: float = 0  # what the camera added or took away; may be negative
     idle_paused: bool = False
     away_reset: int = 0
     debt: float = 0.0
@@ -103,7 +108,7 @@ class Usage:
 
     def reset_round(self):
         self.streak = self.high = self.late = 0
-        self.input_s = self.daily_s = 0
+        self.input_s = self.daily_s = self.camera_s = 0
         self.relief_s = 0.0
         self.visual.clear()
         self.gap = self.idle_paused = False
@@ -111,7 +116,7 @@ class Usage:
     def contributions(self):
         return dict(base_s=self.streak, daily_s=self.daily_s, input_s=self.input_s,
                     **{"visual_"+k+"_s": self.visual.get(k,0)
-                       for k in ("bright","detail","motion","color")})
+                       for k in ("bright","detail","motion","color")}, camera_s=max(0,self.camera_s))
 
     def dimensions(self):
         return dict(
@@ -135,7 +140,7 @@ class Usage:
             return best
         return "cumulative" if self.streak > 0 else None
 
-    def tick(self, ctx, intensity, c, *, idle=False, rates=None, effort=None, track_debt=False):
+    def tick(self, ctx, intensity, c, *, idle=False, rates=None, effort=None, track_debt=False, camera=None):
         # Credit [now, now+1) once regardless of display count.
         self.idle_paused = idle
         if ctx in AWAY:
@@ -160,6 +165,9 @@ class Usage:
                 for key,rate in (rates or {}).items():
                     self.visual[key] = self.visual.get(key,0) + rate
                     vsum += rate
+                if camera:
+                    weight, rate = camera
+                    self.camera_s += weight*(rate-eff*c["input_bonus"]-vsum)  # its share of the opinion replaces as much of the rest
                 if track_debt and self.streak > c["adaptive_s"]:
                     # Deep fatigue debt builds slowly when pushing significantly past target.
                     debt_rate = 0.06 + 0.08 * eff + 0.08 * min(1.0, vsum / 0.3)
@@ -186,7 +194,7 @@ class Usage:
 
 def load_seconds(u,c,*,inputs=True,visual_seconds=None):
     visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
-    raw = u.streak + u.daily_s + (u.input_s if inputs else 0) + visual
+    raw = u.streak + u.daily_s + (u.input_s if inputs else 0) + visual + u.camera_s
     return max(0.0, raw - u.relief_s)
 
 

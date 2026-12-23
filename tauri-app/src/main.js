@@ -29,6 +29,7 @@ import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
 import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
+import { cameraCard, cameraClick, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -1014,7 +1015,7 @@ function updateBanners(state) {
   if (live.pending_return) {
     const mins = Math.max(1, Math.round(live.pending_return.away_s / 60));
     setHTML(retEl, `
-      <span>刚才约 <b>${mins} 分钟</b> 没操作电脑，是去休息了吗？</span>
+      ${live.pending_return.seen ? `<span>你离开了约 <b>${mins} 分钟</b>，去放松眼睛了吗？</span>` : `<span>刚才约 <b>${mins} 分钟</b> 没操作电脑，是去休息了吗？</span>`}
       <div style="display:flex;gap:6px;flex-shrink:0;">
         <button class="btn-primary" data-ret="yes" style="padding:5px 11px;font-size:12px;">刚休息过</button>
         <button class="btn-ghost" data-ret="no" style="padding:5px 10px;font-size:12px;">在看手机</button>
@@ -1638,9 +1639,11 @@ function renderSettingsView(state) {
         </div>
       </section>
 
+      ${cameraCard(state, { stepField, checkField })}
+
       <section class="desk-card wide-card">
         <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
-        <div class="scene-sub" style="margin-bottom:4px;">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。</div>
+        <div class="scene-sub" style="margin-bottom:4px;">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
         <div class="scene-sub" style="margin-bottom:4px;">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         <div id="off-list"></div>
         <div class="kind-add">
@@ -1672,6 +1675,7 @@ function renderSettingsView(state) {
 
   renderApps(c);
   showDimming(state);
+  patchCamera(state);
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
   });
@@ -1693,6 +1697,8 @@ function renderSettingsView(state) {
 
   host.onchange = async (ev) => {
     if (ev.target.dataset.kindOf) return setKind(ev.target.dataset.kindOf, ev.target.value);
+    const eye = ev.target.dataset.offEye;
+    if (eye) return setOff(eye, [...(ui.state.config.app_off?.[eye] || []).filter((k) => !k.startsWith("camera")), ...(ev.target.value ? [ev.target.value] : [])]);
     if (ev.target.id.startsWith("cfg-") && ev.target.id !== "cfg-sound_preset") saveSettings();
   };
   document.getElementById("off-app").addEventListener("keydown", (ev) => {
@@ -1731,6 +1737,7 @@ function renderSettingsView(state) {
       }
       return;
     }
+    if (await cameraClick(ev, { state: () => ui.state, dispatch }, () => renderSettingsView(ui.state))) return;
     const spare = ev.target.closest("[data-off-switch]");
     if (spare) {
       const app = spare.closest("[data-off-of]").dataset.offOf;
@@ -1825,12 +1832,12 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_tips", "camera_scene", "camera_apps"];
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
     ...Object.fromEntries(["strategy", "pom_remind", "zone", "backlight"].map((k) => [k, el(k).value])),
-    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max"].map((k) => [k, num(k)])),
+    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max", "near_cm"].map((k) => [k, num(k)])),
     fps: Number(el("fps").value),
     adaptive_s: target,
     fixed_s: target,
@@ -1857,6 +1864,7 @@ function settingsNote(text) {
 }
 
 // What can be switched off for one app, in the order shown.
+const EYE = [["", "摄像头照常"], ["camera", "在前台时关摄像头"], ["camera_open", "开着就关摄像头"]];
 const OFF = [["remind", "不提醒"], ["watch", "不检测"], ["dim", "不调亮度"]];
 
 async function setApp(action, payload) {
@@ -1892,6 +1900,7 @@ function renderApps(c) {
         <span class="kind-set">
           <select data-kind-of="${esc(app)}" aria-label="${esc(app)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
           ${OFF.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
+          <select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>
           <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(app)}">×</button>
         </span>
       </div>`)
@@ -1955,6 +1964,7 @@ function applyState(state) {
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
   showDimming(state);
+  patchCamera(state);
   arrange(state);
   if (ui.theme !== theme) {
     ui.theme = theme;
@@ -1973,12 +1983,15 @@ function applyState(state) {
   }
 
   if (ui.inTauri) {
+    followCamera(state);
     const cueKey = state.live.prompt
       ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
       : state.live.pending_return
       ? `r:${state.live.pending_return.away_s}`
       : state.live.checkin
       ? "c"
+      : state.camera?.tip
+      ? `t:${state.camera.tip.id}`
       : "";
     if (cueKey !== ui.lastCueKey) {
       ui.lastCueKey = cueKey;

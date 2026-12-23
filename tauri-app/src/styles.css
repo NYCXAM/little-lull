@@ -1977,3 +1977,38 @@ body.can-immerse .hero-map { cursor: pointer; }
 @keyframes tourIn { from { opacity: 0; transform: translateY(9px); } }
 .no-motion .tour *, .no-motion .tour { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .tour * { animation: none !important; transition: none !important; } }
+
+/* ---- The optional camera ---- */
+.cam-top { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 16px; align-items: center; margin-bottom: 8px; }
+.cam-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; }
+.cam-row .cam-cm { width: 78px; }
+.cam-problem { color: var(--accent); }
+.cam-problem:empty { display: none; }
+.cam-picture { display: block; width: 100%; max-width: 360px; }
+.cam-room rect { fill: var(--wash); stroke: var(--line); }
+.cam-screen { fill: var(--accent); }
+.cam-stand, .cam-lamp path:first-child { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; fill: none; }
+.cam-lens { fill: var(--ink); }
+.cam-lamp path:nth-child(2) { fill: var(--muted); }
+.cam-glow { fill: #ffd98a; opacity: 0.4; animation: camGlow 9s ease-in-out infinite; }
+.cam-head { transform: translateX(200px); animation: camLean 9s ease-in-out infinite; }
+.cam-head > circle, .cam-head > path:not(.cam-line) { fill: color-mix(in srgb, var(--accent) 34%, var(--paper)); }
+.cam-line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 5; }
+.cam-eye { transform-origin: -13px 45px; animation: camBlink 3s linear infinite; }
+.cam-eye ellipse { fill: #fff; }
+.cam-eye circle { fill: #26323a; }
+@keyframes camLean { 0%, 30%, 100% { transform: translateX(200px); } 45%, 62% { transform: translateX(150px); } }
+@keyframes camBlink { 0%, 90%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.08); } }
+@keyframes camGlow { 0%, 66%, 100% { opacity: 0.4; } 76%, 92% { opacity: 0; } }
+.no-motion .cam-picture * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cam-picture * { animation: none; } }
+.cam-more { margin-top: 10px; font-size: 12.5px; }
+.cam-more summary { cursor: pointer; font-weight: 600; }
+.cam-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; line-height: 1.5; }
+.cam-table :is(th, td) { text-align: left; vertical-align: top; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+.cam-table th { font-weight: 600; }
+.cam-links { margin: 8px 0 0; padding-left: 18px; line-height: 1.8; }
+.cam-links a { color: var(--accent); margin-right: 8px; }
+.cam-links span { color: var(--muted); }
+.cam-cal { z-index: 80; }
+@media (max-width: 760px) { .cam-top { grid-template-columns: 1fr; } }

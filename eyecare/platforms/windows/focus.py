@@ -1,7 +1,7 @@
 """Read only foreground and visible process basenames."""
 from pathlib import PureWindowsPath
 
-def _window_exe(hwnd=None):
+def window_exe(hwnd=None):
     import ctypes as c
     from ctypes import wintypes as w
     user = c.WinDLL("user32")
@@ -34,7 +34,31 @@ def _window_exe(hwnd=None):
         close(handle)
 
 def foreground_exe():
-    return _window_exe()
+    return window_exe()
+
+
+def running_apps():
+    """Names of all running programs, with or without a window."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    class Entry(c.Structure):
+        _fields_=[("size",w.DWORD),("usage",w.DWORD),("pid",w.DWORD),("heap",c.c_size_t),("module",w.DWORD),
+                  ("threads",w.DWORD),("parent",w.DWORD),("priority",w.LONG),("flags",w.DWORD),("name",w.WCHAR*260)]
+    kernel=c.WinDLL("kernel32")
+    kernel.CreateToolhelp32Snapshot.restype=w.HANDLE
+    for name in ("Process32FirstW","Process32NextW"):getattr(kernel,name).argtypes=(w.HANDLE,c.POINTER(Entry))
+    kernel.CloseHandle.argtypes=(w.HANDLE,)
+    handle=kernel.CreateToolhelp32Snapshot(2,0)
+    if handle in (None,w.HANDLE(-1).value):return set()
+    entry,names=Entry(),set()
+    entry.size=c.sizeof(entry)
+    try:
+        more=kernel.Process32FirstW(handle,c.byref(entry))
+        while more:
+            names.add(entry.name.casefold())
+            more=kernel.Process32NextW(handle,c.byref(entry))
+    finally:kernel.CloseHandle(handle)
+    return names
 
 
 def open_apps():
@@ -52,7 +76,7 @@ def open_apps():
         pid=w.DWORD()
         user.GetWindowThreadProcessId(handle,c.byref(pid))
         if pid.value==os.getpid():return True
-        name=_window_exe(hwnd)
+        name=window_exe(hwnd)
         if name.endswith(".exe") and name not in {"shellexperiencehost.exe","startmenuexperiencehost.exe"}:
             names.add(name)
         return True

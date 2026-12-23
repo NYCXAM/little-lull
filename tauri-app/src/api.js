@@ -107,10 +107,26 @@ export async function fetchOpenApps() {
   }
 }
 
+/** One second of the camera, in numbers (eye.js). The answer says whether it may stay open; null when nobody answers. */
+export async function reportEyes(told) {
+  try {
+    if (!_bridge.ready) await initBridge(0);
+    const res = await fetch(`${_bridge.baseUrl}/api/camera`, { method: "POST", headers: headers(), body: JSON.stringify(told) });
+    if (res.ok) return await res.json();
+  } catch { /* it is starting again, perhaps on another port */ }
+  _bridge.ready = false;
+  return null;
+}
+
 /** The windows tell each other about changes, so none has to wait for its next poll. */
 const bus = new BroadcastChannel("eyecare");
+bus.unref?.(); // in Node, where the tests run, it would keep the process alive
 export const tellPeers = (msg) => bus.postMessage(msg);
-export const onPeer = (fn) => bus.addEventListener("message", (ev) => fn(ev.data));
+export function onPeer(fn) {
+  const hear = (ev) => fn(ev.data);
+  bus.addEventListener("message", hear);
+  return () => bus.removeEventListener("message", hear);
+}
 
 export async function performAction(action, payload = {}) {
   const live = await isTauri();
@@ -231,6 +247,7 @@ function buildDemoState() {
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
     dim: { amount: 0, state: "off", why: [], problem: "" },
+    camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: [] },
     desk: {
       theme: 4,
       vista: "",

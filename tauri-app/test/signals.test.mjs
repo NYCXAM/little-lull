@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Distance, Presence, Screens, Dark, roomLight, roomInScreens } from "./signals.js";
+import { Blinks, Distance, Presence, Screens, Dark, roomLight, roomInScreens } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {

@@ -1,0 +1,267 @@
+"""What an optional camera adds, from one small report of numbers a second.
+
+The pictures stay in the window that opens the camera (tauri-app/src/eye.js); not one reaches this process.
+Reports are used and dropped. Kept on disk are only the calibration and, if the user asks for it, sums per app.
+"""
+from collections import deque
+from math import atan, degrees
+from statistics import median
+
+from eyecare.core.vision import unit
+
+STALE_S = 5  # no report for this long: carry on without the camera
+AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
+WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the hands keep the rest
+SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
+SMALL_TEXT = 22  # minutes of arc from the top to the bottom of a line. Below it capitals are under 16, the usual minimum
+SIDES = ("main", "both", "second")
+STATES = ("off", "starting", "on", "denied", "busy", "missing", "failed")
+CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1))
+# How long something must last before it is worth a word, and how long until the same is said again.
+TIPS = dict(font=(20, 1200), near=(30, 600), head=(60, 900), lamp=(180, 3600))
+TIP_S = 12
+
+
+def valid_cal(cal):
+    return type(cal) is dict and all(
+        k in CAL and type(v) in (int, float) and CAL[k][0] <= v <= CAL[k][1] for k, v in cal.items())
+
+
+def arc_minutes(pixels, dpi, cm):
+    """How large something on the screen looks from where the eyes are."""
+    return degrees(2 * atan(pixels / dpi * 2.54 / 2 / cm)) * 60
+
+
+def _number(value, low, high):
+    return min(high, max(low, float(value))) if type(value) in (int, float) and value == value else None
+
+
+class Camera:
+    def __init__(self):
+        self.said = {}  # tip -> when it was last given
+        self.tip = None
+        self.tips = 0
+        self.t = 0
+        self.testing = 0  # seconds left of a calibration: dimming and the holds wait
+        self.clear()
+
+    def clear(self):
+        """Nothing is known, as after switching the camera off."""
+        self.now, self.at = {}, None
+        self.presence = ""  # here, head (somebody there, no face in the picture), away, or "" when unknown
+        self.seen = self.unseen = self.still = 0
+        self.lids = deque(maxlen=240)  # (blinks, share of the second the lids were readable)
+        self.cm = None
+        self.room = None  # 0 dark to 1 as light as at the calibration, None while not measured
+        self.dark_s = 0
+        self.held = {}
+        self.parts = {}
+        self.second = None  # (blinks, readable seconds, centimetres) of this tick, for the sums per app
+        self.new_round()
+
+    def new_round(self):
+        self.first, self.last = deque(maxlen=240), deque(maxlen=90)  # distances at the start of the round, and lately
+
+    def report(self, data, mono):
+        """One second as the camera window saw it. Anything unexpected in it counts as not seen."""
+        d = data if type(data) is dict else {}
+        left = self.now  # what no tick has counted yet
+        self.now = dict(
+            state=d["state"] if d.get("state") in STATES else "failed",
+            face=_number(d.get("face"), 0, 1) or 0., moving=_number(d.get("moving"), 0, 1) or 0.,
+            blinks=int(_number(d.get("blinks"), 0, 5) or 0) + left.get("blinks", 0),
+            eyes=(_number(d.get("eyes"), 0, 1) or 0.) + left.get("eyes", 0.),
+            cm=_number(d.get("cm"), 15, 200), luma=_number(d.get("luma"), 0, 255), room=_number(d.get("room"), 0, 255),
+            side=d["side"] if d.get("side") in SIDES else "main", dark=d.get("dark") is True,
+        )
+        if self.now["room"] is None:
+            self.now["room"] = left.get("room")
+        self.at = mono
+
+    @property
+    def state(self):
+        return self.now.get("state", "off")
+
+    @property
+    def rate(self):
+        """Blinks a minute over the last minutes; None until the lids were in view for ninety seconds."""
+        seen = sum(e for _, e in self.lids)
+        return sum(b for b, _ in self.lids) * 60 / seen if seen >= 90 else None
+
+    @property
+    def closer(self):
+        """By what share of the distance the eyes came nearer during this round."""
+        if len(self.first) < 120 or len(self.last) < 60:
+            return None
+        start = median(self.first)
+        return (start - median(self.last)) / start
+
+    @property
+    def side(self):
+        return self.now.get("side", "main") if self.presence == "here" else "main"
+
+    @property
+    def dark(self):
+        """The light is off. Waits a moment, so that a hand before the lens is not a night."""
+        return self.dark_s >= 6
+
+    def tick(self, c, mono, *, active, page=None, monitor=None, dimmed=0., text=None, dpi=0):
+        """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one."""
+        self.t += 1
+        self.testing = max(0, self.testing - 1)
+        if self.tip and self.t - self.tip["t"] >= TIP_S:
+            self.tip = None
+        if self.at is None or mono - self.at > STALE_S or self.state != "on":
+            tips = self.said, self.tip, self.tips, self.t, self.testing
+            state = self.state if self.at is not None and mono - self.at <= STALE_S else "off"
+            self.clear()
+            self.said, self.tip, self.tips, self.t, self.testing = tips
+            self.now = dict(state=state)
+            return
+        r, cal = self.now, c["camera_cal"]
+        self._look(r, active)
+        here = self.presence == "here"
+        self.second = None
+        if here:
+            self.second = r["blinks"], r["eyes"], r["cm"]
+            self.lids.append((r["blinks"], r["eyes"]))
+            if r["cm"]:
+                self.cm = r["cm"] if self.cm is None else self.cm + .3 * (r["cm"] - self.cm)
+                (self.first if len(self.first) < 240 else self.last).append(r["cm"])
+        shining = (SCREEN if page is None else page) * (1 if monitor is None else monitor) * (1 - dimmed)
+        self._light(r, cal, shining, monitor)
+        self.parts = self._parts(shining) if here else {}
+        r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
+        r["room"] = None
+        if self.testing or not c["camera_tips"]:
+            self.held.clear()
+        else:
+            self._tips(c, cal, here, shining, text, dpi)
+
+    def _look(self, r, active):
+        if r["face"] >= .3:
+            self.presence, self.unseen, self.still = "here", 0, 0
+            self.seen += 1
+            return
+        self.unseen += 1
+        if self.seen < 5 or r["luma"] is not None and r["luma"] < 2:
+            self.presence = ""  # never saw a face, or the lens is covered: no reason to think that anybody left
+            return
+        if active or r["moving"] >= .02 and self.presence != "away":  # somebody walking past an empty chair is not a return
+            self.still = 0
+        else:
+            self.still += 1
+        if self.still >= AWAY_S:
+            self.presence = "away"
+        elif self.unseen >= AWAY_S and (self.presence != "away" or active):
+            self.presence = "head"
+
+    def _light(self, r, cal, shining, monitor):
+        if r["room"] is not None and cal.get("white", 0) > cal.get("black", 0):
+            # Take away what this screen itself throws into the room, then compare with the calibration.
+            screen = (cal["white"] - cal["black"]) * shining / max(.1, cal.get("level", 1) if monitor is not None else 1)
+            part = max(0., r["room"] - screen) / max(1., cal["black"])
+            level = unit((part - .15) / .6)
+            self.room = level if self.room is None else (self.room + level) / 2
+        off = r["dark"] or self.room is not None and self.room < .2
+        self.dark_s = min(9, self.dark_s + 1) if off else max(0, self.dark_s - 1)
+
+    def lit(self):
+        """The room as `room` above, or a guess from a lamp that went out."""
+        return self.room if self.room is not None else .1 if self.dark else None
+
+    def _parts(self, shining):
+        """Signs of strain, 0 none, .5 ordinary, 1 much. Only what was measured is in the list."""
+        parts, lit = {}, self.lit()
+        if self.rate is not None:
+            parts["blink"] = unit((19 - self.rate) / 14)
+        if self.cm is not None:
+            parts["near"] = unit((72 - self.cm) / 32)
+        if self.closer is not None:
+            parts["closer"] = .35 + .65 * unit(self.closer / .2)
+        if lit is not None:
+            parts["light"] = .3 + .7 * (1 - lit) * unit(shining / .5)
+        return parts
+
+    SHARE = dict(blink=.35, near=.25, closer=.15, light=.25)
+
+    def strain(self):
+        """(how strained, how much of it was measured)"""
+        sure = sum(self.SHARE[k] for k in self.parts)
+        return (sum(v * self.SHARE[k] for k, v in self.parts.items()) / sure if sure else .5), sure
+
+    def load(self):
+        """(weight, extra load a second) for the estimate. An ordinary face gives what an ordinary page does, so that
+        the camera moves the reminder both ways instead of only bringing it forward. What it cannot see has no say."""
+        strain, sure = self.strain()
+        return WEIGHT * sure, 1.2 * strain - .35
+
+    def why(self):
+        """What stands out, strongest first."""
+        words = dict(blink="眨眼偏少", near="离屏幕偏近", closer="越坐越近", light="房间比屏幕暗很多")
+        return [words[k] for k, v in sorted(self.parts.items(), key=lambda kv: -kv[1]) if v >= .7]
+
+    def _tips(self, c, cal, here, shining, text, dpi):
+        usual = cal.get("cm", 60)
+        near = here and self.cm is not None and self.cm < c["near_cm"]
+        leaning = here and self.cm is not None and self.cm < .88 * usual
+        small = bool(text and text > 0 and dpi and arc_minutes(text, dpi, usual) < SMALL_TEXT)
+        lit = self.lit()
+        now = dict(font=leaning and small, near=near and not small, head=self.presence == "head",
+                   lamp=here and lit is not None and lit < .3 and shining >= .4)
+        for kind, on in now.items():
+            self.held[kind] = self.held.get(kind, 0) + 1 if on else max(0, self.held.get(kind, 0) - 3)
+
+    def next_tip(self):
+        """Something to say now, if anything is due. The caller makes sure that it does not disturb."""
+        if self.tip:
+            return None
+        for kind, (after, again) in TIPS.items():
+            if self.held.get(kind, 0) >= after and self.t - self.said.get(kind, -again) >= again:
+                self.tips += 1
+                self.said[kind] = self.t
+                self.held[kind] = 0
+                self.tip = dict(id=self.tips, kind=kind, cm=round(self.cm) if self.cm else None, t=self.t)
+                return self.tip
+        return None
+
+    def snapshot(self):
+        return dict(
+            state=self.state, presence=self.presence, side=self.side, cm=round(self.cm) if self.cm else None,
+            rate=None if self.rate is None else round(self.rate), room=None if self.room is None else round(self.room, 2),
+            dark=self.dark, closer=None if self.closer is None else round(self.closer, 2), why=self.why(),
+            tip=self.tip and {k: self.tip[k] for k in ("id", "kind", "cm")},
+        )
+
+
+class AppEyes:
+    """Which app is hardest on the eyes: sums per app, kept only while the user wants them."""
+    READY_S = 600
+    MOST = 60
+
+    def __init__(self, saved=None):
+        self.rows = {}  # program -> [seconds, seconds with readable lids, blinks, seconds with a distance, centimetres]
+        for app, row in (saved.items() if type(saved) is dict else ()):
+            if type(row) is list and len(row) == 5 and all(type(v) in (int, float) and v >= 0 for v in row):
+                self.rows[app] = row
+
+    def add(self, app, blinks, eyes, cm):
+        row = self.rows.setdefault(app, [0, 0., 0, 0, 0.])
+        for i, v in enumerate((1, eyes, blinks, int(bool(cm)), cm or 0)):
+            row[i] = round(row[i] + v, 1)
+        if len(self.rows) > self.MOST:
+            del self.rows[min(self.rows, key=lambda k: self.rows[k][0] if k != app else 1e9)]
+
+    def table(self):
+        """The apps used for ten minutes or more, hardest first, each next to the average of all."""
+        rows = {k: v for k, v in self.rows.items() if v[0] >= self.READY_S and v[1] >= self.READY_S / 3}
+        if not rows:
+            return []
+        rate = sum(v[2] for v in rows.values()) * 60 / sum(v[1] for v in rows.values())
+        far = sum(v[4] for v in rows.values()) / max(1, sum(v[3] for v in rows.values()))
+        out = []
+        for app, (seconds, eyes, blinks, n, total) in rows.items():
+            mine, cm = blinks * 60 / eyes, total / n if n else None
+            cost = (1 - mine / rate if rate else 0) + (1 - cm / far if cm and far else 0)
+            out.append(dict(app=app, minutes=round(seconds / 60), rate=round(mine), cm=cm and round(cm), cost=round(cost, 2)))
+        return sorted(out, key=lambda r: -r["cost"])

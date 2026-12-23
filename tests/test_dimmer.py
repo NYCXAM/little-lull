@@ -33,9 +33,14 @@ class Wanted(unittest.TestCase):
         self.assertLess(self.need(night=True, page=.1), .6 * self.need(night=True))
         self.assertLess(self.need(night=True, monitor=.1), .5 * self.need(night=True))
 
-    def test_a_measured_room_replaces_the_clock(self):
-        self.assertEqual(self.need(night=True, room=1), 0)
-        self.assertEqual(self.need(room=0), self.need(night=True))
+    def test_a_measured_room_counts_for_more_than_the_clock(self):
+        self.assertLess(self.need(night=True, room=1), .4 * self.need(night=True))
+        self.assertGreater(self.need(room=0), .6 * self.need(night=True))
+        self.assertEqual(self.need(night=True, room=0), self.need(night=True))
+
+    def test_eyes_move_it_both_ways(self):
+        self.assertGreater(self.need(load=.9, eyes=1), self.need(load=.9))
+        self.assertLess(self.need(load=.9, eyes=.3), self.need(load=.9))
 
 
 class Following(unittest.TestCase):

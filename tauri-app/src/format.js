@@ -41,6 +41,7 @@ const LOAD_NAMES = {
   "亮区": "画面偏亮",
   "文字细节": "看小字",
   "颜色": "鲜艳色彩",
+  "摄像头": "眨眼和距离",
 };
 export const loadName = (key) => LOAD_NAMES[key] || key;
 

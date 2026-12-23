@@ -6,11 +6,14 @@ DARKER,LIGHTER,RETURN=.004,.01,.03  # change per second: unnoticed, a little qui
 PREVIEW_S=4
 
 
-def wanted(*,night,dark,load,page=None,monitor=None,room=None):
+def wanted(*,night,dark,load,page=None,monitor=None,room=None,eyes=None):
     """0-1. `load` is relative to the target, `page` the mean brightness of the undimmed picture, `monitor` its
-    own setting. `room` is for a measured brightness of the room (0-1): it replaces the guess from the clock."""
-    evening=1-unit(room) if room is not None else 1. if night else .5 if dark else 0.
+    own setting. A camera can add how light the room is (`room`, 0-1) and how strained the eyes look (`eyes`, 0-1):
+    the room counts for more than the clock, the eyes for less than the load."""
+    evening=1. if night else .5 if dark else 0.
+    if room is not None:evening=.3*evening+.7*(1-unit(room))
     tired=unit((load-.6)/.6)
+    if eyes is not None:tired=.6*tired+.4*unit((eyes-.4)/.5)
     need=unit(.7*evening+.6*tired)
     if page is not None:need*=.35+.65*unit(page/.6)  # a dark page has little to take away
     else:need*=.8
