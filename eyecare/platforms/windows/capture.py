@@ -23,7 +23,9 @@ class Monitor:
         env["EYE_FULLSCREEN"]="1"
         excluded=set(c["exclude"]+c.get("capture_exclude",[]))
         if not c.get("capture_games"):
-            excluded.update(c["apps"]["fps"]+c["apps"]["fight"])
+            kinds=c.get("app_kinds",{})
+            games=set(c["apps"]["fps"]+c["apps"]["fight"])|set(kinds)
+            excluded|={exe for exe in games if kinds.get(exe,"游戏")=="游戏"}
         env["EYE_EXCLUSIONS"]="|".join(sorted(excluded))
         self.latest=(0,None,"waiting",None)
         self.proc=subprocess.Popen([str(NATIVE/"capture.exe"),"--follow",str(seconds)],cwd=NATIVE,env=env,

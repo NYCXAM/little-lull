@@ -256,8 +256,8 @@ function buildDemoState() {
       local: { rise: 437, set: 1015, now: new Date().getHours() * 60 + new Date().getMinutes(), month: new Date().getMonth() + 1, clock: "" },
       home: { rise: 412, set: 1022, now: 610, month: new Date().getMonth() + 1, clock: "10:10" },
     },
-    scene_choices: ["写代码", "写文档", "聊天", "填表格", "读长文", "刷图文", "看幻灯片", "看视频", "修图设计", "游戏", "其他"],
-    cities: ["杭州", "纽约"],
+    scene_choices: ["写代码", "写文档", "聊天", "用 AI", "填表格", "读长文", "刷图文", "看幻灯片", "看视频", "修图设计", "游戏", "其他"],
+    cities: [{ region: "中国", names: ["北京", "杭州"] }, { region: "北美洲", names: ["纽约", "洛杉矶"] }],
     analytics: {
       scenes: { "写代码": { 9: 3000, 10: 2700 }, "读长文": { 11: 1900 }, "聊天": { 11: 900 }, "填表格": { 14: 700 }, "看视频": { 20: 1500 } },
       checkin: { count: 11, need: 8, ready: true, gain: 1.1, table: [[4, 1, 0], [1, 2, 1], [0, 1, 1]], match: 0.79, time_match: 0.64 },
@@ -464,7 +464,7 @@ function applyDemoAction(action, p = {}) {
     extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
   } else if (action === "correct_scene") {
     s.live.scene = p.label;
-    Object.assign(s.signals.scene, { title: p.label, evidence: "你告诉我的，下次会记得" });
+    Object.assign(s.signals.scene, { title: p.label, evidence: "你告诉我的，下次会记得", unsure: false, pin: "claude.exe" });
   } else if (action === "checkin") {
     s.live.checkin = false;
   } else if (action === "annotate_timeline") {
@@ -474,6 +474,10 @@ function applyDemoAction(action, p = {}) {
       if (p.label !== "correct") seg.scene = p.label;
       s.analytics.ml.task.samples += 1;
     }
+  } else if (action === "set_app_kind") {
+    const { [p.app]: _, ...rest } = s.config.app_kinds || {};
+    s.config.app_kinds = p.kind ? { ...rest, [p.app]: p.kind } : rest;
+    Object.assign(s.signals.scene, { pin: "", can_correct: false, evidence: "你在设置里指定的" });
   } else if (action === "save_config" && p.config) {
     Object.assign(s.config, p.config);
     demoSounds[s.desk.theme] = s.config.sound_preset;

@@ -59,7 +59,7 @@ function replay(el, cls) {
 function taskIcon(task) {
   return {
     "编程编辑": "</>", "阅读": "Aa", "视频": "▶", "游戏": "◈", "写代码": "</>", "写文档": "¶", "聊天": "…", "填表格": "▦",
-    "读长文": "Aa", "刷图文": "▣", "看幻灯片": "▭", "看视频": "▶", "修图设计": "✎",
+    "读长文": "Aa", "刷图文": "▣", "看幻灯片": "▭", "看视频": "▶", "修图设计": "✎", "用 AI": "✦",
   }[task] || "◎";
 }
 
@@ -121,7 +121,6 @@ const ui = {
   noteDirty: false,
   noteSaveTimer: null,
   pomDial: null,
-  settingsSavedMsg: "",
   armed: "", // the reset button waiting for a second click
   cleared: 0, // to-dos just removed in bulk, while undo is offered
   clearedTimer: null,
@@ -232,7 +231,8 @@ function buildShell() {
                   <div class="scene-tile" id="scene-tile">&lt;/&gt;</div>
                   <div>
                     <div class="scene-title"><span id="scene-title">编程编辑</span>
-                      <select class="scene-fix hidden" id="scene-fix" title="告诉它你在做什么，下次就认得"></select></div>
+                      <select class="scene-fix hidden" id="scene-fix" title="告诉它你在做什么，下次就认得"></select>
+                      <button class="scene-pin hidden" id="scene-pin"></button></div>
                     <div class="scene-sub" id="scene-sub">根据当前应用和操作判断</div>
                   </div>
                 </div>
@@ -479,6 +479,10 @@ function wireStaticEvents() {
     ev.target.value = "";
     ev.target.blur();
     if (label) await dispatch("correct_scene", { label });
+  });
+  document.getElementById("scene-pin").addEventListener("click", (ev) => {
+    const { app, kind } = ev.currentTarget.dataset;
+    dispatch("set_app_kind", { app, kind });
   });
 
   document.getElementById("btn-focus").addEventListener("click", (ev) => {
@@ -883,6 +887,12 @@ function updateMainBody(state) {
   if (document.activeElement !== fix) {
     setHTML(fix, `<option value="">${sig.scene?.unsure ? "在做什么？" : "不对？"}</option>${(state.scene_choices || []).map((t) => `<option value="${t}">${t}</option>`).join("")}`);
   }
+
+  // Told once is a hint; the button makes it hold for this app from now on.
+  const pin = document.getElementById("scene-pin");
+  pin.classList.toggle("hidden", !sig.scene?.pin);
+  Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
+  pin.textContent = `这个应用一直算「${sig.scene?.title}」`;
 
   document.getElementById("btn-toggle-capture").textContent = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
   const showCharts = state.desk.show_charts !== false;
@@ -1515,10 +1525,9 @@ function renderSettingsView(state) {
         ${checkField("sky", "景色随日出日落变化", c.sky !== false, state.sky ? `今天日出 ${clockOf(state.sky.local.rise)}，日落 ${clockOf(state.sky.local.set)}` : "")}
         ${checkField("ui_sky", "界面配色跟着景色的时间变", c.ui_sky !== false, "景色到了夜里，界面也换成深色；清晨和黄昏稍微偏暖")}
         <div class="form-row">
-          <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网</div></div>
-          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((n) => `<option ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</select>
+          <div><div>你在哪座城市</div><div class="scene-sub">只用来算日出日落，不联网。没有你的城市就选最近的，或按时区估算</div></div>
+          <select id="cfg-city"><option value="">按时区估算</option>${(state.cities || []).map((g) => `<optgroup label="${g.region}">${g.names.map((n) => `<option ${c.city === n ? "selected" : ""}>${n}</option>`).join("")}</optgroup>`).join("")}</select>
         </div>
-        ${checkField("home_time", "三个杭州主题按杭州时间走", Boolean(c.home_time), "打开后，那边天亮，这边的西湖也天亮")}
         ${checkField("pet", "显示小动物", c.pet !== false, "你坐久了它会打哈欠，你休息时它也睡")}
       </section>
 
@@ -1580,32 +1589,44 @@ function renderSettingsView(state) {
       </section>
 
       <section class="desk-card">
+        <div class="desk-head"><h3>应用类型</h3><small>总是认错时，在这里直接指定</small></div>
+        <div class="scene-sub" style="margin-bottom:4px;">指定后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
+        <div id="kind-list"></div>
+        <div class="kind-add">
+          <input type="text" class="field-input" id="kind-app" list="kind-apps" maxlength="120" placeholder="选择或输入程序名" />
+          <datalist id="kind-apps">${ui.apps.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
+          <select id="kind-new" aria-label="这个应用的类型">${(state.scene_choices || []).map((t) => `<option ${t === "用 AI" ? "selected" : ""}>${t}</option>`).join("")}</select>
+          <button type="button" class="btn-ghost" id="btn-kind-add">添加</button>
+        </div>
+      </section>
+
+      <section class="desk-card">
         <div class="desk-head"><h3>不提醒的应用</h3></div>
         <div class="scene-sub" style="margin-bottom:7px;">使用这些应用时不提醒，也不分析画面。填程序名，用逗号隔开：</div>
-        <input type="text" class="field-input" id="cfg-exclude" style="width:100%;margin-bottom:10px;" value="${esc((c.exclude || []).join(", "))}" placeholder="例如：obs64.exe, zoom.exe" />
+        <input type="text" class="field-input" id="cfg-exclude" style="flex:none;width:100%;margin-bottom:10px;" value="${esc((c.exclude || []).join(", "))}" placeholder="例如：obs64.exe, zoom.exe" />
         ${
           ui.apps.length
             ? `<div class="scene-sub" style="margin-bottom:6px;">正在运行，点一下加入：</div>
-               <div class="chip-row" style="margin-bottom:12px;">
+               <div class="chip-row">
                  ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-add-excl="${esc(a)}">+ ${esc(a)}</button>`).join("")}
                </div>`
             : ""
         }
-        <div class="scene-sub reset-note" id="reset-note"></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 10px;">
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="btn-ghost" data-reset="reset_config">恢复默认设置</button>
-            <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-left:auto;">
-            <span class="scene-sub" id="settings-save-msg">${esc(ui.settingsSavedMsg)}</span>
-            <button type="button" class="btn-primary" id="btn-save-settings" style="padding:8px 18px;">保存设置</button>
-          </div>
-        </div>
       </section>
     </div>
+
+    <section class="desk-card settings-foot">
+      <div>
+        <b>所有改动都会自动保存</b>
+        <div class="scene-sub" id="reset-note"></div>
+      </div>
+      <button type="button" class="btn-ghost" data-reset="reset_config">恢复默认设置</button>
+      <button type="button" class="btn-ghost" data-reset="reset_learning">重置习惯记录</button>
+    </section>
+    <div class="save-toast" id="settings-save-msg" role="status"></div>
   `;
 
+  renderKinds(c.app_kinds);
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
   });
@@ -1623,6 +1644,15 @@ function renderSettingsView(state) {
   document.getElementById("cfg-sound_preset").addEventListener("change", (ev) => {
     previewSound();
     dispatch("desk_set_sound", { preset: ev.target.value });
+  });
+
+  host.onchange = async (ev) => {
+    const row = ev.target.closest("[data-kind-of]");
+    if (row) return setKind(row.dataset.kindOf, ev.target.value);
+    if (ev.target.id.startsWith("cfg-") && ev.target.id !== "cfg-sound_preset") saveSettings();
+  };
+  document.getElementById("kind-app").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.isComposing) document.getElementById("btn-kind-add").click();
   });
 
   host.onclick = async (ev) => {
@@ -1649,6 +1679,8 @@ function renderSettingsView(state) {
       if (inp) {
         inp.value = String(Math.max(Number(inp.min), Math.min(Number(inp.max), Number(inp.value) + Number(stepBtn.dataset.delta))));
         playSnap(ui.state?.desk?.theme || 0);
+        clearTimeout(ui.stepTimer);
+        ui.stepTimer = setTimeout(saveSettings, 400); // one save for a run of clicks
       }
       return;
     }
@@ -1659,6 +1691,14 @@ function renderSettingsView(state) {
       if (!cur.includes(addEx.dataset.addExcl)) cur.push(addEx.dataset.addExcl);
       inp.value = cur.join(", ");
       playSnap(ui.state?.desk?.theme || 0);
+      saveSettings();
+      return;
+    }
+    const drop = ev.target.closest("[data-kind-drop]");
+    if (drop) return setKind(drop.dataset.kindDrop, "");
+    if (ev.target.closest("#btn-kind-add")) {
+      const app = document.getElementById("kind-app");
+      if (app.value.trim() && (await setKind(app.value.trim(), document.getElementById("kind-new").value))) app.value = "";
       return;
     }
     if (ev.target.closest("#btn-test-sound")) {
@@ -1672,52 +1712,79 @@ function renderSettingsView(state) {
       armReset(confirmed ? "" : kind);
       if (!confirmed) return;
       const res = await dispatch(kind);
-      ui.settingsSavedMsg = RESETS[kind].done;
       renderSettingsView(res?.state || ui.state);
+      settingsNote(RESETS[kind].done);
       return;
     }
     if (ui.armed) armReset("");
-    if (ev.target.closest("#btn-save-settings")) {
-      const excl = document.getElementById("cfg-exclude").value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-      const patch = {
-        strategy: document.getElementById("cfg-strategy").value,
-        adaptive_s: Number(document.getElementById("cfg-adaptive_min").value) * 60,
-        fixed_s: Number(document.getElementById("cfg-adaptive_min").value) * 60,
-        pom_remind: document.getElementById("cfg-pom_remind").value,
-        max_break_s: Number(document.getElementById("cfg-max_break_s").value),
-        effective_break_s: Number(document.getElementById("cfg-effective_break_s").value),
-        return_prompt_s: Number(document.getElementById("cfg-return_prompt_min").value) * 60,
-        visual_percent: Number(document.getElementById("cfg-visual_percent").value),
-        pre_due: document.getElementById("cfg-pre_due").checked,
-        auto_end_rest: document.getElementById("cfg-auto_end_rest").checked,
-        post_game: document.getElementById("cfg-post_game").checked,
-        game_cue: document.getElementById("cfg-game_cue").checked,
-        hourly_adapt: document.getElementById("cfg-hourly_adapt").checked,
-        ml_assist: document.getElementById("cfg-ml_assist").checked,
-        sound: document.getElementById("cfg-sound").checked,
-        sound_preset: document.getElementById("cfg-sound_preset").value,
-        volume: Number(document.getElementById("cfg-volume").value),
-        dim_rest: document.getElementById("cfg-dim_rest").checked,
-        motion: document.getElementById("cfg-motion").checked,
-        ...Object.fromEntries(["startup", "sky", "ui_sky", "home_time", "pet", "checkin", "game_kind"].map((k) => [k, document.getElementById(`cfg-${k}`).checked])),
-        city: document.getElementById("cfg-city").value,
-        backlight: document.getElementById("cfg-backlight").value,
-        visual_trial: document.getElementById("cfg-visual_trial").checked,
-        capture_games: document.getElementById("cfg-capture_games").checked,
-        exclude: excl,
-      };
-      const res = await dispatch("save_config", { config: patch });
-      playTodoCheck(ui.state?.desk?.theme || 0, true);
-      ui.settingsSavedMsg = res?.state?.startup_error || "已保存";
-      document.getElementById("settings-save-msg").textContent = ui.settingsSavedMsg;
-    }
   };
+}
+
+/** What the page says now, in the form the background process keeps it. */
+function settingsOnPage() {
+  const el = (id) => document.getElementById(`cfg-${id}`);
+  const num = (id) => {
+    const f = el(id);
+    const v = Math.round(Number(f.value)) || Number(f.min);
+    return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
+  };
+  const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games"];
+  const target = num("adaptive_min") * 60;
+  return {
+    ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
+    ...Object.fromEntries(["strategy", "pom_remind", "city", "backlight"].map((k) => [k, el(k).value])),
+    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume"].map((k) => [k, num(k)])),
+    adaptive_s: target,
+    fixed_s: target,
+    return_prompt_s: num("return_prompt_min") * 60,
+    exclude: [...new Set(el("exclude").value.split(/[,，]/).map((x) => x.trim().toLowerCase()).filter(Boolean))],
+  };
+}
+
+/** Every change is kept at once; only what differs is sent. */
+async function saveSettings() {
+  clearTimeout(ui.stepTimer);
+  const now = ui.state?.config || {};
+  const patch = Object.fromEntries(Object.entries(settingsOnPage()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(now[k])));
+  if (!Object.keys(patch).length) return;
+  const res = await dispatch("save_config", { config: patch });
+  settingsNote(res?.ok === false ? "没有保存成功，请再试一次" : res?.state?.startup_error || "已自动保存");
+}
+
+function settingsNote(text) {
+  const note = document.getElementById("settings-save-msg");
+  note.textContent = text;
+  note.classList.add("on");
+  clearTimeout(ui.noteTimer);
+  ui.noteTimer = setTimeout(() => note.classList.remove("on"), 1800);
+}
+
+async function setKind(app, kind) {
+  const res = await dispatch("set_app_kind", { app, kind });
+  settingsNote(res?.ok === false ? "这个程序名用不了" : "已自动保存");
+  renderKinds(ui.state?.config?.app_kinds);
+  return res?.ok !== false;
+}
+
+function renderKinds(kinds) {
+  const list = Object.entries(kinds || {}).sort(([a], [b]) => a.localeCompare(b));
+  document.getElementById("kind-list").innerHTML = list
+    .map(([app, kind]) => `
+      <div class="form-row" data-kind-of="${esc(app)}">
+        <span class="kind-name">${esc(app)}</span>
+        <span class="kind-set">
+          <select aria-label="${esc(app)} 的类型">${(ui.state?.scene_choices || []).map((t) => `<option ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select>
+          <button type="button" class="btn-ghost" data-kind-drop="${esc(app)}" aria-label="不再指定 ${esc(app)}">×</button>
+        </span>
+      </div>`)
+    .join("");
 }
 
 const RESETS = {
   reset_config: {
     label: "恢复默认设置",
-    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、不提醒的应用和屏幕分析授权都会保留。",
+    ask: "计时、提醒、声音、动画和氛围会回到默认值，开机启动不变。习惯记录、统计、待办、便签、主题、应用类型、不提醒的应用和屏幕分析授权都会保留。",
     done: "已恢复默认设置",
   },
   reset_learning: {

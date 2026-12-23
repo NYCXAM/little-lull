@@ -848,9 +848,17 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .todo-foot:not(:empty) { margin-top: 5px; }
 .studio-foot { display: flex; gap: 12px; align-items: center; }
 .is-danger { background: #c9482f; color: #fff; border-color: #c9482f; }
-.reset-note { margin-top: auto; }
-.reset-note:not(:empty) { padding: 8px 0; color: var(--ink); }
-.reset-note + div { padding-top: 10px; border-top: 1px solid var(--line); }
+@media (max-height: 940px) { #view-main[data-layout="even"] .hours-legend .scene-sub { display: none; } }
+.settings-foot { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-top: 14px; font-size: 13px; }
+.settings-foot > div { flex: 1 1 320px; }
+#reset-note:not(:empty) { padding-top: 4px; color: var(--ink); }
+.save-toast { position: fixed; left: 50%; bottom: 26px; z-index: 40; padding: 8px 16px; border-radius: 99px; background: var(--ink); color: var(--paper); font-size: 12.5px; opacity: 0; transform: translate(-50%, 8px); transition: opacity 0.2s, transform 0.2s; pointer-events: none; }
+.save-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.kind-add { display: flex; gap: 6px; margin-top: 10px; }
+.kind-add select { padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--wash); }
+.kind-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-set { display: flex; gap: 6px; flex-shrink: 0; }
+.kind-set .btn-ghost { padding: 4px 9px; }
 
 @media (min-width: 1480px) and (min-height: 1080px) {
   .pom-layout { gap: 22px; }
@@ -1769,6 +1777,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 /* Correcting a scene, and the check of the load estimate */
 .scene-fix { font-size: 12px; font-weight: 500; color: var(--muted); max-width: 108px; padding: 2px 4px; border-radius: 7px; border: 1px solid transparent; background: transparent; cursor: pointer; }
 .scene-fix:hover, .scene-fix.is-asking { border-color: var(--line); color: var(--accent); }
+.scene-pin { font-size: 12px; font-weight: 500; color: var(--accent); padding: 2px 8px; border-radius: 7px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
 .scene-fix option { color: var(--ink); background: var(--paper); }
 .scene-time { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px; align-items: center; font-size: 12.5px; }
 .check-grid { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 4px; font-size: 12px; text-align: center; margin-top: 10px; }

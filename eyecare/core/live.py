@@ -4,7 +4,7 @@ import json
 import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
-from eyecare.core.daylight import options
+from eyecare.core.daylight import MOVED, options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
 from eyecare.core.focus import classify, LABEL
@@ -37,7 +37,7 @@ def defaults():
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,exclude=[],strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,capture_exclude=[],game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             checkin=True,backlight="auto",game_kind=True,sky=True,home_time=False,pet=True,city="",ui_sky=True,home_layout="even")
+             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,city="",ui_sky=True,home_layout="even",app_kinds={})
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -49,6 +49,11 @@ def category(exe,c):
     if exe in c["exclude"]:
         return "muted"
     ctx=classify(exe,c["apps"])
+    kind=c.get("app_kinds",{}).get(exe)  # what the user says this app is wins over any guess
+    if kind=="游戏":
+        return ctx if ctx in GAMES else "immersive"
+    if kind:
+        return ctx if ctx in ELIGIBLE else "other"
     if ctx=="unknown":
         return "other" if c["all_apps"] else "unknown"
     if ctx=="desktop" and not c["all_apps"]:
@@ -76,6 +81,8 @@ def upgrade(saved):
     if c["ceiling"]=="passive":c["ceiling"]="card"
     # A one-title opt-in does not authorize overlays on other games.
     c.pop("sf6_cue",None)
+    c.pop("home_time",None)
+    c["city"]=MOVED.get(c["city"],c["city"])
     c["min_break_s"]=min(c["min_break_s"],c["max_break_s"])
     return c
 

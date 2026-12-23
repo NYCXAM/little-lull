@@ -73,14 +73,12 @@ struct DesktopStream {
             if(!Guard{desc.DesktopCoordinates}.isolated())throw runtime_error("shared_display");
         };
         guard();
+        if(front!=last){Sleep(120);guard();} // just switched: let the new window be drawn, never read the one before it
         auto region=visibleRegion(front,desc);
         if(front!=last||memcmp(&features.region,&region,sizeof(region)))features.have=false;
         features.region=region;
-        auto before=source.discarded;
         auto frame=source.next();
-        if(!frame && (source.discarded!=before||!features.have)){
-            features.have=false;puts("timeout");return;
-        }
+        if(!frame && !features.have){puts("timeout");return;}
         guard();
         auto after=visibleRegion(front,desc);
         if(memcmp(&region,&after,sizeof(region)))throw runtime_error("display_changed");
@@ -103,8 +101,8 @@ void followDesktop(int seconds,int interval){
     double start=ms(),next=start;
     while(!seconds||ms()-start<seconds*1000.){
         checkEnabled();
-        if(ms()<next){Sleep(50);continue;}
-        next=ms()+interval;
+        if(double left=next-ms();left>0){Sleep(DWORD(min(50.,ceil(left))));continue;}
+        next=max(next+interval,ms()+interval/2.); // on the beat: a reader once a second would otherwise meet an old sample now and then
         HWND front=GetForegroundWindow();
         auto target=front?MonitorFromWindow(front,MONITOR_DEFAULTTONULL):nullptr;
         try{

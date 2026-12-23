@@ -1,6 +1,5 @@
 """Local daylight eligibility, independent of notification audio and quiet hours."""
 from calendar import isleap
-from datetime import timedelta,timezone
 from math import sin,cos,acos,radians,degrees,pi
 from functools import lru_cache
 
@@ -19,14 +18,25 @@ def solar(day,lat,lon,offset):
     return round(noon-4*angle),round(noon+4*angle)
 
 
-# Name, latitude, longitude. Enough to colour the sky; not a location service.
-CITIES={"杭州":(30.27,120.15),"上海":(31.23,121.47),"北京":(39.9,116.4),"广州":(23.13,113.26),"深圳":(22.54,114.06),
-        "成都":(30.57,104.07),"武汉":(30.59,114.31),"西安":(34.34,108.94),"香港":(22.32,114.17),"台北":(25.03,121.57),
-        "东京":(35.68,139.69),"京都":(35.01,135.77),"首尔":(37.57,126.98),"新加坡":(1.35,103.82),"悉尼":(-33.87,151.21),
-        "伦敦":(51.51,-.13),"巴黎":(48.86,2.35),"柏林":(52.52,13.4),"纽约":(40.71,-74.01),"波士顿":(42.36,-71.06),
-        "费城":(39.95,-75.17),"华盛顿":(38.91,-77.04),"匹兹堡":(40.44,-80.0),"亚特兰大":(33.75,-84.39),"迈阿密":(25.76,-80.19),
-        "多伦多":(43.65,-79.38),"芝加哥":(41.88,-87.63),"休斯敦":(29.76,-95.37),"丹佛":(39.74,-104.99),"洛杉矶":(34.05,-118.24),
-        "旧金山":(37.77,-122.42),"西雅图":(47.61,-122.33),"温哥华":(49.28,-123.12)}
+# Latitude and longitude, enough to colour the sky; not a location service. A few cities far apart
+# for each part of the world, so that every common time zone has one.
+REGIONS={
+    "中国":{"北京":(39.9,116.4),"杭州":(30.27,120.15),"广州":(23.13,113.26),"成都":(30.57,104.07),
+          "乌鲁木齐":(43.83,87.62),"台北":(25.03,121.57)},
+    "亚洲其他":{"东京":(35.68,139.69),"首尔":(37.57,126.98),"新加坡":(1.35,103.82),"曼谷":(13.76,100.5),
+            "达卡":(23.81,90.41),"新德里":(28.61,77.21),"卡拉奇":(24.86,67.01),"迪拜":(25.2,55.27)},
+    "欧洲":{"伦敦":(51.51,-.13),"巴黎":(48.86,2.35),"斯德哥尔摩":(59.33,18.07),"雅典":(37.98,23.73),"莫斯科":(55.76,37.62)},
+    "非洲":{"开罗":(30.04,31.24),"拉各斯":(6.52,3.38),"内罗毕":(-1.29,36.82),"约翰内斯堡":(-26.2,28.05)},
+    "北美洲":{"纽约":(40.71,-74.01),"迈阿密":(25.76,-80.19),"芝加哥":(41.88,-87.63),"休斯敦":(29.76,-95.37),
+           "丹佛":(39.74,-104.99),"洛杉矶":(34.05,-118.24),"西雅图":(47.61,-122.33),"安克雷奇":(61.22,-149.9),"墨西哥城":(19.43,-99.13)},
+    "南美洲":{"波哥大":(4.71,-74.07),"圣地亚哥":(-33.45,-70.67),"圣保罗":(-23.55,-46.63)},
+    "大洋洲":{"珀斯":(-31.95,115.86),"悉尼":(-33.87,151.21),"努美阿":(-22.27,166.46),"奥克兰":(-36.85,174.76),"檀香山":(21.31,-157.86)},
+}
+CITIES={name:place for group in REGIONS.values() for name,place in group.items()}
+# Cities offered before the list was thinned out, and the nearest one kept.
+MOVED={"上海":"杭州","武汉":"杭州","深圳":"广州","香港":"广州","西安":"成都","京都":"东京","柏林":"巴黎",
+       "波士顿":"纽约","费城":"纽约","华盛顿":"纽约","匹兹堡":"纽约","多伦多":"纽约","亚特兰大":"迈阿密",
+       "旧金山":"洛杉矶","温哥华":"西雅图"}
 
 
 def _offset(now):
@@ -34,13 +44,11 @@ def _offset(now):
     return (noon.utcoffset() if now.tzinfo else noon.astimezone().utcoffset()).total_seconds()/60
 
 
-def sky(c,now,home=False):
-    """Sunrise, sunset and now in local minutes. `home` gives Hangzhou in its own time."""
-    if home:
-        now=(now if now.tzinfo else now.astimezone()).astimezone(timezone(timedelta(hours=8)))
+def sky(c,now):
+    """Sunrise, sunset and now in local minutes."""
     offset=_offset(now)
     # Without a city the time zone gives the longitude; the latitude is a middling one.
-    lat,lon=CITIES["杭州"] if home else CITIES.get(c.get("city"),(38.,offset/4))
+    lat,lon=CITIES.get(c.get("city"),(38.,offset/4))
     try:rise,down=solar(now.date(),lat,lon,offset)
     except (ValueError,ZeroDivisionError):rise,down=420,1080
     if not 0<=rise<down<1440:rise,down=420,1080

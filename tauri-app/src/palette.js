@@ -30,7 +30,7 @@ const TASK_SLOT = {
   "写代码": 0, "看视频": 1, "读长文": 3, "写文档": 4, "聊天": 5, "刷图文": 6,
 };
 /** Less common scenes borrow a relative's hue at half strength; every use has a text label beside it. */
-const TINTS = { "填表格": 4, "看幻灯片": 3, "修图设计": 5 };
+const TINTS = { "填表格": 4, "看幻灯片": 3, "修图设计": 5, "用 AI": 2 };
 
 export function loadColor(theme, name) {
   const i = LOAD_ORDER.indexOf(name);

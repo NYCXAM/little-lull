@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 import math
 from eyecare.core.daylight import options
 from eyecare.core.focus import LABEL, classify
+from eyecare.core.scenes import CHOICES
 
 AWAY = {"locked", "sleep", "rest"}
 SAFE = {"desktop", "pdf", "code", "other"}
@@ -25,6 +26,9 @@ def validate(c):
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
+    kinds = c.get("app_kinds", {})
+    if type(kinds) is not dict or not all(type(k) is str and k == k.casefold() and v in CHOICES for k, v in kinds.items()):
+        raise ValueError("app_kinds")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):
         raise ValueError("ambiguous or invalid app mapping")

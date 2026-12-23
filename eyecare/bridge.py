@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.audio import PRESET_LABELS, audible
-from eyecare.core.daylight import CITIES, daylight, options, sky
+from eyecare.core.daylight import REGIONS, daylight, options, sky
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
 from eyecare.core.insights import Highlights, dominant, shares
@@ -52,7 +52,7 @@ MODULES = ("pomodoro", "todo", "note", "charts", "today", "load", "hours", "mix"
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "home_time", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "visual_trial", "capture_games",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -346,7 +346,7 @@ class HeadlessController:
 
     def _observe(self, now, ctx, exe, s, pad, level, *, full=False, shell_state=Availability.AVAILABLE, dpi=96):
         c = self.live.c
-        game_block = ctx in {"fight", "fps"} and not c["capture_games"]
+        game_block = ctx in GAMES and not c["capture_games"]  # full screen alone is not known yet here
         safe_shell = shell_state == Availability.AVAILABLE or (
             full and shell_state in (Availability.BUSY, Availability.FULLSCREEN)
         )
@@ -407,6 +407,19 @@ class HeadlessController:
             return dict(low=.3, mid=.65, high=.95)[chosen]
         return self.backlight.level if self.backlight else None
 
+    @staticmethod
+    def _as_told(asked, ctx, kind, full):
+        """Typing in full screen or a resting game pad looks like play. An app the user has named is not guessed at."""
+        if ctx not in ("immersive", "busy", "video"):
+            return ctx
+        if kind == "游戏":
+            return asked if asked in GAMES else ctx
+        if not kind or asked not in ELIGIBLE:
+            return ctx  # asked "busy": Windows itself reports a presentation or an exclusive full screen
+        if kind == "看视频":
+            return "busy" if full else "video" if ctx == "video" else asked
+        return asked
+
     def _name_scene(self, ctx, exe, s, moving, exp_frame, pad):
         """Fine activity for ordinary apps, game style (trial) for games."""
         m = self.live
@@ -421,6 +434,10 @@ class HeadlessController:
         if ctx not in ELIGIBLE | {"video"}:
             return None
         self.game_kind.reset()
+        kind = m.c["app_kinds"].get(exe)
+        if kind:
+            m.scenes.hold(kind)
+            return kind, "较强"
         native = dict(code="写代码", pdf="读长文", video="看视频").get(ctx)
         return m.scenes.tick(
             self.window_id, exe, exp_frame, typed=bool(s.valid and s.releases), wheel=getattr(s, "scroll", 0) > 0,
@@ -492,12 +509,14 @@ class HeadlessController:
             s.releases or s.clicks or s.moving or getattr(s, "scroll", 0) > 0
             or getattr(s, "other_active", 0) > 0 or getattr(s, "session_slots", 0) > 0
         )
+        asked = ctx
         ctx = self.interruption.tick(
             now, window_id, ctx,
             full=bool(state and state.full), confined=bool(state and state.confined),
             controller=controller, active=active, moving=moving, high=level == "high",
             sticky=m.c["sticky_s"], extra_quiet=m.habits.delay.get(ctx, 0), system_busy=system_busy,
         )
+        ctx = self._as_told(asked, ctx, m.c["app_kinds"].get(exe), bool(state and state.full))
         if m.prompt and ctx in UNSAFE_PROMPT:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
@@ -600,11 +619,12 @@ class HeadlessController:
         kb_s = (min(1, (fallback_slots / 20.0) ** 2.2 * 1.35) if fallback_slots > 0 else min(1, s.releases / 8 + s.clicks / 4 + mouse_s)) if s.valid else None
         pad_s = min(1, pad / 8) if pad >= 0 else None
         act_v = max((v for v in (kb_s, pad_s) if v is not None), default=None)
+        seen = exp_frame or self.signals.cached  # a sample a moment late is no gap in the picture
         vals = [
             round(act_v, 3) if act_v is not None else None,
-            round(exp_frame.bright, 3) if exp_frame else None,
-            round(exp_frame.text, 3) if exp_frame else None,
-            round(exp_frame.change, 3) if (exp_frame and exp_frame.change >= 0) else None,
+            round(seen.bright, 3) if seen else None,
+            round(seen.text, 3) if seen else None,
+            round(seen.change, 3) if (seen and seen.change >= 0) else None,
         ]
         self.last_values = vals
         self.history_60.append(vals)
@@ -625,14 +645,17 @@ class HeadlessController:
         scene, conf, evidence = self.signals.scene
         fine, sure = m.scenes.label, m.scenes.conf
         unsure = False
+        told = m.c["app_kinds"].get(self.exe)
         if ctx in GAMES:
-            title = f"{LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
+            title = f"{'游戏' if told == '游戏' else LABEL.get(ctx, '游戏')} · {fmt(m.game_session_s)}"
             why = f"其中 {_secs(m.game_high)}操作很密集"
             if self.game_kind.label:
                 why += f"，像是{self.game_kind.label}游戏（测试）"
+        elif told and ctx in ELIGIBLE | {"video", "busy"}:
+            title, why = told, "你在设置里指定的"
         elif ctx in ELIGIBLE | {"video"} and sure != "弱":
             title = fine
-            why = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息",
+            why = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
                    "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
                    "看幻灯片": "大字标题和少量文字", "看视频": "画面一直在变，操作很少",
                    "修图设计": "大块画布，在用鼠标拖动"}[fine]
@@ -653,7 +676,7 @@ class HeadlessController:
             detail = f"文字行高约 {logical_height(frame.height, dpi):.0f} 像素"
             if self.signals.text_baseline.ready:
                 detail += f"（你平时约 {self.signals.text_baseline.median_height:.0f}）"
-        return dict(title=title, evidence=why, unsure=unsure, can_correct=ctx in ELIGIBLE | {"video"}, source=self.signals.status, detail=detail)
+        return dict(title=title, evidence=why, unsure=unsure, can_correct=not told and ctx in ELIGIBLE | {"video"}, source=self.signals.status, detail=detail)
 
     def reason(self):
         m = self.live
@@ -777,9 +800,28 @@ class HeadlessController:
             elif action == "correct_scene":
                 ok = m.correct_scene(str(p.get("label", "")))
                 if ok:
-                    self.last_scene_card = self.last_scene_card | dict(title=p["label"], evidence="你告诉我的，下次会记得", unsure=False)
+                    self.last_scene_card = self.last_scene_card | dict(
+                        title=p["label"], evidence="你告诉我的，下次会记得", unsure=False,
+                        pin="" if self.backend and self.last_app in self.backend.BROWSERS else self.last_app)
                     self.persist()
                 return dict(ok=ok)
+            elif action == "set_app_kind":
+                app, kind = str(p.get("app", "")).strip().casefold(), str(p.get("kind", ""))
+                if app and "." not in app:
+                    app += ".exe"
+                if not app or len(app) > 120 or app == OWN_EXE or (kind and kind not in CHOICES):
+                    return dict(ok=False, error="app or kind")
+                kinds = {k: v for k, v in m.c["app_kinds"].items() if k != app}
+                m.change_settings(deepcopy(m.c) | dict(app_kinds=kinds | {app: kind} if kind else kinds))
+                if self.monitor:
+                    self._stop_monitor(retry=True, protected=True)  # comes back at once, knowing which apps are games now
+                if app == self.last_app and kind and self.last_scene_card:
+                    self.last_scene_card = self.last_scene_card | dict(
+                        title=kind, evidence="你在设置里指定的", unsure=False, can_correct=False, pin="")
+                if not self.testing:
+                    save(self.pref_path, m.c)
+                self.persist()
+                return dict(ok=True, app=app)
             elif action == "checkin":
                 if p.get("answer") is None:
                     m.checkin.dismiss()
@@ -1070,9 +1112,9 @@ class HeadlessController:
                     checkin=m.checkin.summary(),
                     ml=m.ml.status_summary(m.c.get("ml_assist", False)),
                 ),
-                sky=dict(local=sky(m.c, now), home=sky(m.c, now, home=True)),
+                sky=dict(local=sky(m.c, now)),
                 scene_choices=CHOICES,
-                cities=list(CITIES),
+                cities=[dict(region=r, names=list(names)) for r, names in REGIONS.items()],
                 config=m.c,
                 startup_error=self.startup_error,
                 sound_presets=[dict(code=k, label=v) for k, v in PRESET_LABELS],

@@ -201,11 +201,50 @@ test("pages", opts, async (t) => {
     };
     const [day, night] = [await at("day"), await at("night")];
     assert.ok(day > 235 && night < 60, `day ${day}, night ${night}`);
-    await page.run(`(() => { document.querySelector('[data-nav="settings"]').click(); document.getElementById("cfg-ui_sky").click(); document.getElementById("btn-save-settings").click(); })()`);
+    await page.run(`(() => { document.querySelector('[data-nav="settings"]').click(); document.getElementById("cfg-ui_sky").click(); })()`);
     await sleep(2100);
     await page.run(`document.querySelector('[data-nav="main"]').click()`);
     assert.ok((await page.run(paper)) > 235, "switched off: the theme's own colours at night too");
     await healthy(page, "layouts");
+  });
+
+  await t.test("settings keep themselves", async () => {
+    const page = await browser.page(1240, 900);
+    await page.open("index.html?theme=4&view=settings");
+    const nav = (view) => page.run(`document.querySelector('[data-nav="${view}"]').click()`);
+    // Nothing to press: a switch, a run of clicks on a stepper and a typed list all last.
+    await page.run(`(() => {
+      document.getElementById("cfg-pet").click();
+      for (let i = 0; i < 3; i++) document.querySelector('[data-step="adaptive_min"][data-delta="5"]').click();
+      const ex = document.getElementById("cfg-exclude");
+      ex.value = "Zoom.exe，obs64.exe, zoom.exe";
+      ex.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await sleep(600);
+    await nav("main");
+    await nav("settings");
+    await sleep(150);
+    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value, document.getElementById("cfg-exclude").value]`), [false, "45", "zoom.exe, obs64.exe"]);
+    // An app's kind: add, change, take away
+    const kinds = `[...document.querySelectorAll("[data-kind-of]")].map((e) => [e.dataset.kindOf, e.querySelector("select").value])`;
+    await page.run(`(() => { document.getElementById("kind-app").value = "claude.exe"; document.getElementById("btn-kind-add").click(); })()`);
+    await sleep(120);
+    assert.deepEqual(await page.run(kinds), [["claude.exe", "用 AI"]]);
+    await page.run(`(() => { const e = document.querySelector("[data-kind-of] select"); e.value = "写代码"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await sleep(120);
+    assert.deepEqual(await page.run(kinds), [["claude.exe", "写代码"]]);
+    await page.run(`document.querySelector("[data-kind-drop]").click()`);
+    await sleep(120);
+    assert.deepEqual(await page.run(kinds), []);
+    // The same from the main page: correct it once, then make it hold
+    await nav("main");
+    await page.run(`(() => { const e = document.getElementById("scene-fix"); e.value = "用 AI"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await sleep(120);
+    await page.click("#scene-pin");
+    await nav("settings");
+    await sleep(150);
+    assert.deepEqual(await page.run(kinds), [["claude.exe", "用 AI"]]);
+    await healthy(page, "settings");
   });
 
   await t.test("theme changes leave nothing behind", async () => {

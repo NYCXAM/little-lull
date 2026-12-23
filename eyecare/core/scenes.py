@@ -11,19 +11,19 @@ import json
 from math import exp, log, tanh
 from pathlib import Path
 
-SCENES = ("写代码", "写文档", "聊天", "填表格", "读长文", "刷图文", "看幻灯片", "看视频", "修图设计")
+SCENES = ("写代码", "写文档", "聊天", "用 AI", "填表格", "读长文", "刷图文", "看幻灯片", "看视频", "修图设计")
 COARSE = {"写代码": "编程编辑", "写文档": "编程编辑", "填表格": "编程编辑", "读长文": "阅读", "刷图文": "阅读",
-          "看幻灯片": "阅读", "看视频": "视频", "聊天": "其他", "修图设计": "其他", "游戏": "游戏"}
+          "看幻灯片": "阅读", "看视频": "视频", "用 AI": "阅读", "聊天": "其他", "修图设计": "其他", "游戏": "游戏"}
 CHOICES = SCENES + ("游戏", "其他")
 GAME_KINDS = ("MOBA", "射击", "竞速")
 
 # How each page kind is shared among scenes.
 PAGE_TO_SCENE = {
-    "代码": {"写代码": .9, "读长文": .1},
-    "文档": {"写文档": .7, "读长文": .25, "聊天": .05},
-    "聊天": {"聊天": .85, "读长文": .15},
+    "代码": {"写代码": .88, "读长文": .1, "用 AI": .02},
+    "文档": {"写文档": .67, "读长文": .24, "聊天": .05, "用 AI": .04},
+    "聊天": {"聊天": .81, "读长文": .14, "用 AI": .05},
     "表格": {"填表格": .8, "读长文": .2},
-    "文章": {"读长文": .7, "写文档": .22, "聊天": .08},
+    "文章": {"读长文": .67, "写文档": .21, "聊天": .08, "用 AI": .04},
     "图文": {"刷图文": .85, "看视频": .1, "读长文": .05},
     "幻灯片": {"看幻灯片": .9, "写文档": .1},
     "画面": {"看视频": .65, "刷图文": .25, "修图设计": .1},
@@ -34,7 +34,8 @@ APPS = {
         sublime_text notepad++ windowsterminal wezterm-gui alacritty powershell cmd mintty matlab rstudio""",
     "写文档": "winword wps notion obsidian typora onenote logseq notepad marktext texstudio scrivener",
     "聊天": """wechat weixin wechatappex qq tim slack discord telegram ms-teams teams dingtalk feishu lark whatsapp
-        signal claude chatgpt messenger""",
+        signal messenger""",
+    "用 AI": "claude chatgpt perplexity gemini copilot kimi doubao deepseek yuanbao tongyi qwen lmstudio ollama",
     "填表格": "excel et",
     "看幻灯片": "powerpnt wpp",
     "读长文": "sumatrapdf acrobat acrord32 foxitpdfreader kindle calibre-ebook-viewer zotero wereader",
@@ -136,7 +137,7 @@ class Scenes:
         name = exe.casefold().removesuffix(".exe")
         usual = APP_SCENE.get(name) or native
         if usual in score:
-            score[usual] += 2.6
+            score[usual] += 6. if usual == "用 AI" else 2.6  # these pages look like a chat or an article
         taught = self.apps.get(app_key(exe), {})
         for s, n in taught.items():
             if s in score:
@@ -180,6 +181,11 @@ class Scenes:
             self.label = best
             self.conf = "较强" if self.share >= .68 else "中" if self.share >= .48 else "弱"
         return self.label, self.conf
+
+    def hold(self, label):
+        """The user has said once and for all what this app is."""
+        self.label, self.conf, self.share = label, "较强", 1.
+        self.key = self.last = None
 
     def learn(self, numbers, app, label):
         """One tap from the user counts for this app and for pages that look the same."""

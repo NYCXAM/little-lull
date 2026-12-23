@@ -105,7 +105,6 @@ struct Device{
 struct Source{
     com_ptr<IDXGIOutputDuplication> dup;
     bool acquired=false;
-    int discarded=0;
     void open(Device& d,Output& o){
         if(o.desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020){
             DXGI_FORMAT format=DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -124,10 +123,7 @@ struct Source{
         acquired=true;
         if(info.ProtectedContentMaskedOut)throw runtime_error("protected_content");
         if(!info.LastPresentTime.QuadPart){release();return nullptr;}
-        discarded+=max(0,int(info.AccumulatedFrames)-1);
-        LARGE_INTEGER q,f;QueryPerformanceCounter(&q);QueryPerformanceFrequency(&f);
-        double age=1000.*(q.QuadPart-info.LastPresentTime.QuadPart)/f.QuadPart;
-        if(age>150 || age< -5){++discarded;release();return nullptr;}
+        // However long ago it was drawn, nothing newer exists: this is what the screen shows now.
         return res.as<ID3D11Texture2D>();
     }
     void release(){

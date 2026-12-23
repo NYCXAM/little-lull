@@ -131,6 +131,41 @@ class ControllerTest(unittest.TestCase):
             c.perform("save_config", {"config": {"home_layout": "sideways"}})
         self.assertEqual(m.c["home_layout"], "view")
 
+    def test_app_kinds_are_set_changed_and_kept_on_reset(self):
+        c, m = self.c, self.c.live
+        c.last_app = "claude.exe"
+        c.last_scene_card = dict(title="聊天", evidence="", source="", detail="", can_correct=True)
+        self.assertTrue(c.perform("set_app_kind", dict(app=" Claude ", kind="用 AI"))["ok"])
+        self.assertEqual(m.c["app_kinds"], {"claude.exe": "用 AI"})
+        self.assertEqual((c.last_scene_card["title"], c.last_scene_card["can_correct"]), ("用 AI", False))
+        for app, kind in (("", "聊天"), (OWN_EXE, "聊天"), ("x.exe", "胡说")):
+            self.assertFalse(c.perform("set_app_kind", dict(app=app, kind=kind))["ok"])
+        c.perform("reset_config", {})
+        self.assertEqual(m.c["app_kinds"], {"claude.exe": "用 AI"})
+        c.perform("set_app_kind", dict(app="claude.exe", kind=""))
+        self.assertEqual(m.c["app_kinds"], {})
+
+    def test_a_named_app_is_not_taken_for_a_game(self):
+        told = HeadlessController._as_told
+        self.assertEqual(told("other", "immersive", "用 AI", True), "other")
+        self.assertEqual(told("other", "busy", "写代码", False), "other")
+        self.assertEqual(told("other", "immersive", None, True), "immersive")
+        self.assertEqual(told("busy", "busy", "用 AI", True), "busy")  # Windows says so itself
+        self.assertEqual(told("other", "immersive", "看视频", True), "busy")
+        self.assertEqual(told("other", "video", "看视频", False), "video")
+        self.assertEqual(told("immersive", "video", "游戏", True), "immersive")
+        self.assertEqual(told("locked", "locked", "游戏", True), "locked")
+
+    def test_a_late_sample_leaves_no_hole_in_the_curve(self):
+        from eyecare.core.vision import Frame, Signals
+        f = Frame(.8, .98, 1, .9, .02, 0, .8, .7, 18, .01, .3, 1)
+        s, now = Signals("2026-12-23"), datetime(2026, 12, 23, 10)
+        def tick(i, stamp):
+            s.tick(now + timedelta(seconds=i), "other", "low", signal(), 0, 0, (stamp, f, ""), "其他应用")
+            return s.exposure or s.cached
+        self.assertEqual([bool(tick(i, stamp)) for i, stamp in enumerate((1, 2, 2, 3))], [True] * 4)
+        self.assertFalse([tick(i, 3) for i in range(4, 9)][-1])  # a long silence does show
+
     def test_bulk_clear_and_undo_actions(self):
         c = self.c
         c.desk.data["tasks"] = [task("a", True), task("b"), task("c", True)]
