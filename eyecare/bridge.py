@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.beside import Beside, mix, mix_frames, share
-from eyecare.core.camera import AppEyes, Camera
+from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming
@@ -522,11 +522,22 @@ class HeadlessController:
         if c["camera_apps"] and cam.second and exe and exe != OWN_EXE and ctx in ELIGIBLE | GAMES | {"video", "busy"} and not self._off(exe, "watch"):
             self.app_eyes.add(exe, *cam.second)
 
+    def _keep_cal(self, cal, others):
+        self.live.c.update(camera_cal=cal, camera_cals=others)
+        if not self.testing:
+            save(self.pref_path, self.live.c)
+
     def camera_report(self, data):
         """From the camera window, once a second. The answer says whether the camera may be open."""
         with self.lock:
             c = self.live.c
             if c["camera"] and not self.camera_hold:
+                lens = data.get("lens") if type(data) is dict else None
+                swap = for_lens(c["camera_cal"], c["camera_cals"], lens) if type(lens) is int and CAL["lens"][0] <= lens <= CAL["lens"][1] else None
+                if swap:
+                    if "lens" in c["camera_cal"]:
+                        self.camera.clear()  # measured through the other lens
+                    self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
             return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"])
 
@@ -867,7 +878,9 @@ class HeadlessController:
             self.signals.round.clear()
             cam.new_round()
         if cam.presence and self._may_tell(ctx, exe, state) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold):
-            cam.next_tip()
+            tip = cam.next_tip()
+            if tip and tip["kind"] in ONCE:
+                self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
         self._dim(now, ctx, exe, exp_frame if self.aside_part else frame, shell_state)
 

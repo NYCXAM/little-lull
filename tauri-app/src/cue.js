@@ -3,7 +3,7 @@
  * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
  */
 import { limitFrames } from "./frames.js";
-import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound } from "./api.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, tellPeers } from "./api.js";
 import { followLang, say, startLang } from "./i18n.js";
 import { themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
@@ -73,6 +73,14 @@ async function act(action, payload = {}) {
     playSnap(theme);
     await performAction("camera_answer", { open: action === "cam_yes" });
     if (inTauri) await tauriCall("show_cue", { show: false });
+  } else if (action === "tip_cal") {
+    playSnap(theme);
+    await performAction("camera_tip_done");
+    if (inTauri) {
+      await tauriCall("show_cue", { show: false });
+      await tauriCall("open_main");
+    }
+    tellPeers({ type: "calibrate" });
   } else if (action === "tip_done" || action === "tip_never") {
     playSnap(theme);
     if (action === "tip_never") await performAction("save_config", { config: { camera_tips: false } });
@@ -168,16 +176,17 @@ function render(state) {
     resetDismissTimer(30000);
   } else if (tip) {
     const [title, text] = TIP[tip.kind];
+    const once = tip.kind === "cal" || tip.kind === "lens";
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
         <div style="font-size:15px;font-weight:700;margin-bottom:4px;">${title}</div>
         <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:12px;">${text(tip.cm)}</div>
         <div style="display:flex;gap:8px;">
-          <button class="btn-primary" data-cact="tip_done" style="flex:1;padding:8px 12px;font-size:12.5px;">知道了</button>
-          <button class="btn-ghost" data-cact="tip_never" style="padding:8px 12px;font-size:12.5px;">不再提示</button>
+          <button class="btn-primary" data-cact="${once ? "tip_cal" : "tip_done"}" style="flex:1;padding:8px 12px;font-size:12.5px;">${once ? "去校准" : "知道了"}</button>
+          <button class="btn-ghost" data-cact="${once ? "tip_done" : "tip_never"}" style="padding:8px 12px;font-size:12.5px;">${once ? "以后再说" : "不再提示"}</button>
         </div>
       </div>`);
-    resetDismissTimer(9000);
+    resetDismissTimer(once ? 22000 : 9000);
   } else {
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">

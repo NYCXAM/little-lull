@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 from eyecare.bridge import OWN_EXE, HeadlessController
 from eyecare.core.camera import AWAY_S, AppEyes, Camera, arc_minutes
+from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults
 from eyecare.core.vision import Frame
@@ -183,6 +184,24 @@ class Numbers(unittest.TestCase):
         self.run_for(3, room=60, page=.3)
         self.assertFalse(self.cam.dark)
         self.assertGreater(self.cam.room, .9)
+
+    def test_a_tilted_screen_is_not_somebody_leaving(self):
+        for before in (0, 2):  # the shift comes with the last look at the face, or a little earlier
+            self.setUp()
+            self.run_for(10)
+            self.run_for(1, pan=True)
+            self.run_for(before)
+            self.run_for(300, face=0, cm=None)
+            self.assertEqual((self.cam.presence, self.cam.away_s), ("head", 0))
+            self.run_for(3)
+            self.run_for(AWAY_S, face=0, cm=None)  # sits right again, and leaves later
+            self.assertEqual(self.cam.presence, "away")
+        self.setUp()
+        self.run_for(10)
+        self.run_for(1, pan=True)
+        self.run_for(30)  # tilted, face still in view
+        self.run_for(AWAY_S, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "away")
 
     def test_nonsense_in_a_report_is_not_seen(self):
         for bad in (None, [], dict(state="on", face="x", cm=float("nan"), blinks=-3, room=1e9, side=7), dict(state=4)):
@@ -414,8 +433,33 @@ class InTheApp(unittest.TestCase):
         self.seconds(1)
         self.assertTrue(self.c.camera_report(look())["run"])
 
+    def test_every_camera_has_its_own_calibration_and_is_asked_about_once(self):
+        def tips(n, **k):
+            seen = []
+            for _ in range(n):
+                self.seconds(1, rep=k)
+                tip = self.c.state_snapshot()["camera"]["tip"]
+                if tip and tip["kind"] not in seen:
+                    seen.append(tip["kind"])
+            return seen
+        self.assertEqual(tips(90, lens=7), [])  # calibrated before cameras were told apart
+        self.assertEqual(self.c.live.c["camera_cal"], CAL | dict(lens=7))
+        self.assertEqual(tips(90, lens=8), ["lens"])
+        self.assertNotIn("k", self.c.live.c["camera_cal"])
+        self.assertEqual(self.c.state_snapshot()["camera"]["usual"], None)
+        self.assertEqual(tips(90, lens=7), [])
+        self.assertEqual(self.c.live.c["camera_cal"], CAL | dict(lens=7))
+        self.assertEqual(tips(90, lens=8), [])
+        validate(self.c.live.c)
+        self.set(camera_cal={}, camera_cals={})
+        self.assertEqual(tips(90, lens=9), ["cal"])
+        self.assertEqual(tips(90, lens=9), [])
+        for bad in ("x", -1, True, 2**40):
+            self.c.camera_report(look(lens=bad))
+        self.assertEqual(self.c.live.c["camera_cal"]["lens"], 9)
+
     def test_bad_settings_are_refused(self):
-        for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x"))):
+        for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x")), dict(camera_cals=dict(a=CAL)), dict(camera_cals={"7": dict(k=-1)})):
             with self.assertRaises(ValueError, msg=bad):
                 self.c.perform("save_config", dict(config=bad))
 

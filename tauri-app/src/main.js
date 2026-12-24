@@ -30,7 +30,7 @@ import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
 import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
-import { cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
+import { calibrate, cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -2132,7 +2132,13 @@ async function boot() {
   if (step !== "" && state) startTour(Number(step) || 0);
 
   const refresh = async () => applyState(await fetchState());
-  onPeer((msg) => msg.type === "changed" && refresh());
+  onPeer((msg) => {
+    if (msg.type === "changed") refresh();
+    if (msg.type !== "calibrate" || document.querySelector(".tour")) return; // asked for on the reminder card
+    ui.setPage = "camera";
+    document.querySelector('[data-nav="settings"]').click();
+    calibrate({ state: () => ui.state, dispatch }, () => renderSettingsView(ui.state));
+  });
   setInterval(refresh, 1000);
 }
 

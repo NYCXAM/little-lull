@@ -407,6 +407,21 @@ test("pages", opts, async (t) => {
     assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 
+  await t.test("the card about a new camera leads to the calibration", async () => {
+    const main = await browser.page(1180, 900);
+    await main.open("index.html?camera");
+    const card = await browser.page(420, 300);
+    await card.open("cue.html?camera=lens");
+    assert.match(await card.run(`document.getElementById("cue-card").textContent`), /换了摄像头[^]*去校准/);
+    await card.run(`document.querySelector("[data-cact=tip_cal]").click()`);
+    const seen = `({ page: document.querySelector("#set-camera:not(.hidden)") !== null, title: document.querySelector(".cam-cal h2")?.textContent })`;
+    let now;
+    for (let i = 0; i < 30 && !(now = await main.run(seen)).title; i++) await sleep(100);
+    await sleep(300);
+    now = await main.run(seen);
+    assert.deepEqual(now, { page: true, title: "先记住你平时的位置" });
+  });
+
   await t.test("the way from the widget to the main window", async () => {
     const page = await browser.page(420, 520); // its own turn: a tab behind the others is slow to notice the pointer
     const home = `(() => {

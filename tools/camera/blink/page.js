@@ -97,11 +97,13 @@ const PLAN = [
   { id: "type", name: "低头打字", keep: true, about: "照着抄一句话，可以低头看键盘，约 25 秒。抄完了就再抄一遍，写错没关系。这里也不用管眨眼。", run: () => (show(`<h1>照着抄，可以低头看键盘</h1><p class="text">${LINE}</p><input class="type" aria-label="抄在这里" />`), page.querySelector("input").focus(), live(25000)) },
   { id: "far", name: "往后靠", n: 8, about: "往后靠，离屏幕远一些，像看视频那样。然后继续跟着圆圈眨，一共 8 次。" },
   { id: "tilt", name: "换个角度", n: 8, about: "模仿笔记本屏幕开合：把摄像头往上或往下扳一点，让脸偏到画面的上边或下边，但还看得全。右下角是现在的画面。扳好后坐回平时的样子，再跟着圆圈眨 8 次。" },
+  { id: "side", name: "看着副屏", n: 10, side: true, about: "先把摄像头扳回原位，再把这个网页的窗口拖到副屏上。身子坐在原来的位置，像平时看副屏那样转过头去，跟着圆圈眨 10 次。没有副屏就跳过这一步和下一步。" },
+  { id: "sideread", name: "在副屏上读字", keep: true, side: true, about: "网页留在副屏上，照平时的样子读一段文字，约 40 秒。想眨就眨，不用数。读完可以把网页拖回主屏。", run: () => (show(READ), live(40000)) },
 ];
 
 async function record(p) {
   mirror.hidden = true;
-  part = { id: p.id, name: p.name, rows: [], counted: [], shots: [], keep: Boolean(p.keep), box: null };
+  part = { id: p.id, name: p.name, rows: [], counted: [], shots: [], keep: Boolean(p.keep), side: Boolean(p.side), box: null };
   const mine = part;
   mine.from = Math.round(performance.now());
   mine.cues = p.run ? (await p.run(), null) : await cues(QUICK ? 4 : p.n);
@@ -187,7 +189,7 @@ const OTHERS = [["same", "原样再算一遍"], ["fast", "每秒看 30 张", 0],
 
 async function others(tell) {
   const out = {};
-  const jobs = parts.filter((p) => p.keep);
+  const jobs = parts.filter((p) => p.keep && !p.side);
   const all = OTHERS.length * jobs.length;
   let n = 0;
   for (const [kind, , gap = 60] of OTHERS) {
@@ -220,7 +222,7 @@ async function finish(more, sure) {
   const real = (p) => p.cues || sure.filter((m) => m.part === p && m.real).map((m) => m.t);
   const table = parts.map((p) => ({ part: p, m: match(real(p), p.counted) }));
   const rows = table.map(({ part: p, m }) => `<tr><td>${p.name}</td><td>${m.real}</td><td>${m.found}（${share(m.found, m.real)}）</td><td>${m.missed.length}</td><td>${m.extra.length}</td></tr>`).join("");
-  const kept = parts.filter((p) => p.keep);
+  const kept = parts.filter((p) => p.keep && !p.side);
   const second = Object.fromEntries(OTHERS.map(([kind]) => [kind, kept.map((p) => match(real(p), count(more[kind][p.id])))]));
   const sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
   const cams = OTHERS.map(([kind, name]) => {
@@ -247,7 +249,7 @@ const WRONG = { NotAllowedError: "浏览器没有允许用摄像头。点地址�
 async function start() {
   let problem = "";
   for (;;) {
-    await press(`<h1>眨眼测试</h1><p>看看软件数得准不准，约 5 分钟：先跟着圆圈眨，再照平时那样读字和打字，最后换个距离和角度。</p>
+    await press(`<h1>眨眼测试</h1><p>看看软件数得准不准，约 8 分钟：先跟着圆圈眨，再照平时那样读字和打字，然后换个距离和角度，最后看着副屏再测一次。</p>
       <p>开始前，请先在“歇一会”的设置里关掉摄像头，两边不能同时用。测完再打开。</p>
       <p class="soft">画面不上传，也不存成文件，只留在这个网页的内存里，关掉就没了。存下来的只有数字。</p><p class="bad" role="alert">${problem}</p>`, [["go", "打开摄像头"]]);
     show(`<h1>正在打开…</h1><p class="soft">第一次要读识别模型，可能要等几秒。</p>`);

@@ -31,7 +31,9 @@ export function cameraLine(cam) {
 export const TIP = {
   font: ["字太小了，放大一点", (cm) => `你凑到了约 ${cm} 厘米，又在看小字。按 Ctrl 和 + 放大，比凑近舒服。`],
   near: ["离屏幕有点近", (cm) => `现在约 ${cm} 厘米，往后靠一靠。`],
-  head: ["检测不到头部", () => "计时照常进行。坐回画面里，或者调一下摄像头的角度。"],
+  head: ["检测不到头部", () => "计时照常进行。坐回画面里，或者调一下摄像头、笔记本屏幕的角度。"],
+  cal: ["校准一下摄像头吧", () => "约一分钟。校准后，离屏幕多远、看的是哪块屏和房间亮度才准。"],
+  lens: ["换了摄像头，校准一次吧", () => "每个摄像头看到的远近不一样。校准结果会分开记住，换回来不用重做。"],
   lamp: ["开盏灯吧", () => "房间很暗，只有屏幕亮着，这样眼睛更容易累。"],
 };
 
@@ -383,13 +385,14 @@ export function calibrate(app, done = () => {}) {
         <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${CAL.length} 步">${CAL.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
         <button type="button" class="link-btn" data-do="close">以后再说</button>${s.skip ? `<button type="button" class="btn-ghost" data-do="skip">${s.skip}</button>` : ""}
         <button type="button" class="btn-primary" data-do="run">${s.go}</button></footer>`
-      : `<h2>校准好了</h2><p>换了摄像头、挪了屏幕或者换了房间，再校准一次就行。</p><div class="tour-body"><div class="scene-sub" data-cam-line>${cameraLine(app.state().camera)}</div></div>
+      : `<h2>校准好了</h2><p>挪了屏幕或者换了房间，再校准一次就行。每个摄像头的校准会分开记住。</p><div class="tour-body"><div class="scene-sub" data-cam-line>${cameraLine(app.state().camera)}</div></div>
         <footer><span class="tour-dots"></span><button type="button" class="btn-primary" data-do="close">完成</button></footer>`);
     const { offsetWidth: w, offsetHeight: h } = card;
     card.style.translate = `${Math.round((innerWidth - w) / 2)}px ${Math.round(Math.max(12, (innerHeight - h) / 2))}px`;
   }
   const close = () => {
     host.remove();
+    app.dispatch("camera_testing", { seconds: 0 });
     done();
   };
   host.addEventListener("click", async (ev) => {
@@ -412,6 +415,7 @@ export function calibrate(app, done = () => {}) {
     card.focus({ preventScroll: true });
   });
   document.body.append(host);
+  app.dispatch("camera_testing", { seconds: 120 }); // no tips and no dimming meanwhile
   draw();
   card.focus({ preventScroll: true });
 }

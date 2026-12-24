@@ -15,11 +15,22 @@ export const median = (list) => {
  */
 export const ENOUGH = 9;
 
+/**
+ * How far the lids must drop below usual, and how long after a blink the next one can come. A blink on request reads 0.4 to 0.5 above
+ * usual, an ordinary one while reading often only 0.15. Set with 90 moments one person marked as blink or not (2026-12-23):
+ * 36 of 38 found while reading and 2 false ones; with the old 0.24 it was 31. Where the reading trembles from picture to picture
+ * (bad light, a poor camera) the drop has to be that much larger, up to `most`: too few is better than invented ones.
+ */
+export const LIDS = { drop: 0.1, tremble: 4, most: 0.24, pause: 250, longest: 700 };
+
 /** Counts blinks. Lids that stay shut are resting eyes; narrowed eyes are the person's normal, so it adapts. */
 export class Blinks {
   constructor() {
     this.recent = []; // what the lids usually look like
     this.shut = 0;
+    this.low = 1; // the most open reading of late: a blink is a quick rise from it, a glance down a slow one
+    this.peak = 0;
+    this.ended = -Infinity;
     this.times = [];
     this.seen = 0;
     this.last = 0;
@@ -31,29 +42,42 @@ export class Blinks {
     this.last = now;
     if (closed === null || step > 500) {
       this.shut = 0; // the face was gone: half a blink is no blink
+      this.low = 1;
       return false;
     }
     this.seen += step;
-    if (this.recent.length < 20) return this.recent.push(closed) < 0; // first learn how open these eyes usually are
-    const usual = median(this.recent);
-    // Measured on a real face: open lids read 0.15 to 0.3, a full blink only 0.55 to 0.7.
-    const down = usual + 0.24;
-    const up = usual + 0.15;
+    if (this.recent.length < 20) { // first learn how open these eyes usually are
+      this.low = Math.min(this.low, closed);
+      this.recent.push(closed);
+      return false;
+    }
     let blinked = false;
-    if (!this.shut && closed > down) this.shut = now;
-    else if (this.shut && closed < up) {
-      const took = now - this.shut;
-      blinked = took <= 700;
-      if (blinked) this.times.push(now);
-      this.shut = 0;
+    if (!this.shut) {
+      this.low = Math.min(this.low + 0.01, closed);
+      const tremble = median(this.recent.slice(1).map((v, i) => Math.abs(v - this.recent[i])));
+      const drop = Math.min(LIDS.most, Math.max(LIDS.drop, LIDS.tremble * tremble));
+      if (closed > median(this.recent) + drop && closed - this.low > 0.8 * drop && now - this.ended >= LIDS.pause) {
+        this.shut = now;
+        this.peak = closed;
+      }
+    } else {
+      this.peak = Math.max(this.peak, closed);
+      if (closed < (this.low + this.peak) / 2) { // half open again
+        blinked = now - this.shut <= LIDS.longest;
+        if (blinked) this.times.push(now);
+        this.ended = now;
+        this.shut = 0;
+        this.low = closed;
+      }
     }
     const long = this.shut && now - this.shut > 1500;
     this.resting = Boolean(long) && closed > 0.5;
     if (long && !this.resting) { // half open for this long: looking down or squinting, so learn again
       this.recent = [];
       this.shut = 0;
+      this.low = 1;
     }
-    if (!this.shut) {
+    if (!this.shut && !blinked) {
       this.recent.push(closed);
       if (this.recent.length > 90) this.recent.shift();
     }
@@ -115,6 +139,71 @@ export class Jump {
     if (this.list.length < 2 || high - low < 12 || high < low * 1.3) return false;
     this.list = [];
     return true;
+  }
+}
+
+const COLS = 32, ROWS = 24, SIDE = 8;
+const LOW = 14; // below this row of the picture are shoulders, which move when somebody gets up
+/** What one side of the picture did since `a`: rows it shifted by, "bare" when a plain wall shows nothing, "no" otherwise. */
+function sideShift(a, b, from) {
+  // Edges instead of brightness: a wall that gets darker towards the corner looks the same wherever it is.
+  const edge = (p, x, y) => [p[(y + 1) * COLS + x] - p[(y - 1) * COLS + x], p[y * COLS + x + 1] - p[y * COLS + x - 1]];
+  const alike = (dx, dy) => {
+    let ab = 0, aa = 0, bb = 0, n = 0;
+    for (let y = Math.max(1, 1 - dy); y < Math.min(LOW, ROWS - 1 - dy); y++) {
+      for (let x = Math.max(from, 1, 1 - dx); x < Math.min(from + SIDE, COLS - 1, COLS - 1 - dx); x++) {
+        const [u, v] = [edge(a, x, y), edge(b, x + dx, y + dy)];
+        ab += u[0] * v[0] + u[1] * v[1];
+        aa += u[0] ** 2 + u[1] ** 2;
+        bb += v[0] ** 2 + v[1] ** 2;
+        n++;
+      }
+    }
+    return { is: ab / Math.sqrt(aa * bb || 1), seen: aa / n };
+  };
+  const stayed = alike(0, 0);
+  if (stayed.seen < 30) return "bare";
+  if (stayed.is > 0.75) return "no";
+  let best = { is: 0, y: 0 };
+  for (let y = -10; y <= 10; y++) for (let x = -2; x <= 2; x++) { // a hinge moves the picture up or down only
+    const { is, seen } = alike(x, y);
+    if (is > best.is && seen >= 30) best = { is, y };
+  }
+  return best.is > 0.8 && best.is > stayed.is + 0.25 && Math.abs(best.y) >= 2 ? best.y : "no";
+}
+
+/**
+ * Did the camera itself move, as when a laptop's screen is tilted? Then the background shifts on the left and on the right;
+ * when somebody gets up it stays where it was. Without anything to hold on to in the background the answer is no.
+ */
+export function shifted(now, before) {
+  const [a, b] = [sideShift(before, now, 0), sideShift(before, now, COLS - SIDE)];
+  if (a === "no" || b === "no" || (a === "bare" && b === "bare")) return false;
+  return a === "bare" || b === "bare" || Math.abs(a - b) <= 2;
+}
+
+/** Looks for such a shift about eight times a second, always against the picture from before anything moved. */
+export class Pan {
+  constructor() {
+    this.clear();
+  }
+
+  clear() {
+    this.steady = this.last = null;
+    this.at = -Infinity;
+    this.calm = 0;
+  }
+
+  tick(now, px) {
+    if (now - this.at < 115) return false;
+    this.at = now;
+    const change = this.last && Array.from(px, (v, i) => v - this.last[i]);
+    const light = change && median(change);
+    this.calm = change && change.reduce((sum, d) => sum + Math.abs(d - light), 0) / px.length < 3 ? this.calm + 1 : 0;
+    this.last = px;
+    const found = Boolean(this.steady) && this.calm < 3 && shifted(px, this.steady);
+    if (this.calm >= 3 || !this.steady) this.steady = px;
+    return found;
   }
 }
 

@@ -4,8 +4,8 @@
  * sent to the app's own background process on this computer. Nothing is written down.
  */
 import { initBridge, onPeer, reportEyes, tellPeers } from "./api.js";
-import { WANTED, WIDTH, detector, draw, paced, readFace, watch } from "./lens.js";
-import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Screens } from "./signals.js";
+import { WANTED, WIDTH, detector, draw, lensOf, paced, readFace, watch } from "./lens.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Pan, Screens } from "./signals.js";
 
 const LIGHT = { every: 60000, soon: 5000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
 
@@ -17,11 +17,14 @@ const distance = new Distance(WIDTH);
 const screens = new Screens();
 const dark = new Dark();
 const jump = new Jump();
+const pan = new Pan();
+const USUAL = distance.focal; // of a lens nobody measured
 
 let state = "starting";
 let face = null; // the detector, kept while the window lives
 let stream = null;
 let run = 0; // grows with every start and stop, so that an old loop ends itself
+let lens = null; // which camera it is, as a number
 let retry = 0;
 let cal = {};
 let light = null; // { from, list, ask } while the exposure is fixed
@@ -35,7 +38,7 @@ let before = null; // the small picture of a second ago
 let last = { face: 0, cm: null };
 
 function fresh() {
-  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, luma: [], sum: new Float32Array(768) };
+  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, pan: false, luma: [], sum: new Float32Array(768) };
 }
 
 /** One picture in, a few numbers out. */
@@ -57,12 +60,16 @@ function examine(source, now) {
   second.n++;
   for (let i = 0; i < 768; i++) second.sum[i] += px[i];
   second.luma.push(luma);
+  if (pan.tick(now, px)) second.pan = true;
   dark.tick(now, luma);
-  if (blinks.tick(now, closed)) second.blinks++;
+  const blinked = blinks.tick(now, closed);
   if (yaw !== null) {
     second.faces++;
     const turned = Math.abs(yaw - screens.main);
-    if (turned < 25) second.eyes++;
+    if (turned < 25) { // a blink counts only where the time counts too, or looking at the second screen would seem full of them
+      second.eyes++;
+      if (blinked) second.blinks++;
+    }
     if (turned < 25 && screens.side === "main") second.straight++;
   }
   screens.tick(now, yaw);
@@ -80,6 +87,7 @@ async function open() {
     const got = await navigator.mediaDevices.getUserMedia(WANTED);
     if (mine !== run) return got.getTracks().forEach((t) => t.stop());
     stream = got;
+    lens = lensOf(got.getVideoTracks()[0].label);
     state = "on";
     lit = performance.now() - LIGHT.every + 5000;
     await watch(stream.getVideoTracks()[0], () => mine === run, paced(examine));
@@ -101,6 +109,7 @@ function close(as) {
   lamp = false;
   before = null;
   jump.list = [];
+  pan.clear();
   distance.list = [];
   second = fresh();
   last = { face: 0, cm: null };
@@ -165,7 +174,7 @@ async function report() {
     Object.assign(told, {
       face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: slow ? 0 : s.blinks, eyes: slow ? 0 : round(s.eyes / s.n), slow: slow && s.n > 0,
       cm: last.face >= 0.3 ? round(last.cm, 10) : null, luma: s.n ? round(median(s.luma)) : null, room: round(room),
-      side: screens.mode, dark: dark.before !== null,
+      side: screens.mode, dark: dark.before !== null, pan: s.pan, lens,
     });
     room = null;
     before = mean; // nothing to compare with after a pause: the exposure was another one
@@ -175,7 +184,9 @@ async function report() {
   if (!said) return; // the background process is starting again
   if (JSON.stringify(said.cal) !== JSON.stringify(cal)) {
     cal = said.cal;
-    if (cal.k) distance.focal = cal.k / 1.17;
+    const focal = cal.k ? cal.k / 1.17 : USUAL;
+    if (focal !== distance.focal) distance.list = [];
+    distance.focal = focal;
     screens.main = cal.yaw ?? 0;
     screens.second = cal.side ?? screens.main + 60; // not told of a second screen: turning the head is just that
   }
@@ -194,6 +205,7 @@ async function report() {
     room = await readLight().catch(() => null);
     if (room !== null) level = room;
     jump.list = [];
+    pan.clear();
     lit = performance.now();
     if (room !== null && was !== null && Math.abs(room - was) > 0.25 * Math.max(room, was)) lamp = true; // it changed: look once more
   }

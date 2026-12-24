@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Pan, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -8,6 +8,13 @@ test("blinks are counted, resting eyes are not", () => {
     const r = blinkRun({ fps: 15, perMinute: 14, ...o });
     assert.ok(r.found / r.real > 0.93 && r.extra / r.real < 0.05, JSON.stringify(r));
   }
+  for (const shake of [0.01, 0.02]) { // the shallow ones of somebody reading
+    const r = blinkRun({ fps: 15, perMinute: 14, usual: 0.17, depth: 0.35, shake, minutes: 8 });
+    assert.ok(r.found / r.real > 0.93 && r.extra / r.real < 0.03, JSON.stringify(r));
+  }
+  const glance = new Blinks();
+  for (let t = 1; t < 60000; t += 66) glance.tick(t, 0.15 + 0.12 * (1 - Math.cos(t / 1500)) / 2); // eyes going down the page and up again
+  assert.equal(glance.times.length, 0);
   const b = new Blinks();
   for (let t = 1; t < 30000; t += 66) b.tick(t, t > 10000 && t < 20000 ? 0.95 : 0.1);
   assert.equal(b.times.length, 0);
@@ -102,4 +109,32 @@ test("the distance holds while the head is turned a little", () => {
   assert.ok(Math.abs(d.cm - 58.5) < 0.1);
   for (let i = 0; i < 60; i++) d.tick(5, 40);
   assert.ok(Math.abs(d.cm - 58.5) < 0.1);
+});
+
+/** The small picture of a room: shelves and a door left and right, or a bare wall, and somebody in the middle. */
+function room({ up = 0, person = 0, bare = false, light = 1, seed = 1 }) {
+  const px = new Uint8Array(768);
+  for (let y = 0; y < 24; y++) for (let x = 0; x < 32; x++) {
+    const v = y + up + 40; // tilting moves everything by the same rows
+    let c = 120 - y - x;
+    if (!bare) c = ((v * 7919) % 97) + (((x * 31 + (v >> 1) * 17) % 13) * 6) + 40;
+    if (person !== null && (Math.hypot((x - 16) / 6, (y + up - person - 11) / 6) < 1 || (y + up - person > 17 && Math.abs(x - 16) < 11))) c = 170 - 60 * ((y + up - person) % 5 === 0);
+    px[y * 32 + x] = Math.max(0, Math.min(255, c * light + ((seed * (y * 32 + x) * 7) % 5) - 2));
+  }
+  return px;
+}
+
+test("a tilted screen is told from somebody getting up, a lamp and a bare wall", () => {
+  const seen = (list) => {
+    const p = new Pan();
+    return list.map((o, i) => p.tick(i * 125 + 1, room({ seed: i + 1, ...o }))).includes(true);
+  };
+  const steps = (f) => [{}, {}, {}, {}, {}, ...[1, 2, 3, 4, 5, 6].map(f), f(6), f(6)];
+  assert.ok(seen(steps((k) => ({ up: k * 2 }))), "fast");
+  assert.ok(seen(steps((k) => ({ up: -k }))), "slow");
+  assert.ok(!seen(steps((k) => ({ person: -k * 4 }))), "gets up");
+  assert.ok(!seen(steps((k) => ({ person: -k * 4, bare: true }))), "gets up before a bare wall");
+  assert.ok(!seen(steps((k) => ({ person: k > 2 ? null : 0 }))), "gone");
+  assert.ok(!seen(steps((k) => ({ light: k > 2 ? 0.4 : 1 }))), "lamp");
+  assert.ok(!seen(steps(() => ({}))), "nothing");
 });

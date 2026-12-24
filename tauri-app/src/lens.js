@@ -16,6 +16,9 @@ export async function detector(base = "./face") {
 /** What the camera is asked for. */
 export const WANTED = { video: { width: WIDTH, height: 480, frameRate: { ideal: 30 } } };
 
+/** A number that tells cameras apart. Their names stay here. */
+export const lensOf = (name) => (name ? [...name].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0, 2166136261) || 1 : null);
+
 /** The picture on the canvas, 640 wide and as high as its own shape asks for: a squeezed face reads wrong. */
 export function draw(canvas, source) {
   const [w, h] = [source.displayWidth || source.videoWidth || source.width, source.displayHeight || source.videoHeight || source.height];

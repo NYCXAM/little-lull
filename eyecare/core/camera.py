@@ -14,22 +14,42 @@ AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is 
 ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
 LIT = 60  # brightness of a lit room at the fixed exposure, at most: calibrated by day, an evening with the lamps on is not a dark room
 SLOW_S = 10  # the camera sends too few pictures to count blinks for this long: say so
+PAN_S = 5  # the whole picture shifted this close to losing the face: the screen was tilted, nobody left
 STATUE_S = 90  # a face that has not blinked for this long, from somebody who does: a chair or a picture taken for one
 WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the hands keep the rest
 SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
 SMALL_TEXT = 22  # minutes of arc from the top to the bottom of a line. Below it capitals are under 16, the usual minimum
 SIDES = ("main", "both", "second")
 STATES = ("off", "starting", "on", "denied", "busy", "missing", "failed")
-CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1))
+CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1), lens=(1, 2**32), asked=(0, 1))
+CAMERAS = 6  # calibrations kept for cameras that are not in use, such as the one at the desk
 # How long something must last before it is worth a word, and how long until the same is said again.
-TIPS = dict(font=(20, 1200), near=(20, 600), head=(30, 900), lamp=(60, 3600))
+TIPS = dict(font=(20, 1200), near=(20, 600), head=(30, 900), lamp=(60, 3600), lens=(15, 10**8), cal=(60, 10**8))
+ONCE = ("lens", "cal")  # said once for every camera, and long enough to act on
 AFTER_FONT = 120  # leaning in was just explained by small text; if it goes on, the distance is named after all
 TIP_S = 12
+ONCE_S = 25
 
 
 def valid_cal(cal):
     return type(cal) is dict and all(
         k in CAL and type(v) in (int, float) and CAL[k][0] <= v <= CAL[k][1] for k, v in cal.items())
+
+
+def valid_cals(cals):
+    return type(cals) is dict and len(cals) <= CAMERAS and all(type(k) is str and k.isdigit() and valid_cal(v) for k, v in cals.items())
+
+
+def for_lens(cal, others, lens):
+    """(calibration, the ones put aside) once this camera is the one in use, or None when nothing changes. A calibration
+    from before cameras were told apart is taken for this camera's."""
+    if cal.get("lens") == lens:
+        return None
+    if "lens" not in cal:
+        return cal | dict(lens=lens), others
+    others = {k: v for k, v in others.items() if k != str(cal["lens"])} | {str(cal["lens"]): cal}
+    mine = others.pop(str(lens), dict(lens=lens))
+    return mine, dict(list(others.items())[-CAMERAS:])
 
 
 def arc_minutes(pixels, dpi, cm):
@@ -58,6 +78,8 @@ class Camera:
         self.alone = 0  # seconds without a face since the last input
         self.lifeless = 0.  # seconds a face was looked at without one blink
         self.stirred = self.touched = 0  # seconds in this absence that something moved, or that the hands were at work
+        self.panned = 10**6  # seconds since the whole picture shifted
+        self.tilted = False  # the face was lost while it did, so an empty picture says nothing about the chair
         self.away_s = 0  # how long the chair has been empty
         self.gap = None  # the last absence and what was made of it, so that the user can check it. Never saved
         self.lids = deque(maxlen=240)  # (blinks, share of the second the lids were readable)
@@ -84,6 +106,7 @@ class Camera:
             eyes=(_number(d.get("eyes"), 0, 1) or 0.) + left.get("eyes", 0.),
             cm=_number(d.get("cm"), 15, 200), luma=_number(d.get("luma"), 0, 255), room=_number(d.get("room"), 0, 255),
             side=d["side"] if d.get("side") in SIDES else "main", dark=d.get("dark") is True, slow=d.get("slow") is True,
+            pan=d.get("pan") is True or left.get("pan", False),
         )
         if self.now["room"] is None:
             self.now["room"] = left.get("room")
@@ -120,7 +143,7 @@ class Camera:
         """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one."""
         self.t += 1
         self.testing = max(0, self.testing - 1)
-        if self.tip and self.t - self.tip["t"] >= TIP_S:
+        if self.tip and self.t - self.tip["t"] >= (ONCE_S if self.tip["kind"] in ONCE else TIP_S):
             self.tip = None
         if self.at is None or mono - self.at > STALE_S or self.state != "on":
             tips = self.said, self.tip, self.tips, self.t, self.testing
@@ -144,7 +167,7 @@ class Camera:
         self._light(r, cal, shining, monitor)
         self.parts = self._parts(shining) if here else {}
         r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
-        r["room"] = None
+        r["room"], r["pan"] = None, False
         if self.testing or not c["camera_tips"]:
             self.held.clear()
         else:
@@ -152,6 +175,7 @@ class Camera:
 
     def _look(self, r, active):
         face = r["face"] >= .3
+        self.panned = 0 if r["pan"] else self.panned + 1
         if active or r["blinks"]:
             self.lifeless = 0.
         elif face:
@@ -165,10 +189,13 @@ class Camera:
                 why = "away" if self.away_s else "hands" if self.touched >= self.stirred else "moving"
                 self.gap = dict(seconds=self.away_s or self.unseen, why=why, t=self.t)
             self.presence = "here"
+            self.tilted = False
             self.unseen = self.still = self.alone = self.stirred = self.touched = self.away_s = 0
             self.seen += 1
             return
         self.unseen += 1
+        if self.unseen <= PAN_S and self.panned <= PAN_S:
+            self.tilted = True
         self.alone = 0 if active else self.alone + 1
         self.touched += bool(active)
         self.stirred += r["moving"] >= .02 and not active
@@ -179,7 +206,9 @@ class Camera:
             self.still = 0 if active else max(0, self.still - 4)  # a flicker now and then does not fill an empty chair
         else:
             self.still += 1
-        if self.still >= AWAY_S or self.alone >= ALONE_S or statue:
+        if self.tilted:  # the usual rule about hands and time decides, as without a camera
+            self.presence = "head" if self.unseen >= AWAY_S else self.presence
+        elif self.still >= AWAY_S or self.alone >= ALONE_S or statue:
             self.away_s = self.away_s + 1 if self.presence == "away" else self.alone + round(self.lifeless)
             self.presence = "away"
         elif self.unseen >= AWAY_S and (self.presence != "away" or active):
@@ -238,8 +267,10 @@ class Camera:
         small = bool(text and text > 0 and dpi and arc_minutes(text, dpi, usual) < SMALL_TEXT)
         lit, told = self.lit(), self.t - self.said.get("font", -10**6)
         font = leaning and small and told >= TIPS["font"][1]
+        new = "k" not in cal and not cal.get("asked")
         now = dict(font=font, near=near and not font and told >= AFTER_FONT, head=self.presence == "head",
-                   lamp=self.presence in ("here", "head") and lit is not None and lit < .3 and shining >= .1)
+                   lamp=self.presence in ("here", "head") and lit is not None and lit < .3 and shining >= .1,
+                   lens=here and new and bool(c["camera_cals"]), cal=here and new and not c["camera_cals"])
         for kind, on in now.items():
             self.held[kind] = self.held.get(kind, 0) + 1 if on else max(0, self.held.get(kind, 0) - 3)
 
