@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Required for python3.13 to dlopen bundled .so/.dylib modules under hardened runtime when signed
+       with a self-signed certificate (TeamIdentifier=not set). With a Developer ID certificate
+       carrying a real Team ID in Phase 5, same-Team-ID libraries load without this entitlement. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

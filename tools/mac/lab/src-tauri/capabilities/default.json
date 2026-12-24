@@ -1,0 +1,14 @@
+{
+  "identifier": "default",
+  "description": "Default capabilities for EyeCareLab windows",
+  "windows": ["main", "eye", "eye-panel", "cue-b1", "cue-b2"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-close",
+    "core:window:allow-set-position",
+    "core:window:allow-set-size"
+  ]
+}

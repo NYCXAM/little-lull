@@ -1,0 +1,21 @@
+# Build outputs and caches inside tools/mac
+helper/.build/
+lab/node_modules/
+lab/dist/
+lab/src-tauri/target/
+lab/src-tauri/gen/
+out/
+cache/
+*.app/
+*.tar.gz
+*.zst
+*.log
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.mov
+*.mp4
+*.p12
+*.cer
+*.pem

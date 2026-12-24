@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>EyeCareLab · 提醒卡片</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 12px 16px;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      overflow: hidden;
+    }
+    .cue-card {
+      background: rgba(24, 31, 44, 0.94);
+      color: #f0f5fc;
+      border: 1px solid rgba(120, 175, 240, 0.45);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .tag { font-size: 11px; font-weight: 700; color: #67c6e3; margin-bottom: 3px; }
+    .title { font-size: 14.5px; font-weight: 700; margin-bottom: 3px; }
+    .desc { font-size: 11.5px; color: #a7b6cd; margin-bottom: 9px; }
+    .btns { display: flex; gap: 8px; }
+    button {
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+      color: #f0f5fc;
+      background: rgba(255,255,255,0.1);
+    }
+    button.primary { flex: 1; background: #2c7be5; border-color: #4f94f0; font-weight: 600; }
+    button:active { transform: scale(0.97); }
+  </style>
+</head>
+<body>
+  <div class="cue-card">
+    <div class="tag" id="cue-tag">EyeCareLab 卡片测试</div>
+    <div class="title">歇一会儿 · 远眺 70 秒</div>
+    <div class="desc" id="cue-desc">点击按钮测试是否响应、且不抢走原应用焦点。</div>
+    <div class="btns">
+      <button class="primary" data-btn="rest">开始休息</button>
+      <button data-btn="snooze">稍后</button>
+      <button data-btn="ignore">忽略</button>
+    </div>
+  </div>
+  <script type="module" src="/src/cue.js"></script>
+</body>
+</html>

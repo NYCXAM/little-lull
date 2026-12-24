@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EyeCareLab · Mac 第一阶段验证</title>
+  <style>
+    :root {
+      --bg: #11151c;
+      --card: #1b2230;
+      --border: #2c374b;
+      --text: #e8eef8;
+      --muted: #93a3bc;
+      --accent: #5aa9e6;
+      --ok: #4ecdc4;
+      --warn: #f4a261;
+      --err: #e76f51;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    h1 { margin: 0 0 4px; font-size: 18px; }
+    .sub { color: var(--muted); margin: 0 0 14px; font-size: 12px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .card.wide { grid-column: span 2; }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+    button, select, input {
+      background: #243044;
+      color: var(--text);
+      border: 1px solid #3a4a66;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #2e3d57; }
+    button.primary { background: #2463a8; border-color: #3d82cc; }
+    button.primary:hover { background: #2d74c4; }
+    button.danger { background: #7a2d24; border-color: #a63d31; }
+    input { cursor: text; min-width: 140px; }
+    .kv {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+    .k { color: var(--muted); }
+    .v { word-break: break-all; }
+    .badge {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #27344a;
+      color: var(--muted);
+    }
+    .badge.ok { background: #194744; color: var(--ok); }
+    .badge.warn { background: #4a3319; color: var(--warn); }
+    .badge.err { background: #4a1f19; color: var(--err); }
+    .big-num {
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--ok);
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .metric {
+      background: #141a24;
+      border: 1px solid #253043;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .metric .lbl { font-size: 11px; color: var(--muted); }
+    pre {
+      margin: 0;
+      background: #0d1118;
+      border: 1px solid #222c3d;
+      border-radius: 6px;
+      padding: 8px;
+      max-height: 150px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #c8d6eb;
+    }
+  </style>
+</head>
+<body>
+  <h1>EyeCareLab · Mac 第一阶段可行性验证</h1>
+  <p class="sub" id="env-line">正在连接后台与原生助手…</p>
+
+  <div class="grid">
+    <!-- B: 卡片 -->
+    <div class="card">
+      <h2>
+        <span>B. 全屏不抢焦点卡片</span>
+        <span class="badge" id="b-status">待测</span>
+      </h2>
+      <div class="row">
+        <select id="b-mode">
+          <option value="b2-screenSaver">B2 NSPanel · screenSaver</option>
+          <option value="b2-statusBar">B2 NSPanel · statusBar</option>
+          <option value="b2-floating">B2 NSPanel · floating</option>
+          <option value="b1">B1 普通窗口 (+Accessory)</option>
+        </select>
+        <button class="primary" id="btn-cue-5s">5 秒后弹出卡片</button>
+        <button id="btn-cue-now">立即弹出</button>
+        <button id="btn-cue-hide">隐藏</button>
+      </div>
+      <div class="row">
+        <button id="btn-policy-acc">切换 Accessory 模式</button>
+        <button id="btn-policy-reg">恢复 Regular 模式</button>
+      </div>
+      <div class="kv">
+        <div class="k">卡片点击计数</div><div class="v" id="b-clicks">0</div>
+        <div class="k">弹出前/后前台</div><div class="v" id="b-front">-</div>
+        <div class="k">点击按钮时前台</div><div class="v" id="b-click-front">-</div>
+      </div>
+    </div>
+
+    <!-- C: 画面采集 -->
+    <div class="card">
+      <h2>
+        <span>C. 画面采集 (ScreenCaptureKit)</span>
+        <span class="badge" id="c-status">已停止</span>
+      </h2>
+      <div class="row">
+        <select id="c-mode">
+          <option value="stream" selected>SCStream (1 FPS, 推荐 &lt;10ms)</option>
+          <option value="screenshot">SCScreenshotManager (1Hz)</option>
+        </select>
+        <button class="primary" id="btn-cap-start">开始画面读数</button>
+        <button id="btn-cap-stop">停止</button>
+      </div>
+      <div class="row">
+        <input id="c-exclude" placeholder="排除应用 Bundle ID (如 com.apple.TextEdit)" />
+        <label><input type="checkbox" id="c-exclude-self" /> 排除调暗层</label>
+        <button id="btn-cap-excl">应用排除</button>
+      </div>
+      <div class="kv">
+        <div class="k">当前亮度均值</div><div class="v big-num" id="c-luma">-</div>
+        <div class="k">P10 / P50 / P90</div><div class="v" id="c-percentiles">-</div>
+        <div class="k">分辨率 / 耗时</div><div class="v" id="c-meta">-</div>
+        <div class="k">权限 / 错误</div><div class="v" id="c-err">-</div>
+      </div>
+    </div>
+
+    <!-- D: 调暗屏幕 -->
+    <div class="card">
+      <h2>
+        <span>D. 调暗屏幕</span>
+        <span class="badge" id="d-status">正常 100%</span>
+      </h2>
+      <div class="row">
+        <select id="d-mode">
+          <option value="gamma">D1 Gamma (CGSetDisplayTransferByFormula)</option>
+          <option value="overlay">D2 半透明黑色叠加窗 (screenSaver)</option>
+        </select>
+      </div>
+      <div class="row">
+        <button id="btn-dim-85">调暗到 85%</button>
+        <button id="btn-dim-70">调暗到 70%</button>
+        <button class="primary" id="btn-dim-restore">恢复 100%</button>
+      </div>
+      <div class="kv">
+        <div class="k">Gamma 状态</div><div class="v" id="d-gamma">-</div>
+        <div class="k">Overlay 状态</div><div class="v" id="d-overlay">-</div>
+      </div>
+    </div>
+
+    <!-- A: 界面引擎与摄像头 -->
+    <div class="card">
+      <h2>
+        <span>A. 后台通信与摄像头 (WKWebView)</span>
+        <span class="badge" id="a-status">未开启摄像头</span>
+      </h2>
+      <div class="row">
+        <button id="btn-a1-test">测 A1 后台请求</button>
+        <button id="btn-a2-probe">测 A2 隐藏窗口环境</button>
+        <select id="a-win-mode">
+          <option value="tiny" selected>显示极小窗口 (64×48)</option>
+          <option value="hidden">从不显示窗口 (验证被挂起)</option>
+          <option value="panel-tiny">32×24 透明 NSPanel (验证被挂起)</option>
+        </select>
+      </div>
+      <div class="row">
+        <button class="primary" id="btn-cam-start">打开摄像头 (A3/A4)</button>
+        <button class="danger" id="btn-cam-stop">关闭摄像头</button>
+      </div>
+      <div class="kv">
+        <div class="k">A1 后台连接</div><div class="v" id="a1-res">-</div>
+        <div class="k">A2 安全上下文</div><div class="v" id="a2-res">-</div>
+        <div class="k">A3 每秒帧数</div><div class="v big-num" id="a3-fps">-</div>
+        <div class="k">A3 CSP拦截/人脸</div><div class="v" id="a3-detail">-</div>
+        <div class="k">A4 曝光能力</div><div class="v" id="a4-caps">-</div>
+      </div>
+    </div>
+
+    <!-- E & F: 键鼠与前台应用 -->
+    <div class="card wide">
+      <h2>
+        <span>E / F. 实时键鼠计数、前台应用与窗口状态</span>
+        <span class="badge" id="ef-status">等待助手数据</span>
+      </h2>
+      <div class="metrics">
+        <div class="metric"><div class="lbl">最近 1 秒按键 (releases)</div><div class="big-num" id="e-keys">0</div></div>
+        <div class="metric"><div class="lbl">最近 1 秒点击 (clicks)</div><div class="big-num" id="e-clicks">0</div></div>
+        <div class="metric"><div class="lbl">最近 1 秒滚动 (slices / ev)</div><div class="big-num" id="e-scroll">0</div></div>
+        <div class="metric"><div class="lbl">前台应用</div><div class="big-num" style="font-size:15px" id="f-app">-</div></div>
+      </div>
+      <div class="row">
+        <button id="btn-e-reset">清零累计计数 (E3)</button>
+        <button id="btn-nap-on">开启防 App Nap (beginActivity)</button>
+        <button id="btn-nap-off">关闭防 App Nap</button>
+      </div>
+      <div class="kv">
+        <div class="k">累计计数 (E3)</div><div class="v" id="e-totals">-</div>
+        <div class="k">移动/拖动/甩动</div><div class="v" id="e-motion">-</div>
+        <div class="k">惯性滚动 / 权限</div><div class="v" id="e-extra">-</div>
+        <div class="k">窗口位置 / 模式</div><div class="v" id="f-win">-</div>
+        <div class="k">锁屏/休眠/助手</div><div class="v" id="f-sess">-</div>
+      </div>
+    </div>
+
+    <div class="card wide">
+      <h2><span>原始事件日志</span><button id="btn-clear-log">清空</button></h2>
+      <pre id="log"></pre>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

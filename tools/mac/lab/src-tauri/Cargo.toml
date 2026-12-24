@@ -1,0 +1,24 @@
+[package]
+name = "eyecare-lab"
+version = "0.1.0"
+description = "Mac Phase 1 Feasibility Lab for Little Lull"
+authors = ["Adaptive Eye Care"]
+license = "GPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "eyecare_lab_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = ["macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = "2.1.1"
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSApplication", "NSWindow", "NSPanel"] }
+objc2-foundation = { version = "0.3", features = ["NSString"] }
