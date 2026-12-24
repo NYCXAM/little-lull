@@ -4,7 +4,7 @@
 
 **An eye-care companion for the Windows desktop that waits for a good moment before it suggests a break.**
 
-### [Try it in your browser](https://little-lull.maxcai.dev/en/)
+### [Try it in your browser](https://little-lull.maxcai.dev/en/?ref=github)
 
 The real interface with sample numbers, nothing to install. Or [download it for Windows](https://github.com/NYCXAM/little-lull/releases/latest).
 
@@ -187,7 +187,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/en.js` | The English texts. The code is written with Chinese texts, which are replaced when shown; `test/words.test.mjs` finds missing ones |
 | `tauri-app/src/brand.js` | The product's name and the address of this repository |
 | `tauri-app/src-tauri` | Windows, tray, starting the background process |
-| `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev) |
+| `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
 | `tools/installer` | Makes the installer and the list of third-party licences |
 | `tools/readme` | Takes the pictures on this page, with sample data |
 | `tests`, `tauri-app/test` | Tests |

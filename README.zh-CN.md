@@ -4,7 +4,7 @@
 
 **Windows 桌面护眼助手。它会等你有空的时候，再提醒你休息。**
 
-### [在浏览器里试用](https://little-lull.maxcai.dev/zh/)
+### [在浏览器里试用](https://little-lull.maxcai.dev/zh/?ref=github)
 
 真实的界面，数字是示例，不用安装。也可以直接[下载 Windows 版](https://github.com/NYCXAM/little-lull/releases/latest)。
 
@@ -187,7 +187,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/en.js` | 英文。代码里照常写中文，显示时换成英文；漏掉的由 `test/words.test.mjs` 找出来 |
 | `tauri-app/src/brand.js` | 软件的名字和仓库地址 |
 | `tauri-app/src-tauri` | 窗口、托盘、启动后台 |
-| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开。每次推到 main 都会自动发布到 [little-lull.maxcai.dev](https://little-lull.maxcai.dev) |
+| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开。每次推到 main 都会自动发布到 [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
 | `tools/installer` | 制作安装包和第三方许可清单 |
 | `tools/readme` | 用示例数据拍这一页的截图 |
 | `tests`、`tauri-app/test` | 测试 |
