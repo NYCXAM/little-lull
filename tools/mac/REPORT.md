@@ -48,9 +48,9 @@
 
 | 项 | 结论 | 关键实测数字 | 后续阶段建议 |
 | --- | --- | --- | --- |
-| **A. 界面引擎与摄像头 (WKWebView)** | **有条件**（A1/A2/CSP **行**；A3 后台摄像头 **不行**；A4 **不行**） | A1 默认 ATS `HTTP 200`（`18–36 ms`）；A2 `isSecureContext=true`、`MediaStreamTrackProcessor=false`；A3 隐藏/遮挡窗 `getUserMedia` 均挂起（`0 fps`，含 `http://127.0.0.1` 备选），可见 `64×48` 浮窗在全屏前景下前 `47 s` 为 `10–12 fps`、**第 `48 s` 突降至 `1.00 fps`**（`2000 ms` 定时器合并）并持续满后 19 分钟；CSP 拦下 `odml.pa.googleapis.com` 2 次；A4 无 `exposureMode`/`exposureTime` | 第二阶段界面与本地通信可直接沿用 WKWebView 默认配置（无需 `NSAllowsLocalNetworking`）；**第四阶段放弃 WKWebView 跑摄像头，改用原生 `AVFoundation` 采集与原生/非 JS 定时器推理**；房间亮度按原则置“未知” |
+| **A. 界面引擎与摄像头 (WKWebView)** | **有条件**（A1/A2/CSP **行**；A3 **有条件**；A4 **不行**） | A1 默认 ATS `HTTP 200`（`18–36 ms`）；A2 `isSecureContext=true`、`MediaStreamTrackProcessor=false`；A3 隐藏/遮挡窗 `getUserMedia` 均挂起（`0 fps`，含 `http://127.0.0.1` 备选），可见 `64×48` 浮窗在全屏前景下用页面 `setTimeout` 前 `47 s` 为 `10–12 fps`、第 `48 s` 突降至 `1.00 fps`（`2000 ms` 定时器合并），后续复测表明仅页面自身定时器被限流（Web Worker 定时器约 `15 Hz`、外部推送约 `14 Hz` 不受影响）；CSP 拦下 `odml.pa.googleapis.com` 2 次；A4 无 `exposureMode`/`exposureTime` | 第二阶段界面与本地通信可直接沿用 WKWebView 默认配置（无需 `NSAllowsLocalNetworking`）；**第四阶段开始前须用 Web Worker 定时器开摄像头重测 20 分钟**，再决定是否留在 WKWebView 或改用原生 `AVFoundation`（同时需解决隐藏窗 `getUserMedia` 挂起问题）；房间亮度按原则置“未知” |
 | **B. 全屏不抢焦点卡片** | **行** | 4 个场景（普通桌面、TextEdit 全屏、Edge 静音全屏视频、桌面空间 2）× 4 种模式（B1、`B2-floating`/`statusBar`/`screenSaver`）全部 **`5/5` 可见、`5/5` 焦点保持**、0 漏字、0 退全屏；全屏上点击卡片按钮响应且继续打字直接进 TextEdit | 第二阶段直接采用 **B2 `NSPanel`（`nonactivatingPanel` + `canJoinAllSpaces` + `fullScreenAuxiliary` + `hidesOnDeactivate=false`）** + `Accessory` 进程策略；虽然本机实测 `floating (4)` 即可覆盖，但考虑兼容菜单栏与全屏视频控制栏，推荐默认 **`statusBar (25)`** 或 **`screenSaver (1000)`**，并给透明窗阴影预留足够内边距防裁切 |
-| **C. 画面采集 (ScreenCaptureKit)** | **行** | C1 录屏列表仅 `EyeCareLab` 1 项；C2 全物理像素 `2940×1912` 纯内存算 96 块；C3 `SCStream` 1 FPS 跑 10 分钟（599 帧）耗时**中位数 `7.15 ms`、p95 `9.62 ms`**（远低于 50 ms）、CPU 中位 `1.2%`、RSS `59.28 → 56.13 MB` 零泄漏（对比 `SCScreenshotManager` 缓存 filter 仍需中位 `96.25 ms` / p95 `100.31 ms`）；C4 退出及重编重签权限持久；C5 拒权报 `-3801` 其余照常；C7 排除应用均值从 `0.1238 → 0.2824` | 第三阶段务必采用 **持久 1 FPS `SCStream`**（不要用 `SCScreenshotManager` 单张抓拍）；`EyeCareHelper` 必须放在 `.app/Contents/MacOS/` 内由三层链启动以保持单一 TCC 归属 |
+| **C. 画面采集 (ScreenCaptureKit)** | **有条件**（C1/C2/C4/C5/C7 **行**；C3 按 50 ms p95 过关线 **没过**） | C1 录屏列表仅 `EyeCareLab` 1 项；C2 全物理像素 `2940×1912` 纯内存算 96 块；C3 改用同源时钟 `mach_absolute_time()` 对照每帧 `displayTime` 重跑 1 FPS `SCStream` 10 分钟（596 帧）：**采集延迟中位 `3.17 ms` / p95 `632.43 ms`**、**计算时间中位 `5.81 ms` / p95 `9.14 ms`**、**两者之和中位 `9.06 ms` / p95 `638.88 ms`（超过 50 ms 线，没过）**，CPU 中位 `1.0%`、RSS `53.80 → 51.38 MB` 零泄漏（对比 `SCScreenshotManager` 缓存 filter 需中位 `96.25 ms` / p95 `100.31 ms`）；C4 退出及重编重签权限持久；C5 拒权报 `-3801` 其余照常；C7 排除应用均值从 `0.1238 → 0.2824` | 纯计算耗时（p95 `9.14 ms`）与 CPU（`1.0%`）很低；`capture_ms` 高分位主要来自 1 Hz `minimumFrameInterval` 下稀疏重绘的帧龄（而非算力阻塞），活跃期仍有零星 `50–70 ms` 尖峰。第三阶段可继续用 `SCStream`（比 `SCScreenshotManager` 省电得多），但必须把“画面可能滞后最多 ~0.6 s”纳入切窗对齐逻辑并在第三阶段复核 |
 | **D. 调暗屏幕** | **行**（D1 与 D2 在本机均 **行**，综合推荐 **D2 为主 / D1 备选**） | **D1（Gamma）**：自动亮度关/开下肉眼均明显变暗，`CGError=0`，读回 `0.85`/`0.70`，`kill -9` 后 2 s 自动恢复 `1.0`，采集亮度不受影响，切夜览及合盖唤醒后保持 `0.70`，全屏视频不退不掉帧；**D2（黑色叠加窗）**：肉眼变暗、鼠标穿透、`kill -9` 后 0.5 s 窗口清零、切夜览与合盖唤醒保持、全屏视频不退不掉帧、用 `excludingWindows` 仅排调暗窗后 `p50` 从 `0.3849 → 0.3839/0.3840` 精准复原 | 本机 M2 + 26.6.2 上 D1 与 D2 均过关。考虑社区报告 D1 在部分新机型（如 M5）或不同自动亮度条件下存在失效风险，第四阶段建议**默认使用 D2（`NSPanel` 叠加 + `SCContentFilter(display:excludingWindows:)` 精准排除）**，或保留 D1 作为可选回退并在更多机型实测 |
 | **E. 键鼠与手柄** | **行**（键鼠无权限 **行**；手柄未测） | E1 全程 `CGPreflightListenEventAccess=false`、无弹窗、输入监控列表无项；E3 **打字 `100/100`（误差 `0.0%`）、点击 `50/50`（误差 `0.0%`）**；E4 触控板惯性滚动松手后持续 `1201–2552 ms`（`71–141` 次事件），无公开非 EventTap 区分接口；E5 无权限甩动 `turns` 达 `16 次/秒`；E6 全屏打字 `110` 次准确 | 第二阶段直接用 `CGEventSource.counterForEventType(.combinedSessionState)` 每 50 ms 轮询 + `NSEvent.mouseLocation` 算 `turns`，`move_keys`/`skills`/`cursor` 填 `-1`；需在 Mac 端考虑触控板 1–3 秒惯性滚动尾拖对“操作判定”的影响 |
 | **F. 前台应用、全屏与锁屏** | **行** | F1 20 次快速切换 20/20 捕获（0 漏）；F2 无录屏权限可取 `bounds` 且不读标题；F3 发现刘海屏原生全屏坐标 `(0,33,1470,923)` 与桌面最大化相同且保留 layer 24 菜单栏，改用**最大 `layer=0` 窗口 + Finder 桌面图标层 / Dock 全屏背景层**后精准区分普通/最大化/原生全屏/左右分屏全屏；F4 锁屏与合盖睡眠全部毫秒级捕获；F5 后台跑 34.7 分钟（2082 tick）`dt_ms` 中位 `1000 ms`、最大 `1008 ms`、0 次超 1100 ms | 第二阶段按本次修正后的 `WindowProbe` 逻辑实现全屏与分屏识别；锁屏检测组合公开 `NSWorkspace`（`frontmostApplication == loginwindow`、`willSleep`/`screensDidSleep`）与已验证未文档化信号（`CGSSessionScreenIsLocked`、`com.apple.screenIsLocked`、`AppleClamshellState`） |
@@ -89,7 +89,7 @@
 
 #### A3. 摄像头人脸识别、CSP 拦截、备选方案与全屏前台 20 分钟测试
 - **做法**：
-  - `eye.html` 原样复用 `tauri-app/eye.html` 的 `Content-Security-Policy`（`default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'`），复用 `tauri-app/src/lens.js` 与 `tauri-app/face/face_landmarker.task`，窗口配置 `BackgroundThrottlingPolicy::Disabled`；
+  - `eye.html` 原样复用 `tauri-app/eye.html` 的 `Content-Security-Policy`（`default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*`），复用 `tauri-app/src/lens.js` 与 `tauri-app/face/face_landmarker.task`，窗口配置 `BackgroundThrottlingPolicy::Disabled`；
   - 依次测试 5 种窗口/来源配置：
     1. `hidden`（`visible: false`，`tauri://localhost`）；
     2. `panel-tiny`（`32×24` 非激活透明 `NSPanel`，`tauri://localhost`）；
@@ -149,10 +149,11 @@
        | Min 19 | 30 | 60 | **1.00** | 9.8% | 16.3% | `visible` | `fullscreen` |
        | Min 20 | 30 | 60 | **1.00** | 11.0% | 18.9% | `visible` | `fullscreen` |
        - 结束关闭摄像头后，`state="stopped", running=false`，摄像头指示灯熄灭。
-- **根因分析（区分遮挡 vs 发热）**：
+- **根因分析（区分遮挡 vs 发热 vs 页面定时器限流）**：
   - **不是无风扇发热降频**：CPU 在第 `48 s` 瞬间从 `36.8%` 阶跃跌至 `7.4–11.0%`，并非温度爬坡导致的渐进降频；
-  - **是 macOS / WebKit 后台进程定时器限流（1000 ms 钳位）叠加缺乏 `MediaStreamTrackProcessor`**：即使设了 `BackgroundThrottlingPolicy::Disabled` 且 `visibilityState="visible"`，只要 `EyeCareLab` 处于非焦点后台约 48 秒，WebKit 的 `setInterval(1000)` 被精确拉长到 `2000 ms`，`lens.js` 依赖的 `setTimeout(62)` 被钳死到 `1.00 fps`；并且任何隐藏/遮挡窗都会直接挂起 `getUserMedia`。
-- **结论**：**不行**（远低于 ≥ 9 fps 过关标准，且备选 `http://127.0.0.1` 亦无效）。**对后续阶段影响**：第四阶段应放弃 WKWebView 后台取帧，改用原生 `AVFoundation` 在原生层/助手内采集并驱动人脸与眨眼推理（同时彻底免去左上角可见小窗）。
+  - **变慢的是页面自身的定时器，而非整个 WKWebView 进程**：在不使用摄像头的对照复测中，前台为全屏窗口约 50 秒后，页面 `setTimeout` 确实掉到每秒 1 次，但同一页面里 **Web Worker 定时器仍保持约 15 次/秒，外部推送消息仍保持约 14 次/秒**，在从不显示的窗口里结果也一样；`lens.js` 在 WKWebView 无 `MediaStreamTrackProcessor` 时直接依赖页面 `setTimeout(62)`，因此被页面定时器限流钳死到 `1.00 fps`。
+  - **隐藏/遮挡窗口 `getUserMedia` 挂起是独立问题**：如上实测，`hidden`、`panel-tiny`、`Regular + tiny` 被全屏遮挡，以及 `http://127.0.0.1` 隐藏窗均会在 `getUserMedia` 处挂起（`0 fps`），无法直接复刻 Windows 的“从不显示窗口取摄像头”。
+- **结论**：**有条件**（仅靠现有页面 `setTimeout` + 隐藏窗不达标，但仅凭本轮页面定时器降频还不足以断定必须放弃 WKWebView）。**对后续阶段影响**：**第四阶段开始前，必须改用 Web Worker 定时器开摄像头在全屏前景下重测 20 分钟**（测清真实帧率与无风扇发热表现，并验证如何在不破坏体验的前提下解决隐藏窗 `getUserMedia` 挂起）；若仍不达标或小窗体验不可接受，再在第四阶段改用原生 `AVFoundation`。本次先不重测。
 
 #### A4. 摄像头曝光能力（`getCapabilities()`）
 - **做法**：在成功拿到视频流后调用 `track.getCapabilities()`，并对照原生 `AVCaptureDevice.isExposureModeSupported(...)` 复核。
@@ -205,28 +206,43 @@
     - 注：首次系统权限弹窗由用户直接点击允许，未能逐字抄录弹窗原文。
   - **C2（物理像素与纯内存）**：
     - 采集尺寸 `2940 × 1912`（与当前缩放模式后备物理像素一致，非 `1470 × 956` 逻辑点），96 块与均值实时输出，零图像文件落盘。
-  - **C3（性能与 10 分钟稳定性）**：
+  - **C3（性能与 10 分钟稳定性；已修正 `SCStream` 采集延迟测量）**：
     - `SCScreenshotManager`（不缓存 `SCShareableContent`）：单帧 `116–167 ms`（其中纯计算 `2.25–4.78 ms`）。
     - `SCScreenshotManager`（缓存 `SCContentFilter`，10 帧热态）：**中位数 `96.25 ms`，p95 `100.31 ms`**（超过 50 ms 过关线）。
-    - **`SCStream`（1 FPS，连续 600 秒 / 10 分钟实测）**：
+    - **`SCStream`（1 FPS，使用同源时钟 `mach_absolute_time()` 对照帧附件 `SCStreamFrameInfo.displayTime` 实测，连续 600 秒 / 10 分钟）**：
+      - 时钟口径：`CaptureProbe.swift` 改为在回调入口取 `recvMach = mach_absolute_time()`，按 `mach_timebase_info`（M2 实测 `125/3 ns/tick`）用整数换算 `capture_ms = recvMach - displayTime`、`compute_ms = doneMach - recvMach`、`total_ms = capture_ms + compute_ms`（预先用 `CMClockGetHostTimeClock() - CMSampleBufferGetPresentationTimeStamp()` 交叉核对，误差 `0.001 ms`，确认二者为同一单调时钟）。注：旧版报告中的 `7.15 ms / 9.62 ms` 因把 `capture_ms` 固定写为 `0`，实际仅为计算耗时。
+      - 原始汇总（`596` 帧采样）：
       ```json
       {
         "mode": "stream",
         "duration_s": 600,
-        "samples": 599,
-        "total_ms_median": 7.15,
-        "total_ms_p95": 9.62,
-        "total_ms_max": 13.62,
-        "compute_ms_median": 7.04,
-        "compute_ms_p95": 8.48,
-        "cpu_median": 1.2,
-        "cpu_max": 3.7,
-        "rss_start_mb": 59.28,
-        "rss_mid_mb": 59.25,
-        "rss_end_mb": 56.13,
-        "rss_max_mb": 59.28
+        "samples": 596,
+        "capture_ms_min": -10.51,
+        "capture_ms_median": 3.17,
+        "capture_ms_p95": 632.43,
+        "capture_ms_max": 655.91,
+        "compute_ms_min": 2.91,
+        "compute_ms_median": 5.81,
+        "compute_ms_p95": 9.14,
+        "compute_ms_max": 12.11,
+        "total_ms_min": -5.24,
+        "total_ms_median": 9.06,
+        "total_ms_p95": 638.88,
+        "total_ms_max": 663.51,
+        "cpu_median": 1.0,
+        "cpu_max": 3.1,
+        "rss_start_mb": 53.8,
+        "rss_mid_mb": 51.33,
+        "rss_end_mb": 51.38,
+        "rss_max_mb": 53.8
       }
       ```
+      - **分开指标结论**：
+        - 采集延迟（`capture_ms`）：中位数 **`3.17 ms`**，p95 **`632.43 ms`**；
+        - 计算时间（`compute_ms`）：中位数 **`5.81 ms`**，p95 **`9.14 ms`**；
+        - 两者之和（`total_ms`）：中位数 **`9.06 ms`**，p95 **`638.88 ms`**。
+      - **现象解释（实测分布）**：全程 602 个有效 tick 中，`124` 个（`20.6%`）总耗时超过 `50 ms`。其中前约 100 秒桌面仅有低频更新时，`SCStream` 在 `minimumFrameInterval = 1 s` 节流下按 1 Hz 节奏投递前一次合成的帧，`recv - displayTime` 反映的是该帧在 1 Hz 窗口内等待投递的“帧龄”（集中于 `592–655 ms`）；屏幕持续刷新时段 `capture_ms` 中位回落至个位数毫秒（甚至有 `216` 帧因 WindowServer 在 VSync 扫描前提前回调而呈负值，最低 `-10.51 ms`），但活跃期仍有零星帧 `capture_ms` 达 `47–66 ms`（`total_ms` `51–72 ms`）。
+      - **过关判定**：按“采集延迟 + 计算时间的 p95 < 50 ms”标准，**C3 没过**（`638.88 ms > 50 ms`）。但纯计算耗时（p95 `9.14 ms`）、CPU（中位 `1.0%`）和内存稳定性（`53.80 → 51.38 MB`）表现良好。
   - **C4（权限持久性）**：
     - 退出并重开：`CGPreflightScreenCaptureAccess() = true`，无需重新授权。
     - 重新编译并以同一本地自签名代码签名证书重新签名后打开：`preflight_access = true`，无需重新授权（Designated Requirement 稳定）。
@@ -237,8 +253,8 @@
     - 同期键鼠计数与前台窗口监控继续正常运行，程序未崩溃。
   - **C6（受保护视频）**：没测（无 DRM 流媒体订阅账号）。
   - **C7（`SCContentFilter` 排除应用）**：
-    - 暗色 TextEdit 覆盖较亮桌面时：不排除 `mean_luma=0.1238`（`p10/p50/p90 = 0.1176 / 0.1176 / 0.1320`）；排除 `com.apple.TextEdit` 后 `mean_luma=0.2827`（`SCScreenshotManager`）/ `0.2824`（`SCStream`，耗时 `5.67 ms`，`p10/p50/p90 = 0.1180 / 0.2850 / 0.4630`，`excluded_apps_matched=["com.apple.TextEdit"]`）。
-- **结论**：**行**（C1、C2、C3、C4、C5、C7 全过关，p95 `9.62 ms < 50 ms`）。第三阶段必须采用 **1 FPS `SCStream`** 而非 `SCScreenshotManager`。
+    - 暗色 TextEdit 覆盖较亮桌面时：不排除 `mean_luma=0.1238`（`p10/p50/p90 = 0.1176 / 0.1176 / 0.1320`）；排除 `com.apple.TextEdit` 后 `mean_luma=0.2827`（`SCScreenshotManager`）/ `0.2824`（`SCStream`，计算耗时 `5.67 ms`，`p10/p50/p90 = 0.1180 / 0.2850 / 0.4630`，`excluded_apps_matched=["com.apple.TextEdit"]`）。
+- **结论**：**有条件**（C1、C2、C4、C5、C7 过关；**C3 按 50 ms p95 过关线没过**，`total_ms` 中位 `9.06 ms` / p95 `638.88 ms`，主要受 1 Hz `SCStream` 帧龄影响，而纯计算 p95 为 `9.14 ms`、CPU 中位 `1.0%`）。第三阶段如采用 1 FPS `SCStream`，需接受低频变化桌面下最高 ~0.6 s 的帧龄并在切窗时丢弃过期帧，或测试是否需调整采样策略。
 
 ---
 
@@ -357,14 +373,14 @@
 
 ## 4. 意外发现及对后续阶段的修改建议
 
-1. **【最重大 · 改第四阶段架构】WKWebView 在全屏前景下无法稳定支撑 ≥ 9 fps 人脸识别**
-   - 原本预期 `BackgroundThrottlingPolicy::Disabled` 或 `tiny` 可见窗能绕开限流，实测发现：① 任何隐藏/遮挡窗（含 `http://127.0.0.1` 备选）直接挂起 `getUserMedia`；② WKWebView 无 `MediaStreamTrackProcessor`，迫使 `lens.js` 走 `setTimeout`；③ 即使在 `Accessory` 模式下让 `64×48` 小窗浮于全屏之上且 `visibilityState="visible"`，运行 `47 s` 后仍会被系统/WebKit 精确钳位到 **`1.00 fps`（`2000 ms` 定时器合并）**。
-   - **建议**：第四阶段不再在 WKWebView 里跑摄像头，改由原生 Swift（`AVFoundation` + 原生推理）完成摄像头采集与眨眼/距离特征计算，仅将轻量数字结果送回后端，既能稳定 ≥ 10–15 fps，又完全不需要任何可见小窗。
+1. **【改第二 & 第四阶段定时器设计】WKWebView 在后台约 50 秒后会把页面自身的 `setTimeout`/`setInterval` 钳位到 1 Hz，但 Web Worker 定时器不受此限**
+   - 实测发现：① 任何隐藏/遮挡窗（含 `http://127.0.0.1` 备选）在 WKWebView 里会挂起 `getUserMedia`；② WKWebView 无 `MediaStreamTrackProcessor`，使 `lens.js` 回退到页面 `setTimeout(62)`；③ 即使 `Accessory` 下 `64×48` 小窗可见且 `BackgroundThrottlingPolicy::Disabled`，第 `48 s` 起页面定时器仍被钳位到 **`1.00 fps`（`2000 ms` 合并）**；④ 但复测表明同一页面里的 **Web Worker 定时器（~15 Hz）与外部消息推送（~14 Hz）不会被限流**。
+   - **建议**：第二阶段隐藏主界面若出现卡片推送迟到，可优先在 Mac 上改用 Web Worker 定时器驱动轮询；**第四阶段开始前，必须用 Web Worker 定时器开摄像头在全屏前景下重测 20 分钟**（同时评估隐藏窗 `getUserMedia` 挂起如何处理），再决定保留 WKWebView 还是改用原生 `AVFoundation`。
 2. **【改第二/五阶段打包与 `lib.rs`】`Contents/MacOS/` 不能放 Python 目录与 `.py` 文件**
    - 现有 `tauri-app/src-tauri/src/lib.rs` 会去可执行文件同目录找 `runtime/bin/python3`（即 `Contents/MacOS/runtime`），但这在 macOS 上无法通过 `codesign --verify --deep --strict`。
    - **建议**：第二阶段改造 `lib.rs`（`#[cfg(target_os = "macos")]`）优先查找 `../Resources/runtime/bin/python3` 与 `../Resources/eyecare`，并将 Swift 助手放在 `Contents/MacOS/`（以保证 TCC 权限归属主 `.app`）。
-3. **【改第三阶段采集方案】`SCScreenshotManager` 单帧太慢，必须用 1 FPS `SCStream`**
-   - 即使缓存 `SCContentFilter`，`SCScreenshotManager` 在 `2940×1912` 下仍需 `96–100 ms`，超过 50 ms 门槛；持久 1 FPS `SCStream` 仅需 `7.15 ms` 中位 / `9.62 ms` p95 且 10 分钟零内存泄漏。
+3. **【改第三阶段采集方案】`SCScreenshotManager` 单帧太慢；`SCStream` 算力开销极低但 1 Hz 节流下端到端延迟未达 50 ms p95**
+   - 即使缓存 `SCContentFilter`，`SCScreenshotManager` 在 `2940×1912` 下仍需 `96–100 ms`，超过 50 ms 门槛；持久 1 FPS `SCStream` 纯计算仅需 `5.81 ms` 中位 / `9.14 ms` p95、CPU 中位 `1.0%` 且 10 分钟零内存泄漏，但改用 `displayTime` 实测端到端延迟后，因 1 Hz 投递节流在稀疏更新桌面产生 ~0.6 s 帧龄，`total_ms` 中位 `9.06 ms` / p95 **`638.88 ms`**（未达 50 ms p95）。第三阶段在选用 `SCStream` 时需按 `displayTime` 过滤切窗前的过期帧。
 4. **【改第二阶段全屏识别】刘海屏原生全屏坐标与桌面最大化重合，且存在顶部工具栏子窗**
    - 在刘海屏 macOS 26.6.2 上，原生全屏窗口落于 `(0, 33, 1470, 923)` 且保留 layer 24 菜单栏；同时浏览器（Edge）和 AppKit（TextEdit）会在 `layer=0` 顶层挂一个 `68–109 pt` 高的工具栏辅助窗。
    - **建议**：第二阶段取前台 PID **最大面积 `layer=0` 窗口**，并结合 `CGWindowListCopyWindowInfo([.optionOnScreenOnly])` 中 `Finder` 桌面图标层（`layer < -1_000_000`）与 `Dock` 全屏背景层（`-2147483622`）判定全屏空间。
@@ -388,4 +404,4 @@
 | **C6 受保护视频（DRM 流媒体）采集读数** | 无流媒体付费账号（Netflix / Apple TV+ 等） |
 | **E6 手柄后台读取（GameController）** | 无外接游戏手柄（代码已接好 `shouldMonitorBackgroundEvents = true` 与状态读取） |
 | **F4 屏幕保护程序 & 快速切换用户** | 未实际触发屏保或创建第二用户切换（监听代码已实现） |
-| **A3 在主进程加 `ProcessInfo.beginActivity` 或用 `requestVideoFrameCallback` 复测** | 已试 5 种 WKWebView 方案（含 `http://127.0.0.1` 备选）均不达标，且即便绕过定时器限流仍存在隐藏窗 `getUserMedia` 挂起与可见浮窗体验缺陷；按技术底线“试过两种办法仍不行即记录并转向原生”，直接建议第四阶段采用原生 `AVFoundation` |
+| **A3 用 Web Worker 定时器开摄像头在全屏前景下重测 20 分钟** | 第一阶段仅测了页面 `setTimeout` 路径；对照复测确认被限流的是页面定时器而非 Web Worker 定时器，因此改为留待**第四阶段开始前**用 Web Worker 定时器开摄像头补测 20 分钟（本阶段暂不重测） |

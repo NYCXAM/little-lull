@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import CoreMedia
 import CoreVideo
+import Darwin
 import Foundation
 import ScreenCaptureKit
 
@@ -363,7 +364,24 @@ final class CaptureProbe: NSObject, SCStreamOutput, SCStreamDelegate {
         lock.unlock()
     }
 
+    private static let machTimebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }()
+
+    private static func machTicksToMs(_ ticks: UInt64) -> Double {
+        guard machTimebase.denom > 0 else { return 0.0 }
+        let numer = UInt64(machTimebase.numer)
+        let denom = UInt64(machTimebase.denom)
+        let ns = (ticks / denom) * numer + ((ticks % denom) * numer) / denom
+        return Double(ns) / 1_000_000.0
+    }
+
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        // Use one clock (mach_absolute_time) for both capture latency and compute time.
+        // Per ScreenCaptureKit SCStream.h, SCStreamFrameInfo.displayTime is in mach_absolute_time ticks.
+        let recvMach = mach_absolute_time()
         guard type == .screen, sampleBuffer.isValid else { return }
         guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let statusRaw = attachments.first?[.status] as? Int,
@@ -373,7 +391,17 @@ final class CaptureProbe: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
-        let t0 = CFAbsoluteTimeGetCurrent()
+        var captureMs: Double? = nil
+        if let dispNum = attachments.first?[.displayTime] as? NSNumber {
+            let dispMach = dispNum.uint64Value
+            if recvMach >= dispMach {
+                captureMs = Self.machTicksToMs(recvMach - dispMach)
+            } else {
+                // WindowServer may deliver a composited frame a few ms ahead of its scheduled VSync displayTime.
+                captureMs = -Self.machTicksToMs(dispMach - recvMach)
+            }
+        }
+
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
@@ -383,16 +411,28 @@ final class CaptureProbe: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return }
 
         let stats = Self.analyzeBGRA(ptr: base.assumingMemoryBound(to: UInt8.self), width: w, height: h, bytesPerRow: bytesPerRow)
-        let t1 = CFAbsoluteTimeGetCurrent()
-        let elapsed = (t1 - t0) * 1000.0
+        let doneMach = mach_absolute_time()
+        let computeMs = Self.machTicksToMs(doneMach >= recvMach ? (doneMach - recvMach) : 0)
+        let totalMs = (captureMs ?? 0.0) + computeMs
 
         lock.lock()
         if active {
             frameWidth = w
             frameHeight = h
-            lastCaptureMs = 0.0
-            lastStats = stats
-            lastTotalMs = elapsed
+            lastCaptureMs = captureMs
+            lastStats = stats.map {
+                PatchStats(
+                    meanLuma: $0.meanLuma,
+                    p10: $0.p10,
+                    p50: $0.p50,
+                    p90: $0.p90,
+                    minVal: $0.minVal,
+                    maxVal: $0.maxVal,
+                    patchesCount: $0.patchesCount,
+                    computeMs: computeMs
+                )
+            }
+            lastTotalMs = totalMs
             frameCount += 1
             statusText = (stats != nil) ? "ok" : "invalid_surface"
             lastError = ""
