@@ -27,13 +27,15 @@ export function startPlay({ words, lang, calm }) {
     dial.update({ theme, minutes, left: minutes * 60, running: false });
   };
 
-  // ---- How long a round lasts. The same sum as load_seconds() in eyecare/core/engine.py: points per second, 1800 to fill ----
-  const WEIGHT = { page: [0.05, 0.2, 0.45], hand: [0, 0.25, 0.5] };
+  // ---- How long a round lasts. The same sum as in eyecare/core/engine.py: points per second, less what ordinary use adds, within SHORTEST and LONGEST ----
+  const WEIGHT = { page: [0, 0.1, 0.45], hand: [0, 0.1, 0.5] };
+  const SET = 30;
+  const LONGEST = (SET * 7) / 6;
   const picked = { page: 1, hand: 1 };
   const reckon = () => {
-    const mins = 30 / (1 + WEIGHT.page[picked.page] + WEIGHT.hand[picked.hand]);
+    const mins = Math.min(LONGEST, Math.max((SET * 2) / 3, SET / (0.8 + WEIGHT.page[picked.page] + WEIGHT.hand[picked.hand])));
     $("mins").textContent = Math.round(mins);
-    $("round").style.width = `${(mins / 30) * 100}%`;
+    $("round").style.width = `${(mins / LONGEST) * 100}%`;
     $("early").textContent = fill(words.early, { n: Math.round(mins * 0.85) });
     for (const b of document.querySelectorAll("[data-pick] button")) b.setAttribute("aria-pressed", picked[b.parentElement.dataset.pick] === Number(b.dataset.i));
   };
@@ -65,6 +67,19 @@ export function startPlay({ words, lang, calm }) {
     for (const b of $("hang").children) b.setAttribute("aria-pressed", hung.includes(b.dataset.hang));
     if (near) $("real").contentWindow.location.replace(new URL(`../demo/widget.html?lang=${lang}&theme=${theme}&attach=${hung.join(",")}${hung.includes("camera") ? "&camera" : ""}`, location.href));
   };
+  /** The frame is as large as what is in it: a card more, a line more on the list or the edit panel, and it grows. */
+  $("real").addEventListener("load", async () => {
+    const { contentDocument: doc, contentWindow: win } = $("real");
+    for (let i = 0; i < 100 && !doc.getElementById("widget-stage"); i++) await new Promise((r) => setTimeout(r, 30));
+    const stage = doc.getElementById("widget-stage");
+    if (!stage) return;
+    const fit = () => {
+      const wide = Math.max(336, stage.offsetWidth + 16);
+      const room = $("real").parentElement.clientWidth;
+      Object.assign($("real").style, { width: `${wide}px`, height: `${Math.max(640, stage.offsetHeight + 24)}px`, zoom: Math.min(1, room / wide) }); // a phone shows it smaller
+    };
+    new win.ResizeObserver(fit).observe(stage);
+  });
   $("hang").addEventListener("click", (ev) => {
     const id = ev.target.dataset.hang;
     if (!id) return;

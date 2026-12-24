@@ -28,7 +28,7 @@ export async function launch({ site: withSite = false } = {}) {
   const site = `http://127.0.0.1:${server.address().port}/`;
   const profile = join(work, "profile");
   // Without the second line Edge starts itself again as another process, which would outlive the test.
-  const edge = spawn(EDGE, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
+  const edge = spawn(EDGE, ["--headless=new", "--mute-audio", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
     "--edge-skip-compat-layer-relaunch", "--lang=zh-CN", "--accept-lang=zh-CN", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
   process.on("exit", () => edge.kill());
   const portFile = join(profile, "DevToolsActivePort");

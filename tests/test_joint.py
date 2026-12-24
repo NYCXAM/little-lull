@@ -29,7 +29,7 @@ class JointTests(unittest.TestCase):
         results=[]
         for frame in (dense,dark):
             self.setUp()
-            for i in range(1200):
+            for i in range(1400):
                 if self.step(frame,scroll=int(i%4==0)):break
             self.assertTrue(self.m.prompt)
             results.append((self.m.t,self.m.choice()["seconds"]))
@@ -78,13 +78,13 @@ class JointTests(unittest.TestCase):
         self.assertNotEqual(recognize([local]*2,False,False,False)[0],"疑似视频")
 
     def test_real_interval_and_cap(self):
-        for enabled,strategy,target in [(True,"adaptive",None),(False,"adaptive",1200),(True,"fixed",1500)]:
+        for enabled,strategy,target in [(True,"adaptive",None),(False,"adaptive",1334),(True,"fixed",1500)]:
             self.setUp()
             self.m.c.update(visual_trial=enabled,strategy=strategy)
             for i in range(1500):
                 if self.step(scroll=int(i%5==0)):break
             if target:self.assertEqual(self.m.t,target)
-            else:self.assertLess(self.m.t,1200)
+            else:self.assertLess(self.m.t,1334)
             self.assertLessEqual(self.m.visual_bonus,.45*self.m.t)
             if not enabled:self.assertEqual(self.m.visual_bonus,0)
 
@@ -188,7 +188,7 @@ class JointTests(unittest.TestCase):
 
     def test_rest_bonus_applies_once(self):
         for long,seconds,interval in [(False,60,1200),(False,89,1200),(False,90,1260),
-                (False,120,1320),(False,600,1500),(True,60,900),(True,90,1200),(True,120,1260)]:
+                (False,120,1320),(False,600,1400),(True,60,900),(True,90,1200),(True,120,1260)]:
             m=Live(defaults()|dict(strategy="adaptive",long_breaks=True),self.now)
             m.u.streak=4000 if long else 1200
             m.action("start")

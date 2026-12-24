@@ -239,6 +239,17 @@ class HeadlessController:
             self.desk.data["sounds"][self.desk.data["theme"]] = code
             self.desk.write()
 
+    def _note_sound(self, what):
+        """When this app made which sound. Kept here on the computer, the last few hundred only."""
+        if self.testing:
+            return
+        path = self.state_path.with_name("sounds.log")
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-299:] if path.exists() else []
+            path.write_text("\n".join([*lines, f"{datetime.now():%m-%d %H:%M:%S} {what}"]) + "\n", encoding="utf-8")
+        except OSError:
+            pass  # a note, nothing depends on it
+
     def _emit_event(self, kind, title="", body="", sound=None):
         self._event_seq += 1
         self.last_toast = dict(id=self._event_seq, kind=kind, title=title, body=body, sound=sound, ts=time.time())
@@ -966,9 +977,9 @@ class HeadlessController:
             why = dominant(m.u)
             if sum(parts) >= 1:
                 target = m.policy_config()["adaptive_s"]
-                gain = max(0, target - m.u.streak - m.estimate())
-                note = (f"提醒会早约 {_secs(gain)}" if gain
-                        else f"比单纯看屏幕多累了约 {_secs(round(sum(parts)))}")
+                gain = target - m.u.streak - m.comparison()[-1]  # against a round of ordinary use
+                note = (f"提醒会早约 {_secs(gain)}" if gain >= 60 else f"整体比较轻松，提醒会晚约 {_secs(-gain)}" if gain <= -60
+                        else "和平时差不多")
                 return f"连续用眼 {_secs(m.u.streak)}，{why or '有几项都比较费眼'}，{note}。" + m.hourly_note + m.ml_note
             return f"连续用眼 {_secs(m.u.streak)}，目前没有额外负担。"
         return f"连续用眼 {_secs(m.u.streak)}，每 {m.c['fixed_s'] // 60} 分钟提醒一次。"
@@ -1121,6 +1132,9 @@ class HeadlessController:
                 return dict(ok=True)
             elif action == "camera_answer":  # may it open this time?
                 self.camera_answer = "" if p.get("open") else "no"
+                return dict(ok=True)
+            elif action == "sound_note":
+                self._note_sound(str(p.get("what", ""))[:60])
                 return dict(ok=True)
             elif action == "camera_tip_done":
                 self.camera.tip = None

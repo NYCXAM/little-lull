@@ -24,7 +24,7 @@ let night = false;
 export const setNightColors = (on) => (night = on);
 const own = (theme) => (night ? NIGHT_OF[theme] ?? theme : theme);
 
-const LOAD_ORDER = ["基础时长", "当日累积", "键鼠输入", "亮区", "文字细节", "画面变化", "颜色"];
+const LOAD_ORDER = ["基础时长", "键鼠输入", "亮区", "文字细节", "画面变化", "颜色"];
 const TASK_SLOT = {
   "编程编辑": 0, "阅读": 3, "视频": 1, "游戏": 2,
   "写代码": 0, "看视频": 1, "读长文": 3, "写文档": 4, "聊天": 5, "刷图文": 6,

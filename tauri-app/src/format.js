@@ -36,7 +36,6 @@ export function fmtMins(sec) {
 /** Stored category keys stay as they are; these are the names people read. */
 const LOAD_NAMES = {
   "基础时长": "用眼时长",
-  "当日累积": "今日累计",
   "键鼠输入": "键鼠操作",
   "亮区": "画面偏亮",
   "文字细节": "看小字",

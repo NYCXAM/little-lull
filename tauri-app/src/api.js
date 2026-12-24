@@ -42,6 +42,13 @@ export async function tauriCall(cmd, args = {}) {
   }
 }
 
+/** Leaves a line in sounds.log for a sound this window made. */
+export async function noteSound(name) {
+  if (!(await isTauri()) || !_bridge.ready) return;
+  const page = window.location.pathname.replace(/^\/|\.html$/g, "") || "main";
+  fetch(`${_bridge.baseUrl}/api/action`, { method: "POST", headers: headers(), body: JSON.stringify({ action: "sound_note", payload: { what: `${page}: ${name}` } }) }).catch(() => {});
+}
+
 export async function initBridge(timeoutMs = 6000) {
   const params = new URLSearchParams(window.location.search);
   const qBase = params.get("bridge");
@@ -189,14 +196,13 @@ function buildDemoState() {
       },
       shares: [
         { name: "基础时长", ratio: 0.68 },
-        { name: "当日累积", ratio: 0.05 },
         { name: "键鼠输入", ratio: 0.11 },
         { name: "亮区", ratio: 0.06 },
         { name: "文字细节", ratio: 0.08 },
         { name: "画面变化", ratio: 0.01 },
         { name: "颜色", ratio: 0.01 },
       ],
-      contributions: { base_s: 835, daily_s: 0, input_s: 112, visual_bright_s: 56, visual_detail_s: 98, visual_motion_s: 14, visual_color_s: 6 },
+      contributions: { base_s: 835, input_s: 112, visual_bright_s: 56, visual_detail_s: 98, visual_motion_s: 14, visual_color_s: 6 },
       reason: "连续用眼 13 分 55 秒，小字比较密集、键鼠操作频繁，提醒会早约 2 分 30 秒。",
       hourly_note: "",
       ml_note: "",

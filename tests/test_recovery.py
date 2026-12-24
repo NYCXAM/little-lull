@@ -1,5 +1,7 @@
 from datetime import datetime,timedelta
 import unittest
+from unittest.mock import patch
+from eyecare.core.engine import ORDINARY
 from eyecare.core.live import defaults, Live
 from eyecare.core.fight import Fight
 from eyecare.core.inputs import Summary
@@ -43,6 +45,7 @@ class GameTests(unittest.TestCase):
         self.assertFalse(self.tick())
 
     def test_policy_gate(self):
+        self.enterContext(patch.dict(ORDINARY,input=0,visual=0))  # a second counts as one here
         for strategy in ("fixed","adaptive"):
             m=Live(defaults()|dict(strategy=strategy,game_cue=True,adaptive_s=3,fixed_s=3),self.now)
             m.sealed=True
@@ -91,6 +94,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(m.u.streak,0)
 
     def test_one_shorter_cycle(self):
+        self.enterContext(patch.dict(ORDINARY,input=0,visual=0))  # a second counts as one here
         for seconds in (59,60,89,90):
             for mode in ("adaptive","fixed"):
                 m=Live(defaults()|dict(strategy=mode,long_breaks=True),self.m.u.now)

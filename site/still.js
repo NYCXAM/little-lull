@@ -2,6 +2,7 @@
 import { renderHeroWorld } from "../tauri-app/src/worlds.js";
 import { SCENES } from "../tauri-app/src/sky.js";
 import { renderSculpturalWidget } from "../tauri-app/src/widgets.js";
+import { say } from "../tauri-app/src/i18n.js";
 
 const made = new Map();
 /** Things that only make sense while they move are left out. */
@@ -9,7 +10,7 @@ const QUIET = "<style>.leaf,.gust,.flock,.roll,.meteor,.mote,.smoke{display:none
 
 function picture(key, draw) {
   if (!made.has(key)) {
-    const svg = draw().replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace(/(<svg[^>]*>)/, `$1${QUIET}`).replace("data-passenger ", 'data-passenger="" '); // a picture must be strict XML
+    const svg = say(draw()).replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ').replace(/(<svg[^>]*>)/, `$1${QUIET}`).replace("data-passenger ", 'data-passenger="" '); // a picture must be strict XML
     made.set(key, URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })));
   }
   return made.get(key);

@@ -4,8 +4,8 @@
  * patched every second, so resizing or reordering never restarts the animations.
  */
 import { limitFrames } from "./frames.js";
-import { initBridge, fetchState, performAction, tauriCall, isTauri, onPeer } from "./api.js";
-import { wireTouch, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, onPeer } from "./api.js";
+import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
 import { fmtClock, themeId } from "./format.js";
@@ -382,6 +382,7 @@ function wireEvents() {
 
 async function boot() {
   startLang();
+  onSound(noteSound);
   buildStage();
   wireEvents();
   st.inTauri = await isTauri();

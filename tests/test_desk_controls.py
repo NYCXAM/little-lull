@@ -1,6 +1,7 @@
 """Desk controls added with the resizable widget: long rounds, bulk edits, reset and reminder holds."""
 from datetime import datetime, timedelta
 import json
+from unittest.mock import patch
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -171,6 +172,8 @@ class ControllerTest(unittest.TestCase):
 
     def test_a_reminder_taken_back_does_not_keep_popping_up(self):
         from eyecare.core.live import Live, defaults
+        from eyecare.core.engine import ORDINARY
+        self.enterContext(patch.dict(ORDINARY, input=0, visual=0))  # a second counts as one here
         def replay(where, minutes=60):
             now = datetime(2026, 12, 23, 10)
             m, shown = Live(defaults() | dict(adaptive_s=1800, checkin=False), now), []

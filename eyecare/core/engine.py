@@ -11,6 +11,11 @@ from eyecare.core.scenes import CHOICES
 AWAY = {"locked", "sleep", "rest"}
 SAFE = {"desktop", "pdf", "code", "other"}
 
+# What ordinary use adds a second, for the hands and for the picture. It is taken off again, so that a round of
+# ordinary use lasts as long as the user has set, easier use lasts longer and harder use ends sooner.
+ORDINARY = dict(input=.1, visual=.1)
+SHORTEST, LONGEST = 2/3, 7/6  # of the time set, whatever happens. Not everything that tires shows, so it gives less than it takes
+
 
 # What can be switched off for a single app: "camera" while it is in front, "camera_open" as long as it runs.
 APP_OFF = ("remind", "watch", "dim", "camera", "camera_open")
@@ -25,7 +30,7 @@ def validate(c):
         raise ValueError("night_start / night_end")
     if c["ceiling"] not in ("off","subtle","card","escalate","passive") or type(c["defer_high"]) is not bool:
         raise ValueError("ceiling / defer_high")
-    if not all(0 <= c[k] <= 1 for k in ("daily_bonus", "input_bonus")):
+    if not all(0 <= c[k] <= 1 for k in ("input_bonus",)):
         raise ValueError("bonus must be in [0,1]")
     if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
@@ -97,9 +102,9 @@ class Usage:
     gap: bool = False
 
     input_s: float = 0
-    daily_s: float = 0
     visual: dict = field(default_factory=dict)
     camera_s: float = 0  # what the camera added or took away; may be negative
+    ease_s: float = 0  # what ordinary use would have added
     idle_paused: bool = False
     away_reset: int = 0
     debt: float = 0.0
@@ -108,13 +113,13 @@ class Usage:
 
     def reset_round(self):
         self.streak = self.high = self.late = 0
-        self.input_s = self.daily_s = self.camera_s = 0
+        self.input_s = self.camera_s = self.ease_s = 0
         self.relief_s = 0.0
         self.visual.clear()
         self.gap = self.idle_paused = False
 
     def contributions(self):
-        return dict(base_s=self.streak, daily_s=self.daily_s, input_s=self.input_s,
+        return dict(base_s=self.streak, input_s=self.input_s,
                     **{"visual_"+k+"_s": self.visual.get(k,0)
                        for k in ("bright","detail","motion","color")}, camera_s=max(0,self.camera_s))
 
@@ -124,7 +129,7 @@ class Usage:
             glare=float(self.visual.get("bright", 0.0)) + float(self.visual.get("color", 0.0)),
             dynamic=float(self.visual.get("motion", 0.0)),
             interaction=float(self.input_s),
-            cumulative=float(self.streak) + float(self.daily_s) + float(self.debt),
+            cumulative=float(self.streak) + float(self.debt),
         )
 
     def dominant_dimension(self):
@@ -133,7 +138,7 @@ class Usage:
             glare=float(self.visual.get("bright", 0.0)) + float(self.visual.get("color", 0.0)),
             dynamic=float(self.visual.get("motion", 0.0)),
             interaction=float(self.input_s),
-            cumulative=float(self.daily_s) + float(self.debt),
+            cumulative=float(self.debt),
         )
         best = max(extra, key=extra.get)
         if extra[best] >= max(1.0, sum(extra.values()) * 0.18):
@@ -154,9 +159,8 @@ class Usage:
                 self.streak += 1
                 self.daily += 1
                 self.high += intensity == "high"
-                late = self.daily > c["daily_after_s"]
-                self.late += late
-                self.daily_s += late*c["daily_bonus"]
+                self.late += self.daily > c["daily_after_s"]
+                self.ease_s += ORDINARY["input"] + (ORDINARY["visual"] if rates else 0)  # a picture nobody measured is an ordinary one
                 if effort is None:
                     effort = {"normal":.25,"elevated":.65,"high":1}.get(intensity,0)
                 eff = min(1,max(0,effort))
@@ -192,9 +196,18 @@ class Usage:
         return effective
 
 
+def limits(set_s):
+    """The shortest and the longest round for the time the user has set."""
+    return round(set_s * SHORTEST), round(set_s * LONGEST)
+
+
 def load_seconds(u,c,*,inputs=True,visual_seconds=None):
+    """Load so far. With "span" in c (see Live.policy_config) it reaches the target within that many seconds of use."""
     visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
-    raw = u.streak + u.daily_s + (u.input_s if inputs else 0) + visual + u.camera_s
+    raw = u.streak + (u.input_s if inputs else 0) + visual + u.camera_s - u.ease_s
+    if "span" in c:
+        shortest, longest = c["span"]
+        raw = max(u.streak * c["adaptive_s"] / longest, min(u.streak * c["adaptive_s"] / shortest, raw))
     return max(0.0, raw - u.relief_s)
 
 
@@ -238,10 +251,10 @@ def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_r
 
 
 def suggested_seconds(u,c,wait=0):
-    extra = max(0.0, (load_seconds(u,c)-u.streak)/max(1,u.streak))
+    extra = max(0.0, (load_seconds(u,c)+u.ease_s-u.streak)/max(1,u.streak))
     # A normal 20-minute round should earn an effective break if followed.
     seconds = 20 + min(40,u.streak/30) + min(36,extra*95)
-    seconds += min(12,u.daily/1800) + min(15,wait/30)
+    seconds += min(40,max(0,u.daily-c["daily_after_s"])/540) + min(15,wait/30)  # a long day asks for longer rests, not for shorter rounds
     if c.get("long_breaks") and u.streak>=3600:seconds=max(seconds,90)
     if u.debt >= 60:
         seconds += min(90.0, u.debt / 6.0)

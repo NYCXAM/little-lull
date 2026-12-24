@@ -13,7 +13,6 @@
   "night_start": 22,
   "night_end": 7,
   "daily_after_s": 7200,
-  "daily_bonus": 0.15,
   "input_bonus": 0.5,
   "defer_high": true,
   "activities": [

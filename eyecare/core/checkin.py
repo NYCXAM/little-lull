@@ -23,7 +23,7 @@ def _concordance(rows, score):
 
 
 def _load(row, gain=1.):
-    return row["base"] + row["daily"] + row["input"] + row["debt"] + gain * row["visual"]
+    return row["base"] + row.get("daily", 0) + row["input"] + row["debt"] + gain * row["visual"]
 
 
 class Checkin:

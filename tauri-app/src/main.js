@@ -3,9 +3,10 @@
  * Builds the page once, then patches it from the state the bridge returns every second.
  */
 import { RATES, limitFrames } from "./frames.js";
-import { initBridge, fetchState, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
+import { initBridge, fetchState, noteSound, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
 import {
   setAudioEnabled,
+  onSound,
   playThemeWarp,
   playPropSound,
   playTodoCheck,
@@ -824,7 +825,7 @@ function arrange(state = ui.state) {
   const layout = chosen === "immerse" && ui.opened ? "wide" : chosen;
   document.body.classList.toggle("immersed", layout === "immerse" && ui.view === "main");
   document.body.classList.toggle("can-immerse", chosen === "immerse" && ui.opened);
-  document.getElementById("hero-map").title = chosen !== "immerse" ? "" : ui.opened ? "点一下画面，只看景色" : "点一下画面，看全部";
+  document.getElementById("hero-map").title = chosen !== "immerse" ? "" : t(ui.opened ? "点一下画面，只看景色" : "点一下画面，看全部");
   const main = document.getElementById("view-main");
   if (main.dataset.layout === layout) return;
   main.dataset.layout = layout;
@@ -1522,9 +1523,9 @@ function renderSettingsView(state) {
   const presets = state.sound_presets || [];
   const curTheme = themeId(state.desk?.theme);
 
-  const stepField = (id, label, val, min, max, step, unit = "") => `
+  const stepField = (id, label, val, min, max, step, unit = "", sub = "") => `
     <div class="form-row">
-      <span>${label}</span>
+      ${sub ? `<div><div>${label}</div><div class="scene-sub">${sub}</div></div>` : `<span>${label}</span>`}
       <div class="stepper">
         <button type="button" class="step-btn" data-step="${id}" data-delta="${-step}">−</button>
         <input type="number" id="cfg-${id}" value="${val}" min="${min}" max="${max}" step="${step}" />
@@ -1563,8 +1564,8 @@ function renderSettingsView(state) {
               <option value="fixed" ${c.strategy === "fixed" ? "selected" : ""}>固定时间</option>
             </select>
           </div>
-          ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分")}
-          ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒")}
+          ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分", "按用眼负荷调整时，轻松的话最多晚六分之一，费眼的话最多早三分之一")}
+          ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒", "当天用眼越久，建议的休息越长，但不超过这里")}
           ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
           ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
           <div class="form-row">
@@ -2079,6 +2080,7 @@ function applyState(state) {
 
 async function boot() {
   startLang();
+  onSound(noteSound);
   const back = takeBack();
   if (back) Object.assign(document.body.dataset, back.look); // no other colours and no other page in between
   buildShell();

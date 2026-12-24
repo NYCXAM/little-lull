@@ -3,12 +3,12 @@
  * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
  */
 import { limitFrames } from "./frames.js";
-import { initBridge, fetchState, performAction, tauriCall, isTauri } from "./api.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound } from "./api.js";
 import { followLang, say, startLang } from "./i18n.js";
 import { themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
 import { TIP } from "./camera-ui.js";
-import { wireTouch, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
+import { wireTouch, onSound, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
 
 const esc = (s) =>
   String(s ?? "")
@@ -217,6 +217,7 @@ function wire() {
 
 async function boot() {
   startLang();
+  onSound(noteSound);
   wireTouch(() => themeId(currentState?.desk?.theme));
   wire();
   inTauri = await isTauri();

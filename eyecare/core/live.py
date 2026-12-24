@@ -4,7 +4,7 @@ import json
 import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.camera import AWAY_S
-from eyecare.core.engine import Usage, Policy, validate, load_seconds, suggested_seconds, apply_recovery
+from eyecare.core.engine import Usage, Policy, validate, limits, load_seconds, suggested_seconds, apply_recovery
 from eyecare.core.daylight import CITY_ZONE, options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
@@ -119,8 +119,9 @@ class Live:
                         self.u.debt=decayed
                         self.u.debt_reason=saved_round.get("debt_reason","")
             else:
-                for key in ("streak","high","late","daily_s","input_s"):
+                for key in ("streak","high","late","input_s"):
                     setattr(self.u,key,saved_round[key])
+                self.u.ease_s=float(saved_round.get("ease_s",.2*self.u.streak))
                 self.u.debt=float(saved_round.get("debt",0.0))
                 self.u.debt_reason=saved_round.get("debt_reason","")
                 self.u.relief_s=float(saved_round.get("relief_s",0.0))
@@ -277,11 +278,11 @@ class Live:
                 self.mark_rested(away_s,source="post_game_away")
 
     def snapshot(self):
-        current={key:getattr(self.u,key) for key in ("streak","high","late","daily_s","input_s")}
+        current={key:getattr(self.u,key) for key in ("streak","high","late","input_s")}
         current.update(saved_at=self.u.now.timestamp(),visual=self.u.visual.copy(),
                        segment_s=self.archive.today["current_s"],
                        debt=round(self.u.debt,1),debt_reason=self.u.debt_reason,
-                       relief_s=round(self.u.relief_s,1))
+                       relief_s=round(self.u.relief_s,1),ease_s=round(self.u.ease_s,1))
         self._prune_micro_breaks()
         return dict(schema=3,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),
                     timing=self.timing.snapshot(),timeline=self.timeline.snapshot(),ml_models=self.ml.snapshot(),scenes=self.scenes.snapshot(),checkin=self.checkin.snapshot(),
@@ -438,7 +439,7 @@ class Live:
         visual_context=ctx in ELIGIBLE|{"video","immersive","busy","assistant"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
-        before=load_seconds(self.u,self.c)-self.u.camera_s  # the records stay what they are without a camera
+        before=self._recorded()  # the records stay what they are without a camera
         before_vis=self.visual_bonus
         before_dims=self.u.dimensions()
         when=self.u.now
@@ -449,7 +450,7 @@ class Live:
         if self.paused:self.u.idle_paused=False
         after_dims=self.u.dimensions()
         deltas={k:max(0.0,after_dims[k]-before_dims[k]) for k in after_dims} if not reset else {}
-        self.archive.second(when,max(0.0,load_seconds(self.u,self.c)-self.u.camera_s-before) if not reset else 0,
+        self.archive.second(when,max(0.0,self._recorded()-before) if not reset else 0,
                             idle,reset,frame if elapsed==1 else None,dense=dense,night=is_night)
         self.archive.advance(now)
         # Update local TaskClassifier (Markov-smoothed) & Timeline segment.
@@ -549,7 +550,7 @@ class Live:
             if debrief and self.t>=max(self.block,p.until,self.snooze):
                 p.user_pending=True
                 if p.due is None:p.due=self.t
-            score_now=load_seconds(self.u,self.c)
+            score_now=self.load_s()
             load_ratio=score_now/max(1.0,config["adaptive_s"])
             bound_trigger={"switch":"window_switch","pause":"code_pause" if ctx=="code" else "work_pause",
                            "code_pause":"code_pause","work_pause":"work_pause",
@@ -639,7 +640,7 @@ class Live:
                 self.result=r | {"state":"前台变化，已推迟"}
                 continue
             self.delivery="subtle" if subtle else "card"
-            ratio=load_seconds(self.u,self.c)/config["adaptive_s"]
+            ratio=self.load_s()/config["adaptive_s"]
             self.escalation=(int(ratio>=1.3)+int(ratio>=1.6)) if config["ceiling"]=="escalate" and self.active else 0
             self.prompt_prior=(self.block,prior[1],prior[0] if prior[0] is not None else self.t)
             self.pre_due_note=""
@@ -703,6 +704,12 @@ class Live:
             delivered=True
         return delivered
 
+    def _recorded(self):
+        return load_seconds(self.u,self.c)-self.u.camera_s+self.u.ease_s
+
+    def load_s(self):
+        return load_seconds(self.u,self.policy_config())
+
     def policy_config(self):
         c=self.c.copy()
         self.hourly_note=""
@@ -727,6 +734,10 @@ class Live:
                     c[key]=max(c["minimum_s"],base-penalty)
                     continue
             c[key]=min(900,base) if self.recovery and c["long_breaks"] else base+self.rest_bonus
+        shortest,longest=limits(self.c["adaptive_s"])
+        if self.recovery and c["long_breaks"]:shortest=min(shortest,c["adaptive_s"])
+        c["adaptive_s"]=max(shortest,min(longest,c["adaptive_s"]))
+        c["span"]=(shortest,longest)
         return c
 
     def reset_learning(self):
@@ -763,12 +774,12 @@ class Live:
         if not calm:
             self.checkin.withdraw()
             return False
-        ratio=load_seconds(self.u,self.c)/max(1,self.policy_config()["adaptive_s"])
+        ratio=self.load_s()/max(1,self.policy_config()["adaptive_s"])
         if self.checkin.pending is not None or self.u.streak<300 or not 3<=quiet_s<=20 or not self.checkin.due(self.u.now,ratio):
             return False
         gain=self.checkin.gain*self.c["visual_percent"]/100
         self.checkin.ask(self.u.now,dict(day=str(self.u.now.date()),hour=self.u.now.hour,ratio=round(ratio,3),
-                                         base=self.u.streak,daily=round(self.u.daily_s,1),input=round(self.u.input_s,1),
+                                         base=self.u.streak,input=round(self.u.input_s,1),
                                          visual=round(self.visual_bonus/max(.1,gain),1),debt=round(self.u.debt,1)))
         return True
 
@@ -898,7 +909,7 @@ class Live:
             self.rest_dim=self.u.dominant_dimension()
             was_pre_due=bool(self.pre_due_note) and self.prompt_load_ratio<1.0
             target_now=max(1.0,self.policy_config()["adaptive_s"])
-            ratio_now=load_seconds(self.u,self.c)/target_now
+            ratio_now=self.load_s()/target_now
             tx_now=extract_threshold_features(dimensions=self.u.dimensions(),
                                               debt_ratio=self.u.debt/max(1.0,self.c["adaptive_s"]),
                                               hour=self.u.now.hour,night=self._is_night(),daily_s=self.u.daily,
@@ -1075,12 +1086,12 @@ class Live:
 
     def comparison(self):
         def remaining(inputs,visual_seconds=0):
-            score=load_seconds(self.u,self.c,inputs=inputs,visual_seconds=visual_seconds)
-            return max(0,math.ceil(self.policy_config()["adaptive_s"]-score))
+            c=self.policy_config()
+            return max(0,math.ceil(c["adaptive_s"]-load_seconds(self.u,c,inputs=inputs,visual_seconds=visual_seconds)))
         return remaining(False),remaining(True),remaining(True,visual_seconds=self.visual_bonus)
 
     def load_value(self):
-        return int(load_seconds(self.u,self.c)) if self.active else self.u.streak
+        return int(self.load_s()) if self.active else self.u.streak
 
     def estimate(self):
         left=self.comparison()[-1] if self.active else self.policy_config()["fixed_s"]-self.u.streak

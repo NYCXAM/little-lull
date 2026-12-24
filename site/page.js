@@ -4,7 +4,7 @@
  */
 import "../tauri-app/src/styles.css";
 import "./page.css";
-import { setLang, t } from "../tauri-app/src/i18n.js";
+import { say, setLang, t } from "../tauri-app/src/i18n.js";
 import { GALLERY, WORLDS, keepTime, renderHeroWorld } from "../tauri-app/src/worlds.js";
 import { renderSculpturalWidget } from "../tauri-app/src/widgets.js";
 import { mountAmbient } from "../tauri-app/src/ambient.js";
@@ -28,7 +28,7 @@ const now = {
   theme: asked in WORLDS ? Number(asked) : 4, scene: 0,
   phase: hour < 5.5 || hour >= 18.5 ? "night" : hour < 8 ? "dawn" : hour < 16.5 ? "day" : "dusk",
 };
-const sample = { timeStr: "16:05", scene: t("读长文") };
+const sample = { timeStr: "16:05", scene: t("写代码") };
 const followers = []; // the parts further down that wear the same theme
 
 /** Crops around the heart of the picture; spare width opens to both sides. */
@@ -45,11 +45,11 @@ function draw() {
   const scene = scenes[now.scene];
   document.body.dataset.theme = now.theme;
   document.body.style.setProperty("--deep", world.heroBg);
-  $("view").innerHTML = renderHeroWorld(now.theme, { scene, phase: now.phase, progress: 0.4 }).replace(/preserveAspectRatio="[^"]*"/, "");
+  $("view").innerHTML = say(renderHeroWorld(now.theme, { scene, phase: now.phase, progress: 0.4 }).replace(/preserveAspectRatio="[^"]*"/, ""));
   keepTime($("view").firstElementChild);
   frame();
   mountAmbient($("air"), now.theme);
-  $("piece").innerHTML = renderSculpturalWidget(now.theme, sample);
+  $("piece").innerHTML = say(renderSculpturalWidget(now.theme, sample));
   $("where").textContent = scenes.length > 1 ? `${t(world.name)} · ${t(scene.name)}` : t(world.name);
   $("next").hidden = scenes.length < 2;
   for (const b of document.querySelectorAll("[data-hour]")) b.setAttribute("aria-pressed", b.dataset.hour === now.phase);

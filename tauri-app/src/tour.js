@@ -27,7 +27,7 @@ const STEPS = [
   {
     at: "#hero-map",
     title: "多久休息一次",
-    text: "大数字是离下次休息还有多久。看小字、画面偏亮、操作密集时会走得快一些。快到时间时，它等你停手、切换窗口或暂停视频才开口。",
+    text: "大数字是离下次休息还有多久。看小字、画面偏亮、操作密集时走得快一些，轻松时走得慢一些。快到时间时，它等你停手、切换窗口或暂停视频才开口。",
     body: ({ config }) => field("平时多久提醒", pick("adaptive_min", [20, 25, 30, 45, 60].map((n) => [n, `${n} 分`]), Math.round(config.adaptive_s / 60)))
       + field("每次最多休息", pick("max_break_s", [60, 90, 120, 180].map((n) => [n, `${n} 秒`]), config.max_break_s)),
   },

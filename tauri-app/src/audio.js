@@ -6,6 +6,18 @@
 let ctx = null;
 let enabled = true;
 
+let told = null; // who wants to know of every sound
+/** `fn(name)` is called for each sound of this page, so that one nobody asked for can be traced. */
+export const onSound = (fn) => (told = fn);
+let lastTold = "";
+let toldAt = -Infinity;
+function heard(name, forced = false) {
+  const now = performance.now();
+  if (!told || (!enabled && !forced) || (name === lastTold && now - toldAt < 800)) return;
+  [lastTold, toldAt] = [name, now];
+  told(name);
+}
+
 export function setAudioEnabled(v) {
   enabled = Boolean(v);
 }
@@ -115,24 +127,36 @@ function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1 } = {}) {
 }
 
 /** Any button without a sound of its own. */
-const playTap = (theme) => touch(theme, 1, { gain: 0.034 });
+const playTap = (theme) => {
+  heard("tap");
+  touch(theme, 1, { gain: 0.034 });
+};
 /** Between pages: up when moving right along the tabs, down when moving back. */
 export function playNav(theme, step = 1) {
+  heard("nav");
   touch(theme, step > 0 ? 0.84 : 1.12, { gain: 0.036 });
   touch(theme, step > 0 ? 1.12 : 0.84, { start: 0.075, gain: 0.042, long: 1.5 });
 }
 export function playSwitch(theme, on) {
+  heard("switch");
   touch(theme, on ? 1 : 1.12, { gain: 0.04 });
   touch(theme, on ? 1.335 : 0.84, { start: 0.06, gain: 0.04, long: 1.4 });
 }
 /** The full-window view opens with three rising touches and closes with them falling. */
 export function playOpen(theme, open = true) {
+  heard("open");
   (open ? [0.75, 1, 1.5] : [1.5, 1, 0.75]).forEach((p, i) => touch(theme, p, { start: i * 0.06, gain: 0.034, long: 1.8 }));
 }
 /** A slider passing its marks; `at` runs from 0 to 1. */
-const playSlide = (theme, at) => touch(theme, 0.8 + 0.7 * at, { gain: 0.026, long: 0.8 });
+const playSlide = (theme, at) => {
+  heard("slide");
+  touch(theme, 0.8 + 0.7 * at, { gain: 0.026, long: 0.8 });
+};
 /** Per-minute click while dragging the Pomodoro ring */
-export const playDialTick = (theme, minutes = 25) => touch(theme, 0.85 + 0.45 * Math.max(0, Math.min(1, (minutes - 5) / 85)), { gain: 0.04 });
+export const playDialTick = (theme, minutes = 25) => {
+  heard("dial");
+  touch(theme, 0.85 + 0.45 * Math.max(0, Math.min(1, (minutes - 5) / 85)), { gain: 0.04 });
+};
 
 /** Gives everything pressable on the page a sound, unless its own handler has just made one. */
 export function wireTouch(getTheme) {
@@ -162,6 +186,7 @@ export function wireTouch(getTheme) {
 
 /** Interactive miniature map prop foley (lantern / balloon / lighthouse / tonearm / tea / canoe) */
 export function playPropSound(theme, prop) {
+  heard(`prop ${prop}`);
   const ac = ensureCtx();
   if (!ac) return;
   if (prop === "tonearm" || prop === "vinyl") {
@@ -196,6 +221,7 @@ export function playPropSound(theme, prop) {
 
 /** Atmospheric chord when teleporting to another miniature world */
 export function playThemeWarp(theme) {
+  heard("theme");
   const ac = ensureCtx();
   if (!ac) return;
   const r = ROOTS[theme];
@@ -226,6 +252,7 @@ export function playThemeWarp(theme) {
 
 /** Satisfying todo check-off chime */
 export function playTodoCheck(theme, checked = true) {
+  heard("todo");
   const ac = ensureCtx();
   if (!ac) return;
   const r = ROOTS[theme];
@@ -240,6 +267,7 @@ export function playTodoCheck(theme, checked = true) {
 
 /** Gentle heartbeat/chime during the final 5 seconds of a break or Pomodoro */
 export function playApproachingEnd(theme, secondsLeft) {
+  heard(`countdown ${secondsLeft}`);
   const ac = ensureCtx();
   if (!ac) return;
   const r = ROOTS[theme];
@@ -312,6 +340,7 @@ function voiceSamples(preset, kind) {
  * `force` lets the preview button sound even while interface sounds are muted.
  */
 export function playCueMelody(config, kind = "start", { force = false } = {}) {
+  heard(`melody ${kind}`, force);
   const ac = ensureCtx(force);
   if (!ac) return;
   const samples = voiceSamples(VOICES[config?.sound_preset] ? config.sound_preset : "bell", RHYTHMS[kind] ? kind : "start");
@@ -330,6 +359,7 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
 
 /** Something falls into place */
 export function playSnap(theme) {
+  heard("snap");
   touch(theme, 1);
   touch(theme, 1.5, { start: 0.028, gain: 0.03 });
 }

@@ -1,5 +1,7 @@
 from datetime import datetime,timedelta
 import unittest
+from unittest.mock import patch
+from eyecare.core.engine import ORDINARY
 from eyecare.core.live import Live, defaults, category, options
 from eyecare.core.inputs import Baselines
 from eyecare.platforms.windows.inputs import Summary, library
@@ -7,6 +9,7 @@ from eyecare.platforms.windows.inputs import Summary, library
 
 class LiveTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(ORDINARY,input=0,visual=0))  # a second counts as one here
         self.c=defaults() | dict(adaptive_s=3,fixed_s=5,minimum_s=2,effective_break_s=3,
                                  snooze_s=5,cooldown_s=7)
         self.m=Live(self.c,datetime(2026,1,1,12))

@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+from eyecare.core.engine import ORDINARY, Usage, suggested_seconds
 from eyecare.core.config import ROOT, read
 from tests.examples import build, case, cases, code, fps, pdf, replay, segment
 from eyecare.core.focus import classify
@@ -14,6 +16,7 @@ def events(result, policy, text):
 class ReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.enterClassContext(patch.dict(ORDINARY,input=0,visual=0))  # a second counts as one here
         cls.results = build(C, CASES)
 
     def test_determinism(self):
@@ -117,10 +120,12 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(events(r,1,"模拟轻提示"),[1200,2761])
         self.assertEqual(events(r,0,"模拟轻提示"),[1500,3061])
 
-    def test_daily_exposure(self):
+    def test_a_long_day_asks_for_longer_rests_not_shorter_rounds(self):
         r = replay(case("daily",segment(code,800),dict(context="sleep",seconds=60),
-                        segment(pdf,1200)), C | dict(daily_after_s=800,daily_bonus=0.5,away_reset_s=60))
-        self.assertEqual(events(r,1,"模拟轻提示"),[1660])
+                        segment(pdf,1300)), C | dict(daily_after_s=800,away_reset_s=60))
+        self.assertEqual(events(r,1,"模拟轻提示"),[2060])
+        rests = [suggested_seconds(Usage(None,streak=1200,daily=h*3600),C) for h in (1,2,4,8,12)]
+        self.assertEqual(rests,[60,60,75,100,100])
 
     def test_missing_and_unknown(self):
         r = replay(case("unknown",dict(context="missing",seconds=2400),
