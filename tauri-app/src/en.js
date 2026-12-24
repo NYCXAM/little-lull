@@ -1069,6 +1069,22 @@ export const EN = {
   "眨眼少或坐得近": "few blinks or sitting close",
   "眨眼和距离": "Blinks and distance",
 
+  // ---- macOS copy ----
+  "隐藏到菜单栏": "Hide to the menu bar",
+  "安静地待在菜单栏，上次开着的摆件会回到原来的位置": "Sits quietly in the menu bar; the widget returns to where it was",
+  "安静地待在菜单栏里": "Sits quietly in the menu bar",
+  "macOS 没有允许修改开机启动项": "macOS did not allow changing the login item",
+  "你在系统设置里关闭了开机自启，软件不会自动重新打开。如需恢复，请重新勾选或在系统设置中开启": "You turned off launch at login in System Settings, so it will not be re-enabled automatically. Tick again or enable it in System Settings to restore",
+  "需要在 macOS 系统设置 → 通用 → 登录项中允许本软件开机启动": "Allow this app under System Settings → General → Login Items to start at login",
+  "打开登录项设置": "Open Login Items",
+  "Mac 版还不支持": "Not supported on Mac yet",
+  "Mac 版还不支持画面分析": "Screen analysis is not supported on Mac yet",
+  "Mac 版还不支持。当前只根据用眼时间和键鼠操作估算，屏幕亮度记为未知。": "Not supported on Mac yet. Strain is estimated from screen time and input alone, and screen brightness is marked unknown.",
+  "Mac 版还不支持。": "Not supported on Mac yet.",
+  "Mac 版还不支持摄像头、眨眼距离检测与副屏视线识别，不会申请摄像头权限。": "Camera, blink/distance detection, and second-screen tracking are not supported on Mac yet. Camera permission is never requested.",
+  "不提醒：不弹提醒，也不响提示音。画面分析、自动调暗与摄像头在 Mac 版还不支持。": "No reminders: no pop-ups and no chimes. Screen analysis, auto-dimming, and camera are not supported on Mac yet.",
+  "选择或输入应用名": "Pick or type an app",
+
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",
   "回邮件": "Answer mail",

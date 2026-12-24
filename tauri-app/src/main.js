@@ -3,7 +3,7 @@
  * Builds the page once, then patches it from the state the bridge returns every second.
  */
 import { RATES, limitFrames } from "./frames.js";
-import { initBridge, fetchState, noteSound, fetchOpenApps, performAction, tauriCall, isTauri, onPeer, tellPeers } from "./api.js";
+import { initBridge, fetchState, noteSound, fetchOpenApps, knownAppNames, performAction, tauriCall, isTauri, onPeer, tellPeers, startTicker } from "./api.js";
 import {
   setAudioEnabled,
   onSound,
@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, setHTML, themeId, dimLine } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -134,6 +134,9 @@ const ui = {
   scaling: false,
   chipSorter: null,
   inTauri: false,
+  macStartupStatus: "",
+  stopTicker: null,
+  tickerUsesWorker: false,
 };
 
 async function dispatch(action, payload = {}) {
@@ -430,6 +433,7 @@ function wireStaticEvents() {
     if (ui.view !== "settings") growBars(true);
     if (ui.view === "settings" && ui.state) {
       ui.apps = await fetchOpenApps();
+      if (isMac(ui.state) && ui.inTauri) await refreshMacStartup(ui.state);
       renderSettingsView(ui.state);
     }
   });
@@ -918,18 +922,23 @@ function updateMainBody(state) {
   Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
   pin.textContent = t(`这个应用一直算「${sig.scene?.title}」`);
 
-  document.getElementById("btn-toggle-capture").textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
+  const mac = isMac(state);
+  const closeBtn = document.querySelector('#win-controls [data-win="close"]');
+  if (closeBtn) closeBtn.title = t(mac ? "隐藏到菜单栏" : "隐藏到托盘");
+  const capBtn = document.getElementById("btn-toggle-capture");
+  capBtn.classList.toggle("hidden", mac);
+  capBtn.textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
   document.getElementById("signals-grid").classList.toggle("hidden", !showCharts);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
-  blind.classList.toggle("hidden", !sig.paused);
-  if (sig.paused) {
+  blind.classList.toggle("hidden", mac || !sig.paused);
+  if (!mac && sig.paused) {
     blind.textContent = t("没有在分析画面：{a}", { a: t(sig.paused) });
-    document.getElementById("btn-toggle-capture").textContent = t("屏幕分析暂停中");
+    capBtn.textContent = t("屏幕分析暂停中");
   }
 
-  setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera) : "");
+  setHTML(document.getElementById("cam-strip"), !mac && showCharts ? cameraStrip(state.camera) : "");
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
@@ -1062,8 +1071,9 @@ function updateBanners(state) {
 /** Used modules first and in their order on the widget; the rest follow. */
 function updateChips(desk) {
   if (ui.chipSorter?.active) return;
-  const cur = attachedModules(desk);
-  const keys = [...cur, ...Object.keys(MODULES).filter((k) => !cur.includes(k))];
+  const mac = isMac(ui.state);
+  const cur = attachedModules(desk).filter((k) => !mac || k !== "camera");
+  const keys = [...cur, ...Object.keys(MODULES).filter((k) => (!mac || k !== "camera") && !cur.includes(k))];
   const box = document.getElementById("widget-attach-chips");
   const html = keys
     .map((k) => `<button class="chip-toggle ${cur.includes(k) ? "on" : ""}" data-attach-chip="${k}">${cur.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
@@ -1515,13 +1525,50 @@ function openSettings(id) {
 }
 
 /** Rows that do nothing while the switch they hang on is off. */
-const greyOut = () => document.querySelectorAll("[data-needs]").forEach((row) => (row.inert = !document.getElementById(`cfg-${row.dataset.needs}`).checked));
+const greyOut = () =>
+  document.querySelectorAll("[data-needs]").forEach((row) => {
+    const ctrl = document.getElementById(`cfg-${row.dataset.needs}`);
+    if (ctrl) row.inert = !ctrl.checked;
+  });
+
+async function refreshMacStartup(state) {
+  const info = await tauriCall("get_startup_status");
+  if (!info || !info.status) return;
+  ui.macStartupStatus = info.status;
+  if (info.status !== state?.startup_status) {
+    await dispatch("sync_startup", { status: info.status, error: "" });
+  }
+}
+
+async function setMacStartup(enabled) {
+  const res = await tauriCall("set_startup_enabled", { enabled });
+  if (!res) return;
+  ui.macStartupStatus = res.status || "";
+  const errText = res.error ? "macOS 没有允许修改开机启动项" : "";
+  await dispatch("sync_startup", { startup: enabled, status: ui.macStartupStatus, error: errText });
+  if (errText) settingsNote(errText);
+  else if (enabled && ui.macStartupStatus === "requiresApproval") settingsNote("需要在 macOS 系统设置 → 通用 → 登录项中允许本软件开机启动");
+  else settingsNote("已自动保存");
+}
 
 function renderSettingsView(state) {
   const host = document.getElementById("view-settings");
   const c = state.config || {};
   const presets = state.sound_presets || [];
   const curTheme = themeId(state.desk?.theme);
+  const mac = isMac(state);
+  const names = knownAppNames(state);
+  const macStatus = ui.macStartupStatus || state.startup_status || "";
+  const macStartupExternalOff = mac && Boolean(c.startup) && Boolean(macStatus) && macStatus !== "enabled";
+  const startupChecked = mac && macStatus ? macStatus === "enabled" : Boolean(c.startup);
+  const startupSub = mac
+    ? state.startup_error ||
+      (macStatus === "requiresApproval"
+        ? "需要在 macOS 系统设置 → 通用 → 登录项中允许本软件开机启动"
+        : macStartupExternalOff
+        ? "你在系统设置里关闭了开机自启，软件不会自动重新打开。如需恢复，请重新勾选或在系统设置中开启"
+        : "安静地待在菜单栏，上次开着的摆件会回到原来的位置")
+    : state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置";
 
   const stepField = (id, label, val, min, max, step, unit = "", sub = "") => `
     <div class="form-row">
@@ -1659,7 +1706,19 @@ function renderSettingsView(state) {
           ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
         </section>
       </div>`)}
-    ${page("screen", `
+    ${page("screen", mac ? `
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>画面分析</h3><small>Mac 版还不支持</small></div>
+          <div class="scene-sub">Mac 版还不支持。当前只根据用眼时间和键鼠操作估算，屏幕亮度记为未知。</div>
+        </section>
+      </div>
+      <div class="set-col">
+        <section class="desk-card">
+          <div class="desk-head"><h3>自动调暗屏幕</h3><small>Mac 版还不支持</small></div>
+          <div class="scene-sub">Mac 版还不支持。</div>
+        </section>
+      </div>` : `
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>画面分析</h3></div>
@@ -1689,26 +1748,30 @@ function renderSettingsView(state) {
           </div>
         </section>
       </div>`)}
-    ${page("camera", cameraCard(state, { stepField, checkField }))}
+    ${page("camera", mac ? `
+      <section class="desk-card wide-card">
+        <div class="desk-head"><h3>摄像头</h3><small>Mac 版还不支持</small></div>
+        <div class="scene-sub">Mac 版还不支持摄像头、眨眼距离检测与副屏视线识别，不会申请摄像头权限。</div>
+      </section>` : cameraCard(state, { stepField, checkField }))}
     ${page("apps", `
       <section class="desk-card wide-card">
         <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
         <div id="off-list"></div>
         <div class="kind-add">
-          <input type="text" class="field-input" id="off-app" list="off-apps" maxlength="120" placeholder="选择或输入程序名" />
-          <datalist id="off-apps">${ui.apps.map((a) => `<option value="${esc(a)}"></option>`).join("")}</datalist>
+          <input type="text" class="field-input" id="off-app" list="off-apps" maxlength="120" placeholder="${mac ? "选择或输入应用名" : "选择或输入程序名"}" />
+          <datalist id="off-apps">${ui.apps.map((a) => `<option value="${esc(mac ? appLabel(a, names) : a)}"></option>`).join("")}</datalist>
           <button type="button" class="btn-ghost" id="btn-off-add">添加</button>
         </div>
         ${
           ui.apps.length
             ? `<div class="scene-sub" style="margin:10px 0 6px;">正在运行，点一下加入：</div>
                <div class="chip-row">
-                 ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-off-add="${esc(a)}">+ ${own(esc(a))}</button>`).join("")}
+                 ${ui.apps.slice(0, 10).map((a) => `<button type="button" class="chip-toggle" data-off-add="${esc(a)}">+ ${own(esc(mac ? appLabel(a, names) : a))}</button>`).join("")}
                </div>`
             : ""
         }
         <details class="set-more"><summary>这些开关是什么意思</summary>
-          <div class="scene-sub">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
+          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。画面分析、自动调暗与摄像头在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
           <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         </details>
       </section>`)}
@@ -1716,7 +1779,8 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>启动</h3></div>
-          ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
+          ${checkField("startup", "开机时自动启动", startupChecked, startupSub)}
+          ${mac && (macStartupExternalOff || macStatus === "requiresApproval") ? `<div class="form-row"><span></span><button type="button" class="btn-ghost" id="btn-open-login-items">打开登录项设置</button></div>` : ""}
         </section>
       </div>
       <div class="set-col">
@@ -1761,6 +1825,11 @@ function renderSettingsView(state) {
     if (ev.target.dataset.kindOf) return setKind(ev.target.dataset.kindOf, ev.target.value);
     const eye = ev.target.dataset.offEye;
     if (eye) return setOff(eye, [...(ui.state.config.app_off?.[eye] || []).filter((k) => !k.startsWith("camera")), ...(ev.target.value ? [ev.target.value] : [])]);
+    if (mac && ev.target.id === "cfg-startup") {
+      await setMacStartup(ev.target.checked);
+      renderSettingsView(ui.state);
+      return;
+    }
     if (ev.target.id.startsWith("cfg-") && ev.target.id !== "cfg-sound_preset") saveSettings();
   };
   document.getElementById("off-app").addEventListener("keydown", (ev) => {
@@ -1826,6 +1895,7 @@ function renderSettingsView(state) {
       if (app.value.trim() && (await addOff(app.value.trim()))) app.value = "";
       return;
     }
+    if (ev.target.closest("#btn-open-login-items")) return void tauriCall("open_login_items_settings");
     if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
     if (ev.target.closest("#btn-test-sound")) {
       previewSound();
@@ -1897,6 +1967,7 @@ function startTour(step = 0) {
     state: () => ui.state,
     dispatch,
     lang: chooseLang,
+    setStartup: setMacStartup,
     widget: async (open) => {
       if (ui.inTauri) await tauriCall("toggle_widget", { open });
       await dispatch("desk_widget_config", { widget_open: open });
@@ -1909,21 +1980,35 @@ function settingsOnPage() {
   const el = (id) => document.getElementById(`cfg-${id}`);
   const num = (id) => {
     const f = el(id);
+    if (!f) return undefined;
     const v = Math.round(Number(f.value)) || Number(f.min);
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
     "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps"];
-  const target = num("adaptive_min") * 60;
-  return {
-    ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
-    ...Object.fromEntries(["strategy", "pom_remind", "zone", "backlight"].map((k) => [k, el(k).value])),
-    ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max", "near_cm"].map((k) => [k, num(k)])),
-    fps: Number(el("fps").value),
-    adaptive_s: target,
-    fixed_s: target,
-    return_prompt_s: num("return_prompt_min") * 60,
-  };
+  const out = {};
+  for (const k of checks) {
+    if (k === "startup" && isMac(ui.state)) continue;
+    const f = el(k);
+    if (f) out[k] = f.checked;
+  }
+  for (const k of ["strategy", "pom_remind", "zone", "backlight"]) {
+    const f = el(k);
+    if (f) out[k] = f.value;
+  }
+  for (const k of ["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max", "near_cm"]) {
+    const v = num(k);
+    if (v !== undefined) out[k] = v;
+  }
+  if (el("fps")) out.fps = Number(el("fps").value);
+  const adaptiveMin = num("adaptive_min");
+  if (adaptiveMin !== undefined) {
+    out.adaptive_s = adaptiveMin * 60;
+    out.fixed_s = adaptiveMin * 60;
+  }
+  const retMin = num("return_prompt_min");
+  if (retMin !== undefined) out.return_prompt_s = retMin * 60;
+  return out;
 }
 
 /** Every change is kept at once; only what differs is sent. */
@@ -1965,6 +2050,15 @@ const setOff = (app, off) => setApp("set_app_off", { app, off });
 
 /** A new app is only listed; one already there keeps its switches. */
 function addOff(name) {
+  if (isMac(ui.state)) {
+    const raw = String(name || "").trim();
+    if (!raw) return false;
+    const low = raw.toLowerCase();
+    const names = knownAppNames(ui.state);
+    const matched = Object.entries(names).find(([, label]) => label.toLowerCase() === low)?.[0];
+    const key = matched || low;
+    return setOff(key, ui.state?.config?.app_off?.[key] || []);
+  }
   const app = name.toLowerCase().replace(/^[^.]+$/, "$&.exe");
   return setOff(app, ui.state?.config?.app_off?.[app] || []);
 }
@@ -1973,18 +2067,24 @@ function addOff(name) {
 function renderApps(c) {
   const kinds = c?.app_kinds || {};
   const off = c?.app_off || {};
+  const mac = isMac(ui.state);
+  const names = knownAppNames(ui.state);
+  const switches = mac ? OFF.filter(([k]) => k === "remind") : OFF;
   document.getElementById("off-list").innerHTML = say([...new Set([...Object.keys(kinds), ...Object.keys(off)])]
-    .sort((a, b) => a.localeCompare(b))
-    .map((app) => `
+    .sort((a, b) => (mac ? appLabel(a, names).localeCompare(appLabel(b, names)) : a.localeCompare(b)))
+    .map((app) => {
+      const shown = mac ? appLabel(app, names) : app;
+      return `
       <div class="form-row app-row" data-off-of="${esc(app)}">
-        <span class="kind-name">${own(esc(app))}</span>
+        <span class="kind-name">${own(esc(shown))}</span>
         <span class="kind-set">
-          <select data-kind-of="${esc(app)}" aria-label="${esc(app)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
-          ${OFF.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
-          <select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>
-          <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(app)}">×</button>
+          <select data-kind-of="${esc(app)}" aria-label="${esc(shown)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
+          ${switches.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
+          ${mac ? "" : `<select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>`}
+          <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(shown)}">×</button>
         </span>
-      </div>`)
+      </div>`;
+    })
     .join(""));
 }
 
@@ -2067,20 +2167,21 @@ function applyState(state) {
   }
 
   if (ui.inTauri) {
-    followCamera(state);
+    if (!isMac(state)) followCamera(state);
     const cueKey = state.live.prompt
       ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
       : state.live.pending_return
       ? `r:${state.live.pending_return.away_s}`
       : state.live.checkin
       ? "c"
-      : state.camera?.hold === "ask"
+      : !isMac(state) && state.camera?.hold === "ask"
       ? "a"
-      : state.camera?.tip
+      : !isMac(state) && state.camera?.tip
       ? `t:${state.camera.tip.id}`
       : "";
     if (cueKey !== ui.lastCueKey) {
       ui.lastCueKey = cueKey;
+      if (cueKey) tellPeers({ type: "cue" });
       tauriCall("show_cue", { show: Boolean(cueKey) }); // the reminder sizes itself
     }
   }
@@ -2122,6 +2223,7 @@ async function boot() {
   }
   applyState(state);
   if (ui.inTauri) {
+    if (isMac(state)) await refreshMacStartup(state);
     if (state?.desk?.widget_open) tauriCall("toggle_widget", { open: true });
     // The tray menu can show or hide the widget too; remember it for the next start.
     const { listen } = await import("@tauri-apps/api/event");
@@ -2144,7 +2246,15 @@ async function boot() {
 
   if (step !== "" && state) startTour(Number(step) || 0);
 
-  const refresh = async () => applyState(await fetchState());
+  const refresh = async () => {
+    const next = await fetchState();
+    applyState(next);
+    if (ui.stopTicker && ui.tickerUsesWorker !== isMac(next)) {
+      ui.stopTicker();
+      ui.tickerUsesWorker = isMac(next);
+      ui.stopTicker = startTicker(refresh, 1000, ui.tickerUsesWorker);
+    }
+  };
   onPeer((msg) => {
     if (msg.type === "changed") refresh();
     if (msg.type !== "calibrate" || document.querySelector(".tour")) return; // asked for on the reminder card
@@ -2152,7 +2262,8 @@ async function boot() {
     document.querySelector('[data-nav="settings"]').click();
     calibrate({ state: () => ui.state, dispatch }, () => renderSettingsView(ui.state));
   });
-  setInterval(refresh, 1000);
+  ui.tickerUsesWorker = isMac(state);
+  ui.stopTicker = startTicker(refresh, 1000, ui.tickerUsesWorker);
 }
 
 boot();
