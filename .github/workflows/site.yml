@@ -1,0 +1,56 @@
+# Builds the product page after every push to main and keeps the result on the site branch.
+# The web server only ever fetches that branch, so a build that fails leaves the page as it was.
+name: Product page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build
+        working-directory: tauri-app
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run site
+
+      - name: Publish the built files to the site branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          for page in index.html zh/index.html en/index.html demo/index.html; do test -s "site/dist/$page"; done
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          out="$RUNNER_TEMP/site"
+          if git ls-remote --exit-code "$remote" refs/heads/site > /dev/null; then
+            git clone -q --single-branch --branch site "$remote" "$out"
+          else
+            git init -q -b site "$out"
+            git -C "$out" remote add origin "$remote"
+          fi
+          find "$out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R site/dist/. "$out/"
+          cd "$out"
+          git add -A
+          if git diff --cached --quiet; then echo "The page has not changed."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Built from ${GITHUB_SHA::7}"
+          git push -q origin site

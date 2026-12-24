@@ -185,7 +185,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/en.js` | 英文。代码里照常写中文，显示时换成英文；漏掉的由 `test/words.test.mjs` 找出来 |
 | `tauri-app/src/brand.js` | 软件的名字和仓库地址 |
 | `tauri-app/src-tauri` | 窗口、托盘、启动后台 |
-| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开 |
+| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开。每次推到 main 都会自动发布到 [little-lull.maxcai.dev](https://little-lull.maxcai.dev) |
 | `tools/installer` | 制作安装包和第三方许可清单 |
 | `tools/readme` | 用示例数据拍这一页的截图 |
 | `tests`、`tauri-app/test` | 测试 |
