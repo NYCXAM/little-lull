@@ -738,7 +738,7 @@ async function openWidgetWindow() {
     await dispatch("desk_widget_config", { widget_open: Boolean(open) });
   } else {
     const theme = ui.state?.desk?.theme ?? 0;
-    window.open(`/widget.html?theme=${theme}`, "_blank", "width=400,height=720");
+    window.open(`widget.html?theme=${theme}`, "_blank", "width=400,height=720");
   }
 }
 

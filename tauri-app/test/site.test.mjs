@@ -151,4 +151,48 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     })()`);
     assert.equal(most, 1);
   });
+
+  await t.test("on a phone the landscape stays behind the desk piece, and the demo opens over the whole screen", async () => {
+    const page = await browser.page(390, 760);
+    await page.open("en/?theme=9");
+    const wall = await page.run(`(() => {
+      const [far, near] = document.querySelectorAll("#widget .wall");
+      return { far: getComputedStyle(far).display, near: near.offsetHeight, wide: near.offsetWidth, page: document.documentElement.clientWidth };
+    })()`);
+    assert.equal(wall.far, "none");
+    assert.ok(wall.near > 400 && wall.near < 760, `${wall.near} px: no taller than the screen, or the picture is blown up`);
+    assert.ok(wall.wide >= wall.page, "from edge to edge");
+
+    await page.run(`document.documentElement.style.scrollBehavior = "auto"; document.getElementById("screen").scrollIntoView({ block: "center" })`);
+    await sleep(300);
+    const at = await page.run("scrollY");
+    const full = `document.getElementById("try").classList.contains("full")`;
+    for (const way of ["#shut", "back"]) {
+      await page.click("#enter");
+      await sleep(400);
+      const seen = await page.run(`(() => {
+        const box = (id) => { const r = document.querySelector(id).getBoundingClientRect(); return [r.top, r.bottom, r.width, r.height]; };
+        return { frame: box("#screen iframe"), shut: box("#shut"), tall: innerHeight, inner: document.querySelector("#screen iframe").contentWindow.innerWidth };
+      })()`);
+      assert.ok(seen.shut[0] >= 0 && seen.shut[1] <= seen.frame[0], "the way back stands above the demo");
+      assert.ok(seen.shut[3] >= 44);
+      assert.ok(seen.frame[1] <= seen.tall && seen.frame[3] > 600);
+      assert.ok(Math.abs(seen.inner - seen.frame[2]) <= 1, "at its real size, not scaled down");
+      if (way === "back") await page.run("history.back(); 1");
+      else await page.click(way);
+      await sleep(300);
+      assert.equal(await page.run(full), false, way);
+      assert.equal(await page.run("scrollY"), at, "back where it was");
+    }
+
+    await page.run(`document.querySelector('[data-stop="settings"]').click()`);
+    await sleep(2000);
+    assert.equal(await page.run(full), true);
+    const app = await page.run(`(() => {
+      const doc = document.querySelector("#screen iframe").contentDocument;
+      return { side: doc.documentElement.scrollWidth - doc.documentElement.clientWidth, tab: doc.querySelector('[data-nav="settings"]').offsetHeight };
+    })()`);
+    assert.ok(app.side <= 0 && app.tab >= 40);
+    assert.deepEqual(page.errors, []);
+  });
 });

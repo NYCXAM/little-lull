@@ -2155,3 +2155,30 @@ section.cam-body[inert] .cam-show * { animation-play-state: paused; }
 .cam-links span { color: var(--muted); }
 .cam-cal { z-index: 80; }
 @media (max-width: 760px) { .cam-top { grid-template-columns: 1fr; } }
+
+/* ---- The demo on a phone. The app's own window is never narrower than 960 ---- */
+@media (max-width: 700px) {
+  .topbar { height: auto; grid-template-columns: 1fr auto; gap: 8px; }
+  .nav-center { grid-area: 2 / 1 / 3 / 3; justify-self: stretch; }
+  .nav-tab { flex: 1 1 auto; min-height: 42px; padding: 6px 8px; font-size: 15px; white-space: nowrap; }
+  .win-controls, #btn-launch-widget { display: none; }
+  .pill-btn { height: 40px; min-width: 44px; }
+  .btn-ghost, .btn-primary, .glass-btn { min-height: 42px; font-size: 14.5px !important; }
+  .glass-btn { white-space: nowrap; }
+  .glass-btn.icon-only { width: 42px; }
+  .hero-map { flex-basis: 270px; }
+  .hero-top { flex-direction: column-reverse; gap: 6px; }
+  .hero-side { align-self: flex-end; }
+  .set-page { grid-template-columns: minmax(0, 1fr); }
+  .form-row { flex-wrap: wrap; }
+  .form-row > :first-child { flex: 1 1 130px; }
+  .tl-row { grid-template-columns: auto minmax(40px, 0.6fr) minmax(0, 1fr) auto; }
+  #view-main[data-layout="immerse"] .brief { flex-wrap: wrap; }
+  .popover button { min-height: 42px; font-size: 14.5px; }
+  input:not([type="checkbox"], [type="range"]), select, textarea { font-size: 16px !important; min-height: 40px; } /* below 16 an iPhone zooms in on every tap */
+  .scene-row, .card-footer { flex-wrap: wrap; gap: 12px; }
+  .signals-grid { grid-template-columns: 1fr 1fr; }
+  .footer-btns { flex-wrap: wrap; }
+  .set-nav { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .set-nav button { min-height: 44px; padding: 8px; }
+}

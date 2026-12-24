@@ -135,6 +135,7 @@ export function page(lang) {
         <div class="choice" id="hang">${Object.entries(w.modules).map(([id, label]) => `<button type="button" data-hang="${id}">${label}</button>`).join("")}</div>
         <p class="small">${w.widgetNote}</p>
       </div>
+      <div class="wall"></div>
       <iframe id="real" title="${w.widgetTitle}" src="about:blank"></iframe>
     </div>
     <div class="shelf"><p>${w.shelf}</p><div id="shelf"></div></div>
@@ -171,8 +172,8 @@ export function page(lang) {
     <p class="lead">${w.tryLead}</p>
     <div id="tour" class="choice"></div>
     <p id="hint" aria-live="polite">${w.tryHint}</p>
-    <div id="screen"><iframe title="${w.frame}" src="about:blank"></iframe></div>
-    <p class="small">${w.trySmall} <a href="../demo/index.html?lang=${lang}" target="_blank" rel="noopener">${w.tryAlone}</a></p>
+    <div id="screen"><p class="demobar"><button id="shut" type="button">${w.tryBack}</button><span id="doing"></span></p><iframe title="${w.frame}" src="about:blank"></iframe><button id="enter" type="button"><b>${w.tryOpen}</b></button></div>
+    <p class="small alone">${w.trySmall} <a href="../demo/index.html?lang=${lang}" target="_blank" rel="noopener">${w.tryAlone}</a></p>
   </section>
 
   <section id="privacy" data-sky="dark">
