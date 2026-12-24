@@ -2,6 +2,7 @@
 import { NAME, REPO } from "../tauri-app/src/brand.js";
 import { WORDS } from "./words.js";
 
+const HOME = "https://little-lull.maxcai.dev";
 const KEYS = [12, 11, 10, 7];
 const cue = ({ badge, what, why }, buttons = "") => `<div class="cue-card"><small>${badge}</small><strong>${what}</strong><p>${why}</p>${buttons}</div>`;
 const lines = (n) => "<i></i>".repeat(n);
@@ -23,6 +24,7 @@ export function page(lang) {
   <meta name="description" content="${w.about}" />
   <meta property="og:title" content="${name}" />
   <meta property="og:description" content="${w.about}" />
+  <link rel="canonical" href="${HOME}/${lang}/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
 </head>
