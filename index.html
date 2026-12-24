@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>歇一会 · Little Lull</title>
+  <meta name="description" content="Windows 桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。 An eye-care companion for the Windows desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
+  <script>
+    var kept = null;
+    try { kept = localStorage.getItem("site-lang"); } catch (e) {}
+    location.replace((kept || (/^zh/i.test(navigator.language) ? "zh" : "en")) + "/" + location.search + location.hash);
+  </script>
+</head>
+<body><p><a href="zh/">中文</a> · <a href="en/">English</a></p></body>
+</html>

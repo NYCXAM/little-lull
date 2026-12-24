@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>歇一会</title>
+  <meta name="description" content="Windows 桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
+  <meta property="og:title" content="歇一会" />
+  <meta property="og:description" content="Windows 桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
+  <link rel="alternate" hreflang="zh-CN" href="../zh/" />
+  <link rel="alternate" hreflang="en" href="../en/" />
+  <script type="module" crossorigin src="../assets/page-DWt_VjH2.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-CvM8i5Yb.css">
+</head>
+<body>
+  <nav>
+    <a class="name" href="#top">歇一会</a>
+    <span class="hour" aria-hidden="true"><i></i><b id="clock">06:00</b></span>
+    <a class="at" href="#how">怎么提醒</a>
+    <a class="at" href="#uses">看它干活</a>
+    <a class="at" href="#widget">桌面摆件</a>
+    <a class="at" href="#try">试一试</a>
+    <a class="at" href="#privacy">隐私</a>
+    <a id="lang" href="../en/" lang="en" hreflang="en">English</a>
+  </nav>
+
+  <header id="top" data-sky="dark">
+    <div id="view"></div>
+    <div id="air"></div>
+    <div class="front">
+      <div class="words">
+        <h1>眼睛累了，<br />歇一会</h1>
+        <p>放在 Windows 桌面上的护眼助手。它估算你的眼睛有多累，等你停手的时候再提醒你。</p>
+        <p class="go"><a class="main" href="#try">在网页里试一试</a><a href="https://github.com/NYCXAM/little-lull">在 GitHub 上看</a></p>
+      </div>
+      <div id="piece"></div>
+    </div>
+  </header>
+
+  <section id="places">
+    <div class="line">
+      <h2>十一处风景，挑一处坐下</h2>
+      <div class="now"><b id="where"></b><button id="next" type="button">换一处景</button><span id="hours"></span></div>
+    </div>
+    <p class="lead">点一张，整个网页跟着换。软件里也一样，天色还会跟着你那里的日出日落走。</p>
+    <div id="themes"></div>
+  </section>
+
+  <section id="how">
+    <h2>不是到点就响</h2>
+    <p class="lead">同样是该休息的时候，你在忙和你停下来，它的反应完全不同。</p>
+    <div id="stage" class="s0" aria-hidden="true">
+      <div class="wall"></div>
+      <div class="editor"><header><i></i><i></i><i></i><span>周报.docx</span></header><p><span id="typed"></span><i class="caret"></i></p></div>
+      <div class="keys"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="pulse"><span>键盘</span><div id="beats"></div><b class="busy">正忙着，先不提醒</b><b class="quiet">停手了<em id="still">1</em></b></div>
+      <div class="rings"><i></i><i></i><i></i></div>
+      <div class="cue-card"><small>现在正好有空</small><strong>室内远眺 · 60 秒</strong><p>你刚停下打字，不如现在歇一会儿。</p><p class="acts"><span class="yes">开始休息</span><span>换一个</span><span>稍后</span></p></div>
+      <div class="rest"><div class="nap"></div><strong id="left">1:00</strong><span>看看远处</span></div>
+    </div>
+    <ol id="steps"><li><button type="button"><i></i><b>你还在打字</b>键盘响个不停。时间快到了，提醒先缩在屏幕外面，不出来。</button></li><li><button type="button"><i></i><b>你停了一下</b>手一停，它就看准这个空当，在角落里提醒你。</button></li><li><button type="button"><i></i><b>歇一会</b>看看远处，闭上眼，或者起来走走。总被你换掉的，以后会少推荐。</button></li></ol>
+  </section>
+
+  <section id="uses">
+    <h2>你在做什么，它就怎么配合</h2>
+    <p class="lead">下面这些都是它平常会遇到的情形。</p>
+    <div class="tiles">
+      
+        <article class="tile t-game">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="win"><div class="world"></div><i class="aim"></i><i class="hp"></i><u>30 / 90</u><em><span>正忙着，先不提醒</span><span>停手了</span></em></div><div class="cue-card"><small>趁你停手</small><strong>室内远眺 · 90 秒</strong><p>已经玩了约 50 分钟。</p></div></div>
+          <h3>打游戏</h3><p>到时间了，等你停手 10 秒，再在角落弹一张卡片，最多等 3 分钟。它不抢键盘。</p>
+        </article>
+      
+        <article class="tile t-video">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="win"><div class="film"></div><span class="bar"><i></i></span><b class="play"></b></div><div class="cue-card"><small>现在正好有空</small><strong>短暂闭眼 · 30 秒</strong><p>视频刚暂停。</p></div></div>
+          <h3>看视频</h3><p>快到时间时你按了暂停，它就趁这时提醒。一直放着，到点也会在角落出现，全屏也一样。</p>
+        </article>
+      
+        <article class="tile t-small">
+          <div class="scene" aria-hidden="true"><div class="sheet">这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 </div><div class="lens"><div>这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。 这一段字很小，读起来要凑近屏幕，眼睛一直绷着。行距也窄，看完一行常常找不到下一行。背景又是纯白，亮得发晃。</div></div><div class="short"><i></i><span>30 分钟</span><span>22 分钟</span></div></div>
+          <h3>看小字</h3><p>字越小、画面越亮，这一轮就越短。画面舒服的话，会长一点。</p>
+        </article>
+      
+        <article class="tile t-pomodoro">
+          <div class="scene" aria-hidden="true"><div id="dial"></div></div>
+          <h3>番茄钟</h3><p>专注时先不打扰，太累了才提醒。拖动圆点，5 到 180 分钟都行。</p>
+        </article>
+      
+        <article class="tile t-away">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="lock"><b><span>12:04</span><span>12:15</span></b><em><span>离开了 11 分钟</span><span>记成一次休息</span></em></div></div>
+          <h3>离开座位</h3><p>锁屏走开五分钟以上，回来时它已经替你记成休息，重新开始计时。</p>
+        </article>
+      
+        <article class="tile t-scene">
+          <div class="scene" aria-hidden="true"><div class="win"><div class="k0"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="k1"><i></i><i></i><i></i><i></i><i></i></div><div class="k2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="k3"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p class="guess"><b>写代码</b><b>聊天</b><b>填表格</b><b>读长文</b></p></div>
+          <h3>它认得你在做什么</h3><p>写代码、聊天、填表格、读长文。认错了点一下就能改，下次记得。</p>
+        </article>
+      
+        <article class="tile t-night">
+          <div class="scene" aria-hidden="true"><div class="ui"><div class="skies"><i></i><i></i><i></i></div><div class="panes"><i></i><i></i><i></i></div></div><b class="orb"></b></div>
+          <h3>天黑了</h3><p>界面跟着日落一起暗下来，早上再亮回去。</p>
+        </article>
+      
+        <article class="tile t-dim">
+          <div class="scene" aria-hidden="true"><div class="mon"><div class="wall"></div><div class="paper"><i></i><i></i><i></i><i></i><i></i><i></i></div><b></b></div><p class="lum"><span>屏幕亮度</span><i><u></u></i><em><span>100%</span><span>72%</span></em></p></div>
+          <h3>屏幕太亮</h3><p>晚上，或者眼睛累了，整个屏幕会慢慢变暗一点，你几乎察觉不到。最多暗多少由你定。</p>
+        </article>
+      
+        <article class="tile t-apps">
+          <div class="scene" aria-hidden="true"><ul><li><b>修图软件</b><span><i class="">不提醒</i><i class="">不检测</i><i class="on">不调亮度</i><i class="">关摄像头</i></span></li><li><b>视频会议</b><span><i class="on">不提醒</i><i class="">不检测</i><i class="">不调亮度</i><i class="on">关摄像头</i></span></li><li><b>网上银行</b><span><i class="">不提醒</i><i class="on">不检测</i><i class="">不调亮度</i><i class="">关摄像头</i></span></li></ul></div>
+          <h3>每个应用单独设</h3><p>修图时别调亮度，开会时别提醒，网银别分析。每个应用要关掉什么，点一下就行。</p>
+        </article>
+      
+        <article class="tile t-setup">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="card"><header><b>中文</b><b>English</b></header><ol><li>多久提醒一次</li><li>看不看屏幕</li><li>放哪件摆设</li></ol><strong>设好了</strong></div></div>
+          <h3>第一次用</h3><p>新手教程一步步带你设好，大约一分钟。界面有中文和英文，随时能换。</p>
+        </article>
+    </div>
+  </section>
+
+  <section id="load">
+    <div class="half">
+      <div>
+        <h2>费眼就早点歇，轻松就晚一点</h2>
+        <p class="lead">设成 30 分钟，平常用就是 30 分钟左右。画面费眼、手上又忙，会提早，最早 20 分钟；看得轻松，会晚一点，最晚 35 分钟。换几个选项看看。</p>
+        <p class="q" id="q1">你在看</p>
+        <div class="choice" role="group" aria-labelledby="q1" data-pick="page"></div>
+        <p class="q" id="q2">键盘和鼠标</p>
+        <div class="choice" role="group" aria-labelledby="q2" data-pick="hand"></div>
+      </div>
+      <div class="answer" aria-live="polite">
+        <p>这一轮大约</p>
+        <p class="big"><span id="mins"></span> 分钟</p>
+        <div class="track"><i id="round"></i></div>
+        <p class="ends"><span>0</span><span>30 分钟</span></p>
+        <p id="early"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="camera">
+    <div class="half">
+      <div id="cam"></div>
+      <div>
+        <h2>想更准，再打开摄像头</h2>
+        <p class="lead">可选，默认关闭。它看你离屏幕多远、眨眼多不多、房间亮不亮、人在不在。画面只在你电脑的内存里看一眼就丢掉，不保存，不上传。</p>
+        <div class="choice" id="camPick" role="group" aria-label="想更准，再打开摄像头"><button type="button" data-i="0">不开摄像头</button><button type="button" data-i="1">打开摄像头</button></div>
+        <dl id="camList" aria-live="polite"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section id="widget" data-sky="dark">
+    <div class="wall"></div>
+    <div class="half">
+      <div>
+        <h2>一件会报时的小摆设</h2>
+        <p class="lead">放在桌面角落，走着这一轮剩下的时间。点画面里的灯，或者暂停键，提醒就停下。下面想挂什么，自己选。</p>
+        <div class="choice" id="hang"><button type="button" data-hang="pomodoro">番茄钟</button><button type="button" data-hang="todo">待办</button><button type="button" data-hang="charts">实时监测</button><button type="button" data-hang="camera">摄像头</button><button type="button" data-hang="today">今日概况</button><button type="button" data-hang="hours">分时用眼</button><button type="button" data-hang="mix">今天做了什么</button><button type="button" data-hang="note">随手记</button></div>
+        <p class="small">这就是软件里的摆件，能点能用，数字是示例。</p>
+      </div>
+      <iframe id="real" title="一件会报时的小摆设" src="about:blank"></iframe>
+    </div>
+    <div class="shelf"><p>每个主题都有一件，点一下换上</p><div id="shelf"></div></div>
+  </section>
+
+  <section id="pets" data-sky="dark">
+    <h2>坐久了，它先替你打哈欠</h2>
+    <p class="lead">每个主题住着一只小动物，也有一种提醒声。拖一拖时间，再点它们听听看。</p>
+    <div class="sat">
+      <label for="sat">连续用眼 <output id="satFor"></output></label>
+      <input id="sat" type="range" min="0" max="40" value="6" />
+      <button id="nap" type="button" aria-pressed="false">去休息</button>
+      <b id="mood" aria-live="polite"></b>
+    </div>
+    <div id="hill"></div>
+  </section>
+
+  <section id="day" data-sky="dark">
+    <div class="half">
+      <div>
+        <h2>看清一天里什么时候最累</h2>
+        <p class="lead">不只记用了多久，也算多费眼。两段叠在一起，哪个钟头最累一眼就看得出。</p>
+        <p id="read" aria-live="polite"></p>
+      </div>
+      <div class="chart">
+        <p class="key"><span><i></i>用眼时长</span><span><i></i>额外负担</span><small>示例数据</small></p>
+        <div id="bars"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" data-sky="dark">
+    <h2>自己动手试试</h2>
+    <p class="lead">这是真实的界面，里面的数字是示例。不知道从哪里开始，就点下面的一项，它会带你过去。</p>
+    <div id="tour" class="choice"></div>
+    <p id="hint" aria-live="polite">也可以直接点界面，怎么点都不会弄坏。</p>
+    <div id="screen"><iframe title="主界面，示例数据" src="about:blank"></iframe></div>
+    <p class="small">屏幕太小看不清？ <a href="../demo/index.html?lang=zh" target="_blank" rel="noopener">单独打开试用界面</a></p>
+  </section>
+
+  <section id="privacy" data-sky="dark">
+    <h2>画面不会离开你的电脑</h2>
+    <div class="two">
+      <div><h3>它会看</h3><ul><li>画面有多亮、有多少字、变化多快。变成数字后，画面马上丢掉</li><li>键盘和鼠标动了多少次</li><li>前台是哪个程序</li></ul><p>屏幕分析默认关闭，由你决定开不开。</p></div>
+      <div><h3>它不做</h3><ul class="no"><li>不联网，不上传</li><li>不保存截图，不识别文字</li><li>不记录你按了什么键，不读窗口标题</li><li>你不启用，就不会打开摄像头。启用后画面也不保存，不离开这台电脑</li></ul></div>
+    </div>
+  </section>
+
+  <footer data-sky="dark">
+    <div class="wall"></div>
+    <div class="nap"></div>
+    <p class="bye">夜深了，早点歇着。</p>
+    <p class="fine"><span>在 Windows 11 上开发和测试。用眼负担是估算，不是医学测量。</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
+  </footer>
+</body>
+</html>

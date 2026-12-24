@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Little Lull</title>
+  <meta name="description" content="An eye-care companion for the Windows desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
+  <meta property="og:title" content="Little Lull" />
+  <meta property="og:description" content="An eye-care companion for the Windows desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
+  <link rel="alternate" hreflang="zh-CN" href="../zh/" />
+  <link rel="alternate" hreflang="en" href="../en/" />
+  <script type="module" crossorigin src="../assets/page-DWt_VjH2.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-CvM8i5Yb.css">
+</head>
+<body>
+  <nav>
+    <a class="name" href="#top">Little Lull</a>
+    <span class="hour" aria-hidden="true"><i></i><b id="clock">06:00</b></span>
+    <a class="at" href="#how">How it works</a>
+    <a class="at" href="#uses">In daily use</a>
+    <a class="at" href="#widget">Desk pieces</a>
+    <a class="at" href="#try">Try it</a>
+    <a class="at" href="#privacy">Privacy</a>
+    <a id="lang" href="../zh/" lang="zh-CN" hreflang="zh-CN">中文</a>
+  </nav>
+
+  <header id="top" data-sky="dark">
+    <div id="view"></div>
+    <div id="air"></div>
+    <div class="front">
+      <div class="words">
+        <h1>Tired eyes?<br />Rest a little.</h1>
+        <p>An eye-care companion for your Windows desktop. It works out how tired your eyes are, then waits for you to pause before it says anything.</p>
+        <p class="go"><a class="main" href="#try">Try it on this page</a><a href="https://github.com/NYCXAM/little-lull">See it on GitHub</a></p>
+      </div>
+      <div id="piece"></div>
+    </div>
+  </header>
+
+  <section id="places">
+    <div class="line">
+      <h2>Eleven places to sit for a while</h2>
+      <div class="now"><b id="where"></b><button id="next" type="button">Another view</button><span id="hours"></span></div>
+    </div>
+    <p class="lead">Pick one and this whole page changes with it. So does the app, where the light also follows sunrise and sunset where you are.</p>
+    <div id="themes"></div>
+  </section>
+
+  <section id="how">
+    <h2>It doesn’t just go off</h2>
+    <p class="lead">A break is due either way. What it does depends on whether you’re busy or have just stopped.</p>
+    <div id="stage" class="s0" aria-hidden="true">
+      <div class="wall"></div>
+      <div class="editor"><header><i></i><i></i><i></i><span>Weekly report.docx</span></header><p><span id="typed"></span><i class="caret"></i></p></div>
+      <div class="keys"><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+      <div class="pulse"><span>Keyboard</span><div id="beats"></div><b class="busy">Busy, so not now</b><b class="quiet">Hands stopped<em id="still">1</em></b></div>
+      <div class="rings"><i></i><i></i><i></i></div>
+      <div class="cue-card"><small>Good time for a break</small><strong>Look into the distance · 60 s</strong><p>You just stopped typing. Why not rest now?</p><p class="acts"><span class="yes">Start</span><span>Another</span><span>Later</span></p></div>
+      <div class="rest"><div class="nap"></div><strong id="left">1:00</strong><span>Look at something far away</span></div>
+    </div>
+    <ol id="steps"><li><button type="button"><i></i><b>You’re still typing</b>The keys are going. Time is nearly up, but the reminder stays tucked off screen.</button></li><li><button type="button"><i></i><b>You pause</b>Your hands stop, so it takes the opening and speaks up in the corner.</button></li><li><button type="button"><i></i><b>You rest</b>Look far away, close your eyes or take a walk. Suggestions you keep swapping out come up less often.</button></li></ol>
+  </section>
+
+  <section id="uses">
+    <h2>It fits in with what you’re doing</h2>
+    <p class="lead">A few situations it meets every day.</p>
+    <div class="tiles">
+      
+        <article class="tile t-game">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="win"><div class="world"></div><i class="aim"></i><i class="hp"></i><u>30 / 90</u><em><span>Busy, so not now</span><span>Hands stopped</span></em></div><div class="cue-card"><small>Hands resting</small><strong>Look into the distance · 90 s</strong><p>You’ve played for about 50 minutes.</p></div></div>
+          <h3>Playing a game</h3><p>When a break is due, it waits until your hands rest for 10 seconds, or 3 minutes at most. The card stays in the corner and leaves the keyboard to you.</p>
+        </article>
+      
+        <article class="tile t-video">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="win"><div class="film"></div><span class="bar"><i></i></span><b class="play"></b></div><div class="cue-card"><small>Good time for a break</small><strong>Close your eyes · 30 s</strong><p>The video just paused.</p></div></div>
+          <h3>Watching a video</h3><p>If you pause near break time, it takes that moment. If the film plays on, a card still shows in the corner when a break is due, full screen too.</p>
+        </article>
+      
+        <article class="tile t-small">
+          <div class="scene" aria-hidden="true"><div class="sheet">The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. </div><div class="lens"><div>The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares. The print here is tiny, so you lean in and your eyes never let go. The lines sit close together, and it is easy to lose your place. The page is pure white and glares.</div></div><div class="short"><i></i><span>30 min</span><span>22 min</span></div></div>
+          <h3>Reading small print</h3><p>Small text on a bright page makes the round shorter. An easy page makes it a little longer.</p>
+        </article>
+      
+        <article class="tile t-pomodoro">
+          <div class="scene" aria-hidden="true"><div id="dial"></div></div>
+          <h3>Focus timer</h3><p>It holds back while you focus, unless your eyes have had too much. Drag the dot, from 5 to 180 minutes.</p>
+        </article>
+      
+        <article class="tile t-away">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="lock"><b><span>12:04</span><span>12:15</span></b><em><span>Away for 11 minutes</span><span>Counted as a rest</span></em></div></div>
+          <h3>Leaving your desk</h3><p>Lock the screen and step away for five minutes or more. It counts as a rest, and the clock starts over.</p>
+        </article>
+      
+        <article class="tile t-scene">
+          <div class="scene" aria-hidden="true"><div class="win"><div class="k0"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="k1"><i></i><i></i><i></i><i></i><i></i></div><div class="k2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="k3"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p class="guess"><b>Coding</b><b>Chatting</b><b>Spreadsheet</b><b>Long read</b></p></div>
+          <h3>It can tell what you’re doing</h3><p>Coding, chatting, spreadsheets, long reads. If it gets one wrong, correct it once and it remembers.</p>
+        </article>
+      
+        <article class="tile t-night">
+          <div class="scene" aria-hidden="true"><div class="ui"><div class="skies"><i></i><i></i><i></i></div><div class="panes"><i></i><i></i><i></i></div></div><b class="orb"></b></div>
+          <h3>After dark</h3><p>The interface dims as the sun goes down and brightens again in the morning.</p>
+        </article>
+      
+        <article class="tile t-dim">
+          <div class="scene" aria-hidden="true"><div class="mon"><div class="wall"></div><div class="paper"><i></i><i></i><i></i><i></i><i></i><i></i></div><b></b></div><p class="lum"><span>Screen brightness</span><i><u></u></i><em><span>100%</span><span>72%</span></em></p></div>
+          <h3>A screen that’s too bright</h3><p>In the evening, or when your eyes are tired, the whole screen slowly gets a little darker. You’ll barely notice, and you set the limit.</p>
+        </article>
+      
+        <article class="tile t-apps">
+          <div class="scene" aria-hidden="true"><ul><li><b>Photo editor</b><span><i class="">No alerts</i><i class="">No analysis</i><i class="on">No dimming</i><i class="">No camera</i></span></li><li><b>Video calls</b><span><i class="on">No alerts</i><i class="">No analysis</i><i class="">No dimming</i><i class="on">No camera</i></span></li><li><b>Online bank</b><span><i class="">No alerts</i><i class="on">No analysis</i><i class="">No dimming</i><i class="">No camera</i></span></li></ul></div>
+          <h3>Rules for single apps</h3><p>No dimming while you edit photos, no reminders in a meeting, no screen analysis at the bank. One click for each.</p>
+        </article>
+      
+        <article class="tile t-setup">
+          <div class="scene" aria-hidden="true"><div class="wall"></div><div class="card"><header><b>中文</b><b>English</b></header><ol><li>How often to remind you</li><li>Whether to read the screen</li><li>Which desk piece to put out</li></ol><strong>All set</strong></div></div>
+          <h3>Your first minute</h3><p>A short tour helps you set everything up. The app speaks English and Chinese, and you can switch at any time.</p>
+        </article>
+    </div>
+  </section>
+
+  <section id="load">
+    <div class="half">
+      <div>
+        <h2>Sooner when it’s hard, later when it’s easy</h2>
+        <p class="lead">Set it to 30 minutes and an ordinary round lasts about 30. A demanding screen and busy hands bring the break forward, to 20 minutes at the earliest. An easy page pushes it back, to 35 at the latest. Try a few.</p>
+        <p class="q" id="q1">You’re looking at</p>
+        <div class="choice" role="group" aria-labelledby="q1" data-pick="page"></div>
+        <p class="q" id="q2">Keyboard and mouse</p>
+        <div class="choice" role="group" aria-labelledby="q2" data-pick="hand"></div>
+      </div>
+      <div class="answer" aria-live="polite">
+        <p>This round lasts about</p>
+        <p class="big"><span id="mins"></span> min</p>
+        <div class="track"><i id="round"></i></div>
+        <p class="ends"><span>0</span><span>30 min</span></p>
+        <p id="early"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="camera">
+    <div class="half">
+      <div id="cam"></div>
+      <div>
+        <h2>Add a camera for a closer guess</h2>
+        <p class="lead">Optional, and off by default. It looks at how far you sit, how often you blink, how light the room is and whether you’re there. Each picture is seen once in your computer’s memory and dropped, never saved and never sent.</p>
+        <div class="choice" id="camPick" role="group" aria-label="Add a camera for a closer guess"><button type="button" data-i="0">Without the camera</button><button type="button" data-i="1">With the camera</button></div>
+        <dl id="camList" aria-live="polite"></dl>
+      </div>
+    </div>
+  </section>
+
+  <section id="widget" data-sky="dark">
+    <div class="wall"></div>
+    <div class="half">
+      <div>
+        <h2>A small ornament that keeps time</h2>
+        <p class="lead">It sits in a corner of your desktop and counts down the round. Click the light in the picture, or the pause button, to stop reminders. Hang whatever you like underneath.</p>
+        <div class="choice" id="hang"><button type="button" data-hang="pomodoro">Focus timer</button><button type="button" data-hang="todo">To-do</button><button type="button" data-hang="charts">Live readings</button><button type="button" data-hang="camera">Camera</button><button type="button" data-hang="today">Today</button><button type="button" data-hang="hours">By the hour</button><button type="button" data-hang="mix">What you did</button><button type="button" data-hang="note">Notes</button></div>
+        <p class="small">This is the real thing and you can use it. The numbers are samples.</p>
+      </div>
+      <iframe id="real" title="A small ornament that keeps time" src="about:blank"></iframe>
+    </div>
+    <div class="shelf"><p>Every theme has its own. Click one to put it out.</p><div id="shelf"></div></div>
+  </section>
+
+  <section id="pets" data-sky="dark">
+    <h2>Sit too long and it yawns for you</h2>
+    <p class="lead">Each theme has an animal and a reminder sound of its own. Drag the time, then click them to listen.</p>
+    <div class="sat">
+      <label for="sat">On screen for <output id="satFor"></output></label>
+      <input id="sat" type="range" min="0" max="40" value="6" />
+      <button id="nap" type="button" aria-pressed="false">Take a break</button>
+      <b id="mood" aria-live="polite"></b>
+    </div>
+    <div id="hill"></div>
+  </section>
+
+  <section id="day" data-sky="dark">
+    <div class="half">
+      <div>
+        <h2>See which hours wear you out</h2>
+        <p class="lead">It counts how demanding your screen time was as well as how long. Stacked together, the hardest hour is easy to spot.</p>
+        <p id="read" aria-live="polite"></p>
+      </div>
+      <div class="chart">
+        <p class="key"><span><i></i>Screen time</span><span><i></i>Extra strain</span><small>Sample data</small></p>
+        <div id="bars"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" data-sky="dark">
+    <h2>Have a go</h2>
+    <p class="lead">This is the real interface with sample numbers. If you’re not sure where to start, pick something below and it will take you there.</p>
+    <div id="tour" class="choice"></div>
+    <p id="hint" aria-live="polite">Or click around in the app itself. You can’t break anything.</p>
+    <div id="screen"><iframe title="Main window with sample data" src="about:blank"></iframe></div>
+    <p class="small">Too small to read? <a href="../demo/index.html?lang=en" target="_blank" rel="noopener">Open the demo on its own</a></p>
+  </section>
+
+  <section id="privacy" data-sky="dark">
+    <h2>Your screen never leaves your computer</h2>
+    <div class="two">
+      <div><h3>What it looks at</h3><ul><li>How bright the screen is, how much text it has and how fast it changes. The picture is thrown away as soon as it becomes numbers</li><li>How often the keyboard and mouse are used</li><li>Which program is in front</li></ul><p>Screen analysis is off until you turn it on.</p></div>
+      <div><h3>What it never does</h3><ul class="no"><li>Go online or upload anything</li><li>Save screenshots or read your text</li><li>Record which keys you press or read window titles</li><li>Open the camera unless you turn that feature on. Even then, no picture is kept or leaves this computer</li></ul></div>
+    </div>
+  </section>
+
+  <footer data-sky="dark">
+    <div class="wall"></div>
+    <div class="nap"></div>
+    <p class="bye">It’s late. Get some rest.</p>
+    <p class="fine"><span>Built and tested on Windows 11. Eye strain is an estimate, not a medical measurement.</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
+  </footer>
+</body>
+</html>
