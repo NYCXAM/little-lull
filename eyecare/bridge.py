@@ -1013,8 +1013,8 @@ class HeadlessController:
                 m.replace(p.get("name"))
                 self.persist()
                 return dict(ok=True, choice=m.choice())
-            elif action in ("snooze", "ignore"):
-                m.action(action)
+            elif action in ("snooze", "ignore", "fade"):
+                m.fade() if action == "fade" else m.action(action)
                 self.persist()
                 return dict(ok=True)
             elif action == "mark_rested":

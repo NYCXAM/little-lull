@@ -37,13 +37,13 @@ function fitWindow() {
   tauriCall("fit_cue", { width: CUE_WIDTH, height, ratio: window.devicePixelRatio });
 }
 
-/** Fading out unanswered counts as "ignore"; otherwise the offer would stay pending with no card. */
+/** The offer goes with its card. Unanswered counts as "ignore", except in a game: the backend decides. */
 function resetDismissTimer(ms) {
   clearTimeout(dismissTimer);
   if (!ms || hoverPaused) return;
   dismissTimer = setTimeout(async () => {
     if (hoverPaused || !inTauri) return;
-    if (currentState?.live.prompt) await performAction("ignore");
+    if (currentState?.live.prompt) await performAction("fade");
     await tauriCall("show_cue", { show: false });
   }, ms);
 }

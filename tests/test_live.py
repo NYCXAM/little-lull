@@ -98,6 +98,29 @@ class LiveTests(unittest.TestCase):
                 setattr(self.m,what,False)
                 self.assertTrue(any(self.tick(3,ctx)),(what,ctx))
 
+    def test_a_card_nobody_answers_in_a_game(self):
+        def go(ctx,n,quiet=99):
+            return [i for i in range(1,n+1) if m.step(m.u.now+timedelta(seconds=1),ctx,"low",lambda:True,quiet_s=quiet)]
+        def faded():
+            m=Live(self.c | dict(adaptive_s=60,fixed_s=60,minimum_s=10,cooldown_s=900,ml_assist=True),self.m.u.now)
+            while not m.prompt:m.step(m.u.now+timedelta(seconds=1),"fps","low",lambda:True,quiet_s=99)
+            m.fade()
+            return m
+        m=faded()
+        self.assertFalse(m.prompt)
+        self.assertEqual(m.timing.resolved("threshold"),0)  # no refusal
+        self.assertEqual(go("fps",1000)[0],900)  # the game goes on
+        m=faded()
+        go("fps",899)
+        self.assertEqual(go("fps",300,quiet=0),[181])  # and waits for a lull as before
+        m=faded()
+        go("fps",30)
+        self.assertEqual(go("other",60),[8])  # the game ends
+        self.assertEqual(m.prompt_trigger,"post_game")
+        m.fade()
+        self.assertEqual(go("other",890),[])  # elsewhere no answer is still a refusal
+        self.assertEqual(m.timing.resolved("post_game"),1)
+
     def test_the_sound_comes_before_the_card_where_no_card_can(self):
         m=Live(self.c | dict(cooldown_s=20),self.m.u.now)
         m.sealed,rung=True,[]

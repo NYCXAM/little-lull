@@ -2097,6 +2097,7 @@ async function boot() {
   });
   wireTouch(() => themeId(ui.state?.desk?.theme));
   await initBridge();
+  nameWindows(); // the first call is lost when this page is quicker than the tray
 
   const params = new URLSearchParams(window.location.search);
   let state = await fetchState();

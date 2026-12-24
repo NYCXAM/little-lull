@@ -191,6 +191,7 @@ class Live:
         self.still_wait=False
         self.pom_hold=False  # set by the host while a focus round keeps reminders back
         self.quiet_app=False  # set by the host while the app in front is to be left without reminders
+        self.faded_until=0  # a card nobody answered in a game: no other one in the game before this
         self.rung=None  # when the sound last stood in for the card
         self.sealed=False  # set by the host while Windows lets no window appear over what is on the screen
         self.delivery="off"
@@ -330,6 +331,22 @@ class Live:
         self.cancel()
         self.pulled,self.calm=True,0
         self.feedback=None
+
+    def fade(self):
+        """The card went away unanswered. In a game that is no refusal: the break stays due, comes up again
+        after the usual pause if the game goes on, and at once when it ends."""
+        if not self.prompt:return
+        if self.feedback_context not in GAMES:return self.action("ignore")
+        if self.prompt_trigger:
+            self.timing.record(self.prompt_trigger,"withdrawn")
+            self.archive.record_prompt(self.u.now,self.prompt_trigger,"withdrawn")
+        self.add(self.prompt,"faded")
+        p=self.p[self.active]
+        self.block,p.until,_=self.prompt_prior
+        p.due=self.t
+        self.cancel()
+        self.feedback=None
+        self.faded_until=self.t+self.c["cooldown_s"]
 
     def correct(self,actual,observed):
         key=f"{self.active}/{observed}"
@@ -526,7 +543,7 @@ class Live:
             # rather than blocking for minutes; high-intensity bursts still honor defer_high.
             busy=(typing and wait<10) or (level=="high" and config["defer_high"])
             if ctx in GAMES:
-                busy=self.in_the_thick(quiet_s,wait)
+                busy=self.t<self.faded_until or self.in_the_thick(quiet_s,min(wait,self.t-self.faded_until))
                 config=config | {"defer_high":False}
             debrief=active and ready and (self.game_session_s>=config["post_game_s"] or self.load_value()>=config["adaptive_s" if active else "fixed_s"])
             if debrief and self.t>=max(self.block,p.until,self.snooze):
@@ -574,9 +591,9 @@ class Live:
                 if wait_better:
                     if p.due is None:p.due=self.t
                     self.timeline.add_note(now,wait_better_reason)
-            fallback=not pending and busy and wait>=config["max_defer_s"]
+            fallback=not pending and busy and ctx not in GAMES and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback and ctx in ELIGIBLE  # in an ordinary app the hands do pause; the card waits for that
-            can_show=not self.was_focused and not self.quiet_app and not self.sealed and not (pending and not ready) and config["enabled"] and ctx in REMINDED
+            can_show=not self.was_focused and not self.quiet_app and not self.sealed and not (pending and not ready) and config["enabled"] and ctx in REMINDED and not (ctx in GAMES and self.t<self.faded_until)
             if fallback:config=config | {"defer_high":False}
             elif busy or wait_better:
                 config=config | {"typing_wait":True}
@@ -810,7 +827,7 @@ class Live:
         """Where no card can appear, a sound says that a break is due. The card follows when the game is left.
         Returns None when nothing is to be said, else whether it was heard."""
         p=self.p[self.active]
-        if (not self.sealed or self.focus_left or self.was_focused or self.pom_hold or self.quiet_app or self.ctx not in GAMES or not self.c["enabled"]
+        if (not self.sealed or self.still_wait or self.focus_left or self.was_focused or self.pom_hold or self.quiet_app or self.ctx not in GAMES or not self.c["enabled"]
                 or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
                 or self.t<max(p.until,self.block,self.snooze) or self.in_the_thick(quiet_s,self.t-p.due)
                 or self.rung is not None and self.rung>=p.due and self.t-self.rung<self.c["cooldown_s"]):
