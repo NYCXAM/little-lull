@@ -78,6 +78,16 @@ def make_backend(to):
             cache.write_bytes(compiled(ROOT / name, name))
 
 
+def no_folders(*places):
+    """Stops when a file that goes into the package names a folder of this computer."""
+    own = [str(p).encode(code).lower() for p in (ROOT, Path.home()) for code in ("utf-8", "utf-16-le")]
+    for place in places:
+        for f in [place] if place.is_file() else filter(Path.is_file, place.rglob("*")):
+            data = f.read_bytes().lower()
+            if any(word in data for word in own):
+                sys.exit(f"{f} names a folder of this computer")
+
+
 def make_stage(stage):
     shutil.rmtree(stage, ignore_errors=True)
     make_runtime(stage / "runtime")
@@ -89,6 +99,7 @@ def make_stage(stage):
         shutil.copy2(ROOT / name, stage)
     count, missing = notices.write(stage / "THIRD-PARTY-NOTICES.txt", ROOT, PYTHON)
     print(f"{count} components in the notices; without a text of their own: {', '.join(missing) or 'none'}")
+    no_folders(stage)
     # The backend must come up with nothing but what is in the package.
     subprocess.run([stage / "runtime" / "python.exe", "-c", "import eyecare.bridge, eyecare.platforms.windows.services"],
                    cwd=tempfile.gettempdir(), check=True)
@@ -135,6 +146,7 @@ def main():
     shutil.rmtree(made, ignore_errors=True)
     run("node", APP / "node_modules" / "@tauri-apps" / "cli" / "tauri.js", "build", "--config", overlay, cwd=APP, env=env)
 
+    no_folders(*(WORK / "target" / "release").glob("*.exe"))
     out = WORK / kind / "out"
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir()
