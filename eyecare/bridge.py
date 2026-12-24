@@ -1004,8 +1004,9 @@ class HeadlessController:
 
     def _program(self, name):
         """A program's identifier as it is compared, "" when it cannot be one."""
-        if self.backend and hasattr(self.backend, "resolve_app_input"):
-            app = self.backend.resolve_app_input(name)
+        resolved = self.backend.resolve_app_input(name) if (self.backend and hasattr(self.backend, "resolve_app_input")) else None
+        if isinstance(resolved, str):
+            app = resolved
         else:
             app = str(name or "").strip().casefold()
             if app and "." not in app:
@@ -1487,7 +1488,14 @@ class HeadlessController:
                 zones=zones(now.date()),
                 config=m.c,
                 platform="macos" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else sys.platform,
-                app_names=self.backend.app_names() if (self.backend and hasattr(self.backend, "app_names")) else {},
+                app_names=(
+                    names
+                    if isinstance(
+                        (names := self.backend.app_names() if (self.backend and hasattr(self.backend, "app_names")) else {}),
+                        dict,
+                    )
+                    else {}
+                ),
                 startup_status=self.startup_status,
                 startup_disabled_externally=self.startup_disabled_externally,
                 startup_error=self.startup_error,
@@ -1542,7 +1550,7 @@ def make_handler(ctrl, token):
             elif path == "/api/apps":
                 apps = ctrl.backend.open_apps() if ctrl.backend else []
                 names = ctrl.backend.app_names() if (ctrl.backend and hasattr(ctrl.backend, "app_names")) else {}
-                self._send_json(200, dict(apps=apps, names=names))
+                self._send_json(200, dict(apps=apps, names=names if isinstance(names, dict) else {}))
             else:
                 self._send_json(404, dict(error="not_found"))
 
