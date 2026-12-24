@@ -101,6 +101,27 @@ class Numbers(unittest.TestCase):
         self.run_for(8, room=8, dark=True)  # not calibrated: only that the lamp went out is known
         self.assertEqual((self.cam.room, self.cam.dark), (None, True))
 
+    def test_calibrated_by_day_an_evening_with_lamps_is_not_a_dark_room(self):
+        self.c["camera_cal"] = CAL | dict(black=190, white=225)
+        self.run_for(5, room=200)
+        self.assertGreater(self.cam.room, .9)
+        self.run_for(8, room=62)  # the lamps and the screen, as measured at night
+        self.assertGreater(self.cam.room, .3)
+        self.assertFalse(self.cam.dark)
+        self.run_for(12, room=8)
+        self.assertTrue(self.cam.dark)
+
+    def test_a_camera_too_slow_for_blinks_says_nothing_about_them(self):
+        self.run_for(200, blink_every=5)
+        self.run_for(400, eyes=0, slow=True, active=False)  # in front of a film in a dim room, not a move
+        self.assertEqual(self.cam.presence, "here")
+        self.assertIsNone(self.cam.rate)
+        self.assertNotIn("blink", self.cam.parts)
+        self.assertTrue(self.cam.snapshot()["slow"])
+        self.run_for(120, blink_every=5)
+        self.assertFalse(self.cam.snapshot()["slow"])
+        self.assertAlmostEqual(self.cam.rate, 12, delta=1)
+
     def test_small_text_is_named_instead_of_the_distance(self):
         self.assertAlmostEqual(arc_minutes(13, 109, 60), 17.4, delta=.2)
         self.assertEqual(self.run_for(60, cm=42, text=13, dpi=109), ["font"])

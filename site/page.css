@@ -40,9 +40,10 @@ nav .name { font-size: 18px; font-weight: 800; }
 nav.night #lang { background: #fff; color: #14202a; }
 
 /* The view */
-#top { --away: 0; --x: 0; --y: 0; position: relative; height: clamp(620px, 100vh, 1000px); overflow: hidden; background: var(--deep); }
-#view { position: absolute; inset: -2%; transform: translate(calc(var(--x) * -14px), calc(var(--y) * -8px + var(--away) * 110px)) scale(calc(1.03 + var(--away) * 0.1)); }
-#view svg { position: absolute; bottom: 0; max-width: none; }
+@property --deep { syntax: "<color>"; inherits: true; initial-value: #16413f; }
+#top { transition: --deep 0.6s; --away: 0; --x: 0; --y: 0; position: relative; height: clamp(620px, 100vh, 1000px); overflow: hidden; background: var(--deep); }
+#view { position: absolute; inset: -2%; transform: translate(calc(var(--x) * -14px), calc(var(--y) * -8px + var(--away) * 110px)); will-change: transform; } /* moves but never grows: at another size every layer of the drawing is painted anew, too slow for a quick scroll */
+#view > * { position: absolute; bottom: 0; max-width: none; }
 #air { position: absolute; }
 #air .glow { display: none; }
 #top::after { content: ""; position: absolute; inset: 0; background: linear-gradient(75deg, color-mix(in srgb, var(--deep) 82%, transparent), transparent 56%), linear-gradient(0deg, color-mix(in srgb, var(--deep) 60%, transparent), transparent 34%); }
@@ -57,8 +58,6 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 #piece { flex: none; width: clamp(230px, 27vw, 400px); transform: translate(calc(var(--x) * 26px), calc(var(--y) * 16px)); filter: drop-shadow(0 24px 30px rgb(0 0 0 / 0.4)); }
 #piece svg { display: block; width: 100%; height: auto; pointer-events: none; animation: bob 6s ease-in-out infinite alternate; }
 @keyframes bob { to { transform: translateY(-14px); } }
-::view-transition-old(root) { animation: none; }
-::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
 /* Dawn: choosing a place */
 #places { background: linear-gradient(var(--dawn), var(--morning)); }

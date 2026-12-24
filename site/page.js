@@ -12,8 +12,9 @@ import { mountPet } from "../tauri-app/src/pet.js";
 import { pairColors } from "../tauri-app/src/palette.js";
 import { PHASES, SCENES } from "../tauri-app/src/sky.js";
 import { limitFrames } from "../tauri-app/src/frames.js";
+import { playCueMelody, playNav, playOpen, playThemeWarp, wireTouch } from "../tauri-app/src/audio.js";
 import { startStory } from "./story.js";
-import { startPlay } from "./play.js";
+import { VOICE, startPlay } from "./play.js";
 import { startTour } from "./tour.js";
 import { heart, still, stillWidget } from "./still.js";
 import { WORDS } from "./words.js";
@@ -33,10 +34,30 @@ const followers = []; // the parts further down that wear the same theme
 
 /** Crops around the heart of the picture; spare width opens to both sides. */
 function frame() {
-  const svg = $("view").firstElementChild;
   const { clientWidth: W, clientHeight: H } = $("view");
   const w = Math.max(W, (H * 800) / 280);
-  svg.style.cssText = `width:${w}px;height:${(w * 280) / 800}px;left:${Math.min(0, Math.max(W - w, W * (W > 900 ? 0.42 : 0.5) - SCENES[now.theme][now.scene].focus * w))}px`;
+  for (const art of $("view").children) Object.assign(art.style, { width: `${w}px`, height: `${(w * 280) / 800}px`, left: `${Math.min(0, Math.max(W - w, W * (W > 900 ? 0.42 : 0.5) - art.dataset.focus * w))}px` });
+}
+
+/** Hangs a picture of the place over what is there. */
+function hang(art) {
+  art.dataset.focus = SCENES[now.theme][now.scene].focus;
+  $("view").append(art);
+  frame();
+  return art;
+}
+/** Everything under `art` goes. */
+const clear = (art) => {
+  while (art.previousElementSibling) art.previousElementSibling.remove();
+};
+
+/** The moving landscape. */
+function live() {
+  const box = document.createElement("div");
+  box.innerHTML = say(renderHeroWorld(now.theme, { scene: SCENES[now.theme][now.scene], phase: now.phase, progress: 0.4 }).replace(/preserveAspectRatio="[^"]*"/, ""));
+  const art = hang(box.firstElementChild);
+  keepTime(art);
+  return art;
 }
 
 function draw() {
@@ -45,9 +66,6 @@ function draw() {
   const scene = scenes[now.scene];
   document.body.dataset.theme = now.theme;
   document.body.style.setProperty("--deep", world.heroBg);
-  $("view").innerHTML = say(renderHeroWorld(now.theme, { scene, phase: now.phase, progress: 0.4 }).replace(/preserveAspectRatio="[^"]*"/, ""));
-  keepTime($("view").firstElementChild);
-  frame();
   mountAmbient($("air"), now.theme);
   $("piece").innerHTML = say(renderSculpturalWidget(now.theme, sample));
   $("where").textContent = scenes.length > 1 ? `${t(world.name)} · ${t(scene.name)}` : t(world.name);
@@ -63,30 +81,72 @@ function draw() {
   followers.forEach((f) => f(now.theme));
 }
 
-/** The new place opens in a circle from where it was picked. */
-function change(what, ev) {
+let turn = 0;
+let rolled = -Infinity; // when the page last moved
+const settled = async (mine) => {
+  while (mine === turn && performance.now() - rolled < 200) await new Promise((r) => setTimeout(r, 60));
+  return mine === turn;
+};
+
+/**
+ * The new place opens in a circle from where it was picked. The circle belongs to the header, so the page can be
+ * scrolled meanwhile. It shows one flat picture; the moving landscape, made of a hundred layers, fades in over it
+ * once the page stands still, because a browser that is busy scrolling draws only some of them at first.
+ */
+async function change(what, ev) {
+  const mine = ++turn;
   Object.assign(now, what);
-  if (!document.startViewTransition || calm) return draw();
-  const box = ev.target.closest("button").getBoundingClientRect();
-  const at = `${box.x + box.width / 2}px ${box.y + box.height / 2}px`;
-  document.startViewTransition(draw).ready.then(() => {
-    document.documentElement.animate({ clipPath: [`circle(0 at ${at})`, `circle(150vmax at ${at})`] }, { duration: 750, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" });
-  }).catch(() => {}); // skipped when another one starts first
+  draw();
+  if (calm) return clear(live());
+  const from = ev.target.closest("button").getBoundingClientRect();
+  const flat = new Image();
+  flat.alt = "";
+  flat.src = still(now.theme, now.phase, SCENES[now.theme][now.scene]);
+  try {
+    await flat.decode();
+  } catch {
+    return mine === turn && clear(live());
+  }
+  if (mine !== turn) return; // another place was picked meanwhile
+  hang(flat);
+  $("piece").animate([{ opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1 }], { duration: 420, easing: "cubic-bezier(.2,.9,.3,1.2)" });
+  const box = flat.getBoundingClientRect();
+  const [x, y] = [from.x + from.width / 2 - box.x, from.y + from.height / 2 - box.y];
+  const near = Math.hypot(Math.max(0, -x, x - box.width), Math.max(0, -y, y - box.height));
+  const far = Math.hypot(Math.max(x, box.width - x), Math.max(y, box.height - y));
+  await flat.animate({ clipPath: [`circle(${near}px at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { duration: 700, easing: "cubic-bezier(.4,0,.2,1)" }).finished;
+  if (mine !== turn) return;
+  clear(flat);
+  if (!(await settled(mine))) return;
+  const art = live();
+  await art.animate({ opacity: [0, 1] }, { duration: 500 }).finished;
+  if (mine === turn) clear(art);
 }
 
 $("hours").innerHTML = PHASES.map(([id, name]) => `<button type="button" data-hour="${id}">${t(name)}</button>`).join("");
 $("themes").innerHTML = GALLERY.map((w) => `<button type="button" data-world="${w.id}"><i></i><b>${t(w.name)}</b></button>`).join("");
+/** To another theme, with the chord the app plays there. */
+const go = (b, ev) => {
+  playThemeWarp(Number(b.dataset.world));
+  change({ theme: Number(b.dataset.world), scene: 0 }, ev);
+};
 $("places").addEventListener("click", (ev) => {
   const b = ev.target.closest("button");
   if (!b) return;
-  if (b.dataset.hour) change({ phase: b.dataset.hour }, ev);
-  else if (b.dataset.world) change({ theme: Number(b.dataset.world), scene: 0 }, ev);
-  else change({ scene: (now.scene + 1) % SCENES[now.theme].length }, ev);
+  if (b.dataset.hour) {
+    const hours = PHASES.map(([id]) => id);
+    playNav(now.theme, hours.indexOf(b.dataset.hour) - hours.indexOf(now.phase) || 1);
+    change({ phase: b.dataset.hour }, ev);
+  } else if (b.dataset.world) go(b, ev);
+  else {
+    playOpen(now.theme);
+    change({ scene: (now.scene + 1) % SCENES[now.theme].length }, ev);
+  }
 });
 $("shelf").innerHTML = GALLERY.map((w) => `<button type="button" data-world="${w.id}" aria-label="${t(w.name)}"><img alt="" /></button>`).join("");
 $("shelf").addEventListener("click", (ev) => {
   const b = ev.target.closest("button");
-  if (b) change({ theme: Number(b.dataset.world), scene: 0 }, ev);
+  if (b) go(b, ev);
 });
 // The small pictures are drawn a moment later, so the first view comes up at once
 const small = [...$("themes").children].map((b) => () => (b.firstElementChild.style.cssText = `background-image:url(${still(Number(b.dataset.world), SCENES[b.dataset.world][0].at)});background-position:${heart(Number(b.dataset.world))}`))
@@ -111,6 +171,7 @@ function pass() {
   if (scrollY < innerHeight && !calm) $("top").style.setProperty("--away", (scrollY / innerHeight).toFixed(3));
 }
 addEventListener("scroll", () => {
+  rolled = performance.now();
   if (!queued) requestAnimationFrame(pass);
   queued = true;
 }, { passive: true });
@@ -125,9 +186,12 @@ $("lang").addEventListener("click", (ev) => {
   ev.currentTarget.hash = here && here.id !== "top" ? here.id : "";
 });
 
-startStory({ words, calm });
+wireTouch(() => now.theme); // every other button, slider and link answers with the app's own touch
+const chime = () => playCueMelody({ sound_preset: VOICE[now.theme] });
+startStory({ words, calm, sound: [null, chime, () => playOpen(now.theme)] });
 followers.push(startPlay({ words, lang, calm }));
 draw();
+live();
 pass();
 limitFrames(60);
 new ResizeObserver(frame).observe($("view"));

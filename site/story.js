@@ -4,7 +4,7 @@ const STAY = [6200, 5200, 5200]; // how long each step stays while they play by 
 const BEATS = 46;
 const TICK = 110;
 
-export function startStory({ words, calm }) {
+export function startStory({ words, calm, sound }) {
   const stage = $("stage");
   const steps = [...$("steps").children];
   const keys = [...stage.querySelectorAll(".keys i")];
@@ -61,6 +61,8 @@ export function startStory({ words, calm }) {
 
   steps.forEach((li, i) => li.firstElementChild.addEventListener("click", () => {
     auto = false;
+    if (i === 1) setTimeout(() => step === 1 && sound[1](), 950); // as its card slides in
+    else sound[i]?.();
     show(i);
   }));
   show(0);

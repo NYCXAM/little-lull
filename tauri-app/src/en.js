@@ -895,6 +895,7 @@ export const EN = {
   "校准后更准": "Better once calibrated",
   "眨眼": "Blinks",
   "正在数，约一分半": "Counting, about 90 s",
+  "画面太慢，开灯试试": "Too few pictures. Try a lamp",
   "眨眼偏少": "few blinks",
   "偏少": "Rather few",
   "房间": "Room",

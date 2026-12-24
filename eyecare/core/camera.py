@@ -12,6 +12,8 @@ from eyecare.core.vision import unit
 STALE_S = 5  # no report for this long: carry on without the camera
 AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
 ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
+LIT = 60  # brightness of a lit room at the fixed exposure, at most: calibrated by day, an evening with the lamps on is not a dark room
+SLOW_S = 10  # the camera sends too few pictures to count blinks for this long: say so
 STATUE_S = 90  # a face that has not blinked for this long, from somebody who does: a chair or a picture taken for one
 WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the hands keep the rest
 SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
@@ -62,6 +64,7 @@ class Camera:
         self.cm = None
         self.room = None  # 0 dark to 1 as light as at the calibration, None while not measured
         self.dark_s = 0
+        self.slow_s = 0
         self.held = {}
         self.parts = {}
         self.second = None  # (blinks, readable seconds, centimetres) of this tick, for the sums per app
@@ -80,7 +83,7 @@ class Camera:
             blinks=int(_number(d.get("blinks"), 0, 5) or 0) + left.get("blinks", 0),
             eyes=(_number(d.get("eyes"), 0, 1) or 0.) + left.get("eyes", 0.),
             cm=_number(d.get("cm"), 15, 200), luma=_number(d.get("luma"), 0, 255), room=_number(d.get("room"), 0, 255),
-            side=d["side"] if d.get("side") in SIDES else "main", dark=d.get("dark") is True,
+            side=d["side"] if d.get("side") in SIDES else "main", dark=d.get("dark") is True, slow=d.get("slow") is True,
         )
         if self.now["room"] is None:
             self.now["room"] = left.get("room")
@@ -128,6 +131,7 @@ class Camera:
             return
         r, cal = self.now, c["camera_cal"]
         self._look(r, active)
+        self.slow_s = min(2 * SLOW_S, self.slow_s + 1) if r["slow"] else max(0, self.slow_s - 1)
         here = self.presence == "here"
         self.second = None
         if here:
@@ -185,7 +189,7 @@ class Camera:
         if r["room"] is not None and cal.get("white", 0) > cal.get("black", 0):
             # Take away what this screen itself throws into the room, then compare with the calibration.
             screen = (cal["white"] - cal["black"]) * shining / max(.1, cal.get("level", 1) if monitor is not None else 1)
-            part = max(0., r["room"] - screen) / max(1., cal["black"])
+            part = max(0., r["room"] - screen) / max(1., min(LIT, cal["black"]))
             level = unit((part - .15) / .6)
             sudden = self.room is None or abs(level - self.room) > .25  # a lamp, not a cloud
             self.room = level if sudden else (self.room + level) / 2
@@ -257,7 +261,7 @@ class Camera:
             state=self.state, presence=self.presence, side=self.side, cm=round(self.cm) if self.cm else None,
             near=self.cm is not None and self.presence == "here" and self.cm < near_cm, rate=None if self.rate is None else round(self.rate), room=None if self.room is None else round(self.room, 2),
             gap=self.gap and dict(seconds=self.gap["seconds"], why=self.gap["why"], ago=self.t - self.gap["t"]),
-            dark=self.dark, closer=None if self.closer is None else round(self.closer, 2), why=self.why(),
+            dark=self.dark, slow=self.slow_s >= SLOW_S, closer=None if self.closer is None else round(self.closer, 2), why=self.why(),
             tip=self.tip and {k: self.tip[k] for k in ("id", "kind", "cm")},
         )
 

@@ -2,7 +2,7 @@
 import { mountPomodoroDial } from "../tauri-app/src/pomodoro.js";
 import { mountPet, strokePet } from "../tauri-app/src/pet.js";
 import { GALLERY } from "../tauri-app/src/worlds.js";
-import { playCueMelody } from "../tauri-app/src/audio.js";
+import { playCueMelody, playNav, playSwitch } from "../tauri-app/src/audio.js";
 import { say, t } from "../tauri-app/src/i18n.js";
 import { PICTURE, WITH } from "../tauri-app/src/camera-ui.js";
 import { still } from "./still.js";
@@ -11,6 +11,7 @@ import { fill } from "./words.js";
 const $ = (id) => document.getElementById(id);
 /** The reminder sound of each theme: the voice in audio.js and its name. */
 const SOUNDS = [["drop", "溪水微澜"], ["wood", "暖木琴"], ["bell", "晨雾轻铃"], ["bowl", "暮色颂钵"], ["zheng", "湖上古筝"], ["cup", "茶盏清响"], ["eaves", "檐下雨滴"], ["icicle", "雪檐冰铃"], ["suikin", "庭院水琴"], ["orbit", "轨道微光"], ["flute", "泛舟竹笛"]];
+export const VOICE = SOUNDS.map(([voice]) => voice);
 const ANIMALS = ["小狐狸", "耳廓狐", "小海獭", "黑猫", "白鹭", "橘猫", "灰猫", "水豚", "柴犬", "宇航猫", "小松鼠"];
 
 export function startPlay({ words, lang, calm }) {
@@ -43,6 +44,7 @@ export function startPlay({ words, lang, calm }) {
     box.innerHTML = (box.dataset.pick === "page" ? words.pages : words.busyness).map((name, i) => `<button type="button" data-i="${i}">${name}</button>`).join("");
     box.addEventListener("click", (ev) => {
       if (!ev.target.dataset.i) return;
+      playNav(theme, Number(ev.target.dataset.i) - picked[box.dataset.pick] || 1);
       picked[box.dataset.pick] = Number(ev.target.dataset.i);
       reckon();
     });
@@ -57,7 +59,11 @@ export function startPlay({ words, lang, calm }) {
     for (const b of $("camPick").children) b.setAttribute("aria-pressed", Number(b.dataset.i) === i);
     $("camList").innerHTML = SHOW.map((k, n) => `<div style="--i:${n}"><dt>${t(WITH[k][0])}</dt><dd>${t(WITH[k][1 + i])}</dd></div>`).join("");
   };
-  $("camPick").addEventListener("click", (ev) => ev.target.dataset.i && compare(Number(ev.target.dataset.i)));
+  $("camPick").addEventListener("click", (ev) => {
+    if (!ev.target.dataset.i) return;
+    playSwitch(theme, ev.target.dataset.i === "1");
+    compare(Number(ev.target.dataset.i));
+  });
   compare(1);
 
   // ---- The desk piece is the app's widget window itself, loaded once it comes near ----
@@ -83,6 +89,7 @@ export function startPlay({ words, lang, calm }) {
   $("hang").addEventListener("click", (ev) => {
     const id = ev.target.dataset.hang;
     if (!id) return;
+    playSwitch(theme, !hung.includes(id));
     hung = hung.includes(id) ? hung.filter((k) => k !== id) : [id, ...hung].slice(0, 3); // three fit beside the text, the new one on top
     hang();
   });
@@ -119,6 +126,7 @@ export function startPlay({ words, lang, calm }) {
   });
   $("nap").addEventListener("click", () => {
     napping = !napping;
+    playSwitch(theme, !napping);
     if (!napping) $("sat").value = 0;
     settle();
   });

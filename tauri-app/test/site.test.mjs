@@ -100,6 +100,43 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     assert.equal(await pick(2, 1), 22, "the number in the tile about small print");
   });
 
+  await t.test("everything that can be pressed answers with a sound", async () => {
+    const page = await browser.page(1440, 860);
+    await page.open("zh/");
+    await page.run(`document.documentElement.style.scrollBehavior = "auto"; window.sounds = 0;
+      for (const [kind, counts] of [[OscillatorNode, () => true], [AudioBufferSourceNode, (n) => n.buffer.duration > 0.6]]) { const start = kind.prototype.start; kind.prototype.start = function (...a) { if (counts(this)) sounds++; return start.apply(this, a); }; } 1`);
+    for (const what of ['[data-hour="day"]', '#themes [data-world="0"]', '#themes [data-world="4"]', "#next", "#steps li:nth-child(1) button", "#steps li:nth-child(3) button", '[data-pick="page"] button:last-child', "#camPick button", '[data-hang="note"]', '#shelf [data-world="9"]', "#nap", '[data-pet="7"]', "#bars button", '[data-stop="stats"]']) {
+      await page.run(`document.querySelector(${JSON.stringify(what)}).scrollIntoView({ block: "center" })`);
+      await sleep(150);
+      const before = await page.run("sounds");
+      await page.click(what);
+      await sleep(60);
+      assert.ok(await page.run("sounds") > before, what);
+    }
+    await page.click("#steps li:nth-child(1) button");
+    assert.deepEqual(page.errors, []);
+  });
+
+  await t.test("the landscape keeps its size while the page moves, and a new one ends as one moving picture", async () => {
+    const page = await browser.page(1440, 860);
+    await page.open("zh/?theme=0");
+    const wide = `document.querySelector("#view svg").getBoundingClientRect().width`;
+    const before = await page.run(wide);
+    await page.run(`document.documentElement.style.scrollBehavior = "auto"; scrollTo(0, 400)`);
+    await sleep(100);
+    assert.equal(await page.run(wide), before, "at a new size every layer is painted anew, and a quick scroll shows it half done");
+    for (const theme of [10, 5, 9]) {
+      await page.run(`document.querySelector('#themes [data-world="${theme}"]').click()`);
+      await sleep(theme === 5 ? 20 : 250);
+      await page.run(`scrollBy(0, ${theme === 5 ? -200 : 200})`);
+    }
+    const seen = `[...document.querySelectorAll("#view > *")].map((el) => el.localName).join()`;
+    for (let i = 0; i < 40 && (await page.run(seen)) !== "svg"; i++) await sleep(100);
+    assert.equal(await page.run(seen), "svg");
+    assert.equal(await page.run(`document.getElementById("where").textContent`), "太空舱");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("the pictures of what you are doing come one at a time", async () => {
     const page = await browser.page(1440, 860);
     await page.open("zh/");

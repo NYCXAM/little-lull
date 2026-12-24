@@ -54,7 +54,7 @@ export function cameraCells(cam) {
     : seen && !seen.now ? `刚才看了副屏 ${minutes(seen.seconds)}` : seen?.now && seen.title ? seen.title : "";
   return [
     ["离屏幕", here && cam.cm ? `${cam.cm} 厘米` : "—", cam.near ? "太近了" : cam.usual ? `平时约 ${cam.usual} 厘米` : "校准后更准", cam.near],
-    ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
+    ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.slow && cam.rate == null ? "画面太慢，开灯试试" : here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
     ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
     ["在看", where, more, cam.presence === "away"],
   ];

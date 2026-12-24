@@ -9,6 +9,12 @@ export const median = (list) => {
   return s.length ? s[s.length >> 1] : NaN;
 };
 
+/**
+ * Fewer pictures a second than this and most blinks fall between two of them: a cheap camera slows down like this in a dim room.
+ * Then nothing is said about blinks, instead of "hardly any". Measured with a drawn face: 12 of 12 at 15 a second, 10 at 10, 3 at 7.5.
+ */
+export const ENOUGH = 9;
+
 /** Counts blinks. Lids that stay shut are resting eyes; narrowed eyes are the person's normal, so it adapts. */
 export class Blinks {
   constructor() {

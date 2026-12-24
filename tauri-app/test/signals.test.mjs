@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Dark, Distance, Jump, movedShare, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -11,6 +11,16 @@ test("blinks are counted, resting eyes are not", () => {
   const b = new Blinks();
   for (let t = 1; t < 30000; t += 66) b.tick(t, t > 10000 && t < 20000 ? 0.95 : 0.1);
   assert.equal(b.times.length, 0);
+});
+
+test("where blinks are counted at all, most are found", () => {
+  const sum = { real: 0, found: 0 };
+  for (let k = 0; k < 8; k++) {
+    const r = blinkRun({ fps: ENOUGH, perMinute: 8 + k, usual: 0.2, depth: 0.7 });
+    sum.real += r.real;
+    sum.found += r.found;
+  }
+  assert.ok(sum.found / sum.real > 0.85, JSON.stringify(sum));
 });
 
 test("distance from the iris, and after calibrating another lens", () => {

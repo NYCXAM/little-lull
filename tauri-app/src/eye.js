@@ -4,19 +4,16 @@
  * sent to the app's own background process on this computer. Nothing is written down.
  */
 import { initBridge, onPeer, reportEyes, tellPeers } from "./api.js";
-import { Blinks, Dark, Distance, Jump, median, movedShare, Screens } from "./signals.js";
+import { WANTED, WIDTH, detector, draw, paced, readFace, watch } from "./lens.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Screens } from "./signals.js";
 
-const [W, H] = [640, 480];
-const EVERY = 62; // ms between two pictures looked at: about 15 a second
 const LIGHT = { every: 60000, soon: 5000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
-const FACE = "./face";
 
-const canvas = new OffscreenCanvas(W, H);
-const paint = canvas.getContext("2d");
+const canvas = new OffscreenCanvas(WIDTH, 480);
 const small = new OffscreenCanvas(32, 24).getContext("2d", { willReadFrequently: true });
 small.imageSmoothingQuality = "high"; // every pixel counts, not a few picked ones
 const blinks = new Blinks();
-const distance = new Distance(W);
+const distance = new Distance(WIDTH);
 const screens = new Screens();
 const dark = new Dark();
 const jump = new Jump();
@@ -41,19 +38,9 @@ function fresh() {
   return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, luma: [], sum: new Float32Array(768) };
 }
 
-async function detector() {
-  const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
-  const files = await FilesetResolver.forVisionTasks(`${FACE}/wasm`);
-  const make = (delegate) => FaceLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: `${FACE}/face_landmarker.task`, delegate },
-    runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
-  });
-  return make("GPU").catch(() => make("CPU"));
-}
-
 /** One picture in, a few numbers out. */
 function examine(source, now) {
-  paint.drawImage(source, 0, 0, W, H);
+  draw(canvas, source);
   small.drawImage(canvas, 0, 0, 32, 24);
   const rgba = small.getImageData(0, 0, 32, 24).data;
   const px = new Uint8Array(768);
@@ -61,17 +48,7 @@ function examine(source, now) {
   for (let i = 0; i < 768; i++) luma += px[i] = 0.2126 * rgba[4 * i] + 0.7152 * rgba[4 * i + 1] + 0.0722 * rgba[4 * i + 2];
   luma /= 768;
 
-  const r = face.detectForVideo(canvas, now);
-  const points = r.faceLandmarks[0];
-  let yaw = null, closed = null, iris = 0;
-  if (points) {
-    const width = (a, b) => Math.hypot((points[a].x - points[b].x) * W, (points[a].y - points[b].y) * H);
-    const lids = Object.fromEntries(r.faceBlendshapes[0].categories.map((c) => [c.categoryName, c.score]));
-    const m = r.facialTransformationMatrixes[0].data;
-    yaw = (Math.atan2(m[8], m[10]) * 180) / Math.PI;
-    closed = (lids.eyeBlinkLeft + lids.eyeBlinkRight) / 2;
-    iris = Math.max(width(469, 471), width(474, 476)); // the wider one: the far eye looks narrow on a turned head
-  }
+  const { yaw, closed, iris } = readFace(face.detectForVideo(canvas, now), canvas) ?? { yaw: null, closed: null, iris: 0 };
   look?.rows.push({ yaw, iris });
   if (light) { // a fixed exposure can hide the face, so these pictures tell only about the light
     if (now - light.from > LIGHT.settle) light.list.push(luma);
@@ -92,33 +69,6 @@ function examine(source, now) {
   if (screens.side === "main") distance.tick(iris, yaw === null ? 0 : yaw - screens.main);
 }
 
-/** Pictures straight from the camera: a hidden window draws no video. */
-async function watch(track, mine) {
-  let next = 0;
-  const step = (source) => {
-    const now = performance.now();
-    if (now < next) return;
-    next = Math.max(next + EVERY, now + EVERY / 2);
-    examine(source, now);
-  };
-  if ("MediaStreamTrackProcessor" in window) {
-    const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
-    while (mine === run) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      try { step(value); } finally { value.close(); }
-    }
-    reader.cancel().catch(() => {});
-  } else {
-    const video = Object.assign(document.createElement("video"), { muted: true, srcObject: stream });
-    await video.play();
-    while (mine === run && track.readyState === "live") {
-      step(video);
-      await new Promise((r) => setTimeout(r, EVERY));
-    }
-  }
-}
-
 const WRONG = { NotAllowedError: "denied", SecurityError: "denied", NotFoundError: "missing", OverconstrainedError: "missing", NotReadableError: "busy", AbortError: "busy" };
 
 async function open() {
@@ -127,12 +77,12 @@ async function open() {
   try {
     face ??= await detector();
     if (mine !== run) return;
-    const got = await navigator.mediaDevices.getUserMedia({ video: { width: W, height: H, frameRate: { ideal: 30 } } });
+    const got = await navigator.mediaDevices.getUserMedia(WANTED);
     if (mine !== run) return got.getTracks().forEach((t) => t.stop());
     stream = got;
     state = "on";
     lit = performance.now() - LIGHT.every + 5000;
-    await watch(stream.getVideoTracks()[0], mine);
+    await watch(stream.getVideoTracks()[0], () => mine === run, paced(examine));
     if (mine === run) throw new DOMException("the camera went away", "NotReadableError");
   } catch (e) {
     if (mine !== run) return;
@@ -211,8 +161,9 @@ async function report() {
   const mean = s.n ? s.sum.map((v) => v / s.n) : null;
   if (state === "on") {
     if (s.n) last = { face: s.faces / s.n, cm: s.straight ? distance.cm : null }; // a turned head says nothing about the distance
+    const slow = s.n < ENOUGH;
     Object.assign(told, {
-      face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: s.blinks, eyes: s.n ? round(s.eyes / s.n) : 0,
+      face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: slow ? 0 : s.blinks, eyes: slow ? 0 : round(s.eyes / s.n), slow: slow && s.n > 0,
       cm: last.face >= 0.3 ? round(last.cm, 10) : null, luma: s.n ? round(median(s.luma)) : null, room: round(room),
       side: screens.mode, dark: dark.before !== null,
     });
