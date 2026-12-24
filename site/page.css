@@ -51,7 +51,7 @@ nav.night #lang { background: #fff; color: #14202a; }
 h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 3px 30px rgb(0 0 0 / 0.35); transform: translateY(calc(var(--away) * -40px)); }
 .words p { margin-top: 20px; max-width: 27em; font-size: 19px; text-shadow: 0 1px 10px rgb(0 0 0 / 0.6); }
 .go { display: flex; flex-wrap: wrap; gap: 12px; }
-.words .go { margin-top: 28px; }
+.words .go { margin-top: 28px; max-width: none; }
 .go a { padding: 13px 26px; border-radius: 99px; border: 1.5px solid rgb(255 255 255 / 0.75); text-decoration: none; font-weight: 700; font-size: 16px; text-shadow: none; background: rgb(0 0 0 / 0.28); transition: transform 0.2s; }
 .go a:hover { transform: translateY(-2px); }
 .go .main { background: var(--light); border-color: var(--light); color: #10181a; }

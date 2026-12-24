@@ -152,6 +152,16 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     assert.equal(most, 1);
   });
 
+  await t.test("the first screen leads to the newest release, in both languages", async () => {
+    for (const [lang, width, height] of [["zh", 1440, 860], ["en", 1440, 860], ["zh", 390, 660], ["en", 390, 660]]) {
+      const page = await browser.page(width, height);
+      await page.open(`${lang}/`);
+      const get = await page.run(`(() => { const a = document.querySelector(".go .main"); return { to: a.href, low: a.getBoundingClientRect().bottom }; })()`);
+      assert.equal(get.to, "https://github.com/NYCXAM/little-lull/releases/latest");
+      assert.ok(get.low < height, `${lang} at ${width}: seen without scrolling`);
+    }
+  });
+
   await t.test("on a phone the landscape stays behind the desk piece, and the demo opens over the whole screen", async () => {
     const page = await browser.page(390, 760);
     await page.open("en/?theme=9");

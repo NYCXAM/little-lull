@@ -4,6 +4,10 @@
 
 **An eye-care companion for the Windows desktop that waits for a good moment before it suggests a break.**
 
+### [Try it in your browser](https://little-lull.maxcai.dev/en/)
+
+The real interface with sample numbers, nothing to install. Or [download it for Windows](https://github.com/NYCXAM/little-lull/releases/latest).
+
 English · [简体中文](README.zh-CN.md)
 
 </div>
@@ -13,8 +17,6 @@ English · [简体中文](README.zh-CN.md)
 Most break reminders go off on a fixed schedule, often in the middle of a sentence or a match. Little Lull estimates how much work your eyes have done, then waits until you stop typing, switch windows or pause a video before it says anything. Everything is worked out on your own computer.
 
 It is a personal project. The estimate is a rough guide, **not a medical measurement** ([disclaimer](#disclaimer)).
-
-<!-- WEBSITE: once the product page is online, add here: "[Try the interface in your browser](https://…) with sample data." -->
 
 [Features](#features) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
 
