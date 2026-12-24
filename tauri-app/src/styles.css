@@ -13,9 +13,9 @@
   --light: #d6ee9f;
   --radius: 22px;
   --card-shadow: 0 12px 32px -18px rgba(22, 54, 42, 0.22), 0 1px 4px rgba(20, 48, 36, 0.05);
-  --font-sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
-  --font-display: "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --font-num: "Segoe UI", "PingFang SC", sans-serif;
+  --font-sans: "Segoe UI", "Microsoft YaHei UI", -apple-system, "PingFang SC", sans-serif;
+  --font-display: "Segoe UI", "Microsoft YaHei UI", -apple-system, "PingFang SC", sans-serif;
+  --font-num: "Segoe UI", -apple-system, "PingFang SC", sans-serif;
 }
 
 /* 0 · 松间湖 (Morning Botanical Sage Light) */
@@ -463,6 +463,7 @@ body[data-theme="2"] .hero-digits {
   align-items: center;
   gap: 5px;
   background: rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.24);
   padding: 2px 9px;
@@ -482,6 +483,7 @@ body[data-theme="2"] .hero-digits {
   color: #fff;
   font-size: 12.5px;
   background: rgba(14, 30, 26, 0.45);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.3);
 }
@@ -1342,6 +1344,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
   font-size: 12px;
   background: rgba(18, 28, 26, 0.78);
   color: #fff;
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.3);
 }
@@ -1464,6 +1467,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
   background: rgba(16, 32, 58, 0.92);
   color: #eef6ff;
   border: 1.5px solid rgba(127, 208, 238, 0.52);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   border-radius: 16px;
 }
