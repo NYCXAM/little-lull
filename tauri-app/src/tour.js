@@ -75,7 +75,7 @@ const STEPS = [
       const startupOn = mac && state.startup_status ? state.startup_status === "enabled" : Boolean(config.startup);
       return field("提醒的声音", `<span class="tour-row"><select data-change="sound">${sounds.map((p) => `<option value="${p.code}" ${config.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select><button type="button" class="btn-ghost" data-listen>试听</button></span>`)
       + field("时区", `<select data-change="zone"><option value="">${sky?.local.here ? `自动（${sky.local.here}）` : "自动"}</option>${zones.map((z) => `<option value="${z.id}" ${config.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>`)
-      + `<div class="tour-ticks">${tick("startup", "开机时自动启动", startupOn, mac ? "安静地待在菜单栏里" : "安静地待在托盘里")}
+      + `<div class="tour-ticks">${tick("startup", mac ? "登录时自动启动" : "开机时自动启动", startupOn, mac ? "安静地待在菜单栏里" : "安静地待在托盘里")}
         ${tick("post_game", "打完一局游戏后建议休息", config.post_game !== false, "游戏进行中到了时间，也会在角落提醒")}
         ${tick("pet", "显示小动物", config.pet !== false, "你坐久了它会打哈欠")}</div>`;
     },

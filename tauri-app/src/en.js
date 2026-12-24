@@ -1070,6 +1070,7 @@ export const EN = {
   "眨眼和距离": "Blinks and distance",
 
   // ---- macOS copy ----
+  "登录时自动启动": "Open at login",
   "隐藏到菜单栏": "Hide to the menu bar",
   "安静地待在菜单栏，上次开着的摆件会回到原来的位置": "Sits quietly in the menu bar; the widget returns to where it was",
   "安静地待在菜单栏里": "Sits quietly in the menu bar",
