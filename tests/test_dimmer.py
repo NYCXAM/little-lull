@@ -35,8 +35,15 @@ class Wanted(unittest.TestCase):
 
     def test_a_measured_room_counts_for_more_than_the_clock(self):
         self.assertLess(self.need(night=True, room=1), .4 * self.need(night=True))
-        self.assertGreater(self.need(room=0), .6 * self.need(night=True))
-        self.assertEqual(self.need(night=True, room=0), self.need(night=True))
+        steps = [self.need(dark=True, room=r / 10) for r in range(11)]
+        self.assertEqual(steps, sorted(steps, reverse=True))
+
+    def test_without_a_lamp_it_goes_all_the_way(self):
+        for page in (None, .05, .9):  # not measured, a dark page, a white one
+            for load in (0, .8, 2):
+                for clock in ({}, dict(dark=True), dict(night=True)):
+                    for room in (0, .1, .2):
+                        self.assertEqual(self.need(page=page, load=load, room=room, monitor=.76, **clock), 1)
 
     def test_eyes_move_it_both_ways(self):
         self.assertGreater(self.need(load=.9, eyes=1), self.need(load=.9))
@@ -62,6 +69,17 @@ class Following(unittest.TestCase):
         self.assertAlmostEqual(run(self.d, self.c, 20)[-1], .5)
         self.assertEqual(run(self.d, self.c, 1, hold="off"), [0])
         self.assertLess(run(self.d, self.c, 5)[-1], .03)  # switched on anew, it starts from nothing
+
+    def test_a_lamp_that_goes_out_is_followed_within_half_a_minute(self):
+        c = self.c | dict(dim_max=40)
+        evening = dict(night=False, load=.8, page=.15)
+        lit = run(self.d, c, 200, room=1., **evening)[-1]
+        self.assertTrue(0 < lit < .1, lit)
+        dark = run(self.d, c, 25, room=.1, **evening)
+        self.assertAlmostEqual(dark[-1], .4)
+        self.assertLessEqual(max(b - a for a, b in zip([lit] + dark, dark)), .0201)
+        self.assertEqual(self.d.why, ["room", "tired"])
+        self.assertLess(run(self.d, c, 20, room=1., **evening)[-1], .1)
 
     def test_flipping_between_light_and_dark_windows_does_not_pump(self):
         run(self.d, self.c, 300, page=.5)

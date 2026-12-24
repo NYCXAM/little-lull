@@ -370,11 +370,18 @@ fn set_cue_visible(win: &WebviewWindow, show: bool) {
     #[link(name = "user32")]
     extern "system" {
         fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+        fn SetWindowPos(hwnd: *mut std::ffi::c_void, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     }
     const SW_HIDE: i32 = 0;
     const SW_SHOWNOACTIVATE: i32 = 4;
+    const HWND_TOPMOST: isize = -1;
+    const NOSIZE_NOMOVE_NOACTIVATE: u32 = 0x1 | 0x2 | 0x10;
     if let Ok(hwnd) = win.hwnd() {
         unsafe { ShowWindow(hwnd.0, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+        if show {
+            // A full-screen game may be a topmost window itself: go above it, still without the keyboard.
+            unsafe { SetWindowPos(hwnd.0, HWND_TOPMOST, 0, 0, 0, 0, NOSIZE_NOMOVE_NOACTIVATE) };
+        }
     }
 }
 

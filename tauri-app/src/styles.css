@@ -1987,7 +1987,7 @@ body.can-immerse .hero-map { cursor: pointer; }
 .is-middle .tour-ring { display: none; }
 .tour-card { position: absolute; left: 0; top: 0; width: min(372px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 20px 20px 16px; border-radius: 20px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 26px 60px -18px rgba(0, 0, 0, 0.6); outline: none; transition: translate 0.35s cubic-bezier(0.3, 0.8, 0.3, 1); }
 .is-middle .tour-card { width: min(520px, calc(100vw - 24px)); }
-.tour-card h2 { font-size: 19px; margin: 0 0 7px; font-family: var(--font-display); }
+.tour-card h2 { font-size: 19px; margin: 0 0 7px; }
 .tour-card p { font-size: 13px; line-height: 1.65; color: var(--muted); margin: 0; }
 .tour-card.is-in > :is(h2, p, .tour-body) { animation: tourIn 0.4s ease-out both; }
 .tour-card.is-in > p { animation-delay: 0.05s; }
@@ -2047,7 +2047,7 @@ body.can-immerse .hero-map { cursor: pointer; }
 .cam-cord { stroke: var(--muted); stroke-width: 2; }
 .cam-shade { fill: color-mix(in srgb, var(--accent) 70%, #26323a); }
 .cam-chair path { fill: none; stroke: color-mix(in srgb, var(--muted) 70%, var(--paper)); stroke-width: 7; }
-.cam-legs { fill: none; stroke: #4c5a6b; stroke-width: 15; }
+.cam-legs { fill: none; stroke: #4c5a6b; stroke-width: 13; }
 .cam-shirt { fill: var(--accent); }
 .cam-arm { fill: none; stroke: color-mix(in srgb, var(--accent) 82%, #1d262c); stroke-width: 11; }
 .cam-skin { fill: #f0c3a0; }
@@ -2078,10 +2078,18 @@ body.can-immerse .hero-map { cursor: pointer; }
 .cam-shut { fill: none; stroke: #4a3a35; stroke-width: 3; opacity: 0; }
 .cam-eye { transform-origin: 340px 64px; }
 .cam-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; font-size: 12px; text-align: center; color: var(--muted); }
-.cam-steps span { padding: 5px 4px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 0%, transparent); }
+.cam-steps button { padding: 5px 4px; border: 0; border-radius: 9px; font: inherit; color: inherit; cursor: pointer; background: color-mix(in srgb, var(--accent) 0%, transparent); }
+.cam-steps button:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 /* One round of sixteen seconds, a quarter for each. */
-.cam-body, .cam-face { animation: 16s ease-in-out infinite; }
+.cam-body, .cam-face, .cam-chair, .cam-arm, .cam-hand, .cam-walk { animation: 16s ease-in-out infinite; }
 g.cam-body { animation-name: camSit; }
+.cam-chair { animation-name: camRoll; }
+.cam-body .cam-arm { animation-name: camArm; }
+.cam-hand { animation-name: camHand; }
+.cam-walk { opacity: 0; animation-name: camWalk; animation-timing-function: linear; }
+.cam-stride { transform-origin: 261px 154px; animation: camStride 0.42s ease-in-out infinite alternate; }
+.cam-stride.is-other { animation-delay: -0.42s; }
+.cam-swing { transform-origin: 262px 108px; animation: camStride 0.42s ease-in-out infinite alternate; }
 .cam-face { transform-origin: 256px 92px; animation-name: camNod; }
 .cam-far { animation: camFar 16s linear infinite; }
 .cam-rule { transform-origin: 82px 90px; animation: camRule 16s ease-in-out infinite; }
@@ -2094,11 +2102,16 @@ g.cam-body { animation-name: camSit; }
 .cam-night { animation: camNight 16s ease-in-out infinite; }
 .cam-glow { animation: camGlow 16s linear infinite; }
 .cam-stop { animation: camStop 16s linear infinite; }
-.cam-steps span { animation: camStep 16s linear infinite backwards; }
-.cam-steps span:nth-child(2) { animation-delay: -12s; }
-.cam-steps span:nth-child(3) { animation-delay: -8s; }
-.cam-steps span:nth-child(4) { animation-delay: -4s; }
-@keyframes camSit { 0%, 6%, 22%, 77%, 98%, 100% { transform: none; opacity: 1; } 11%, 17% { transform: translateX(-42px); opacity: 1; } 82%, 93% { transform: translateX(170px); opacity: 0; } }
+.cam-steps button { animation: camStep 16s linear infinite backwards; }
+.cam-steps button:nth-child(2) { animation-delay: -12s; }
+.cam-steps button:nth-child(3) { animation-delay: -8s; }
+.cam-steps button:nth-child(4) { animation-delay: -4s; }
+@keyframes camSit { 0%, 6%, 22%, 77%, 98.5%, 100% { transform: none; opacity: 1; } 11%, 17% { transform: translateX(-42px); opacity: 1; } 79.5%, 96% { transform: none; opacity: 0; } }
+@keyframes camRoll { 0%, 6%, 22%, 78%, 97%, 100% { transform: none; } 11%, 17% { transform: translateX(-42px); } 81%, 94% { transform: translateX(8px); } }
+@keyframes camArm { 0%, 6%, 22%, 100% { d: path("M262 108q-6 26-22 27h-38"); } 11%, 17% { d: path("M262 108q7 25-5 27h-13"); } }
+@keyframes camHand { 0%, 6%, 22%, 100% { transform: none; } 11%, 17% { transform: translateX(42px); } }
+@keyframes camWalk { 0%, 77% { transform: none; opacity: 0; } 79.5% { transform: translateX(6px); opacity: 1; } 87% { transform: translateX(150px); opacity: 1; } 89%, 100% { transform: translateX(190px); opacity: 0; } }
+@keyframes camStride { from { transform: rotate(-17deg); } to { transform: rotate(17deg); } }
 @keyframes camNod { 0%, 6%, 22%, 100% { transform: none; } 11%, 17% { transform: rotate(-9deg); } }
 @keyframes camRule { 0%, 6%, 22%, 100% { transform: none; } 11%, 17% { transform: scaleX(0.68); } }
 @keyframes camFar { 0%, 23%, 99%, 100% { opacity: 1; } 25%, 97% { opacity: 0; } }
@@ -2113,9 +2126,13 @@ g.cam-body { animation-name: camSit; }
 @keyframes camStop { 0%, 81%, 95%, 100% { opacity: 0; } 83%, 93% { opacity: 1; } }
 @keyframes camStep { 0%, 23% { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); } 25%, 98% { background: transparent; color: var(--muted); } 100% { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--ink); } }
 @keyframes camBlink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(0.1); } }
-.no-motion .cam-show * { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .cam-show * { animation: none !important; } }
+.no-motion .cam-show * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .cam-show * { animation-play-state: paused !important; } }
 section.cam-body { animation: none; }
+.cam-tour { display: flex; flex-direction: column; gap: 12px; }
+.cam-tour .cam-show { width: min(372px, 100%); margin: 0 auto; }
+.cam-tour .tour-tips { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; line-height: 1.5; font-size: 12px; }
+.cam-tour .cam-row { margin-top: 0; }
 section.cam-body[inert] { opacity: 0.42; filter: grayscale(1); }
 section.cam-body[inert] .cam-show * { animation-play-state: paused; }
 .cam-cell > .scene-sub { min-height: 1.4em; }

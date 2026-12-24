@@ -79,7 +79,7 @@ export function page(lang) {
     <h2>${w.usesTitle}</h2>
     <p class="lead">${w.usesLead}</p>
     <div class="tiles">
-      ${tile("game", `<div class="wall"></div><div class="win"><div class="world"></div><i class="aim"></i><i class="hp"></i><u>30 / 90</u><em>${w.noPopup}</em></div>${cue(w.over)}`)}
+      ${tile("game", `<div class="wall"></div><div class="win"><div class="world"></div><i class="aim"></i><i class="hp"></i><u>30 / 90</u><em><span>${w.busy}</span><span>${w.quiet}</span></em></div>${cue(w.lull)}`)}
       ${tile("video", `<div class="wall"></div><div class="win"><div class="film"></div><span class="bar"><i></i></span><b class="play"></b></div>${cue(w.paused)}`)}
       ${tile("small", `<div class="sheet">${`${w.tiny} `.repeat(6)}</div><div class="lens"><div>${w.tiny} ${w.tiny}</div></div><div class="short"><i></i><span>${w.minutes.replace("{n}", 30)}</span><span>${w.minutes.replace("{n}", 21)}</span></div>`)}
       ${tile("pomodoro", `<div id="dial"></div>`)}

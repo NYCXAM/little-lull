@@ -77,10 +77,43 @@ class InTheApp(unittest.TestCase):
     def test_a_film_in_full_screen_is_a_film(self):
         self.run_for(200, lambda i: still())
         m = self.c.live
-        self.assertEqual(m.ctx, "busy")  # no pop-ups over it
+        self.assertEqual(m.ctx, "busy")
         self.assertEqual(self.c.last_scene_card["title"], "看视频")
         self.assertEqual(m.timeline.entries[-1]["task"], "视频")
-        self.assertLess(m.game_session_s, 40)
+        self.assertEqual(m.game_session_s, 0)  # the first half minute is not a game either
+
+    def due(self, seconds, make, exe="film.exe", **config):
+        """A break falls due a minute in. How long until the card is there, None when it never came."""
+        self.heard = []
+        self.c._emit_event = lambda kind, *a, **k: self.heard.append(kind)
+        m = self.c.live
+        m.change_settings(m.c | dict(adaptive_s=60, minimum_s=60) | config)
+        self.c.backend.foreground_exe.return_value = exe
+        for i in range(seconds):
+            self.run_for(1, lambda _: make(i), exe)
+            if m.prompt:
+                return i + 1
+
+    def test_a_film_in_full_screen_is_reminded(self):
+        self.assertLess(self.due(200, lambda i: still()), 70)
+        self.assertEqual(self.heard, ["prompt"])
+
+    def test_a_game_is_reminded(self):
+        self.assertLess(self.due(400, fighting), 60 + 180 + 15)
+
+    def test_an_app_set_to_be_left_alone_is_not(self):
+        self.assertIsNone(self.due(400, lambda i: still(), app_off={"film.exe": ["remind"]}))
+
+    def test_a_lull_brings_one_card(self):
+        self.assertIn(self.due(400, lambda i: fighting(i) if i < 90 else still()), range(98, 104))
+        self.assertEqual((self.c.live.prompt_trigger, self.heard), ("game_lull", ["prompt"]))
+        self.run_for(30, lambda i: still())
+        self.assertEqual(self.heard, ["prompt"])
+
+    def test_a_game_that_owns_the_screen_gets_the_sound(self):
+        self.c._allowed_shell = lambda: Availability.FULLSCREEN
+        self.assertIsNone(self.due(400, fighting, sound=True, quiet_night=False))
+        self.assertEqual(self.heard, ["game_cue"])
 
     def test_a_game_stays_a_game(self):
         self.run_for(200, fighting)

@@ -7,6 +7,7 @@ class SessionTests(unittest.TestCase):
         self.m=Live(defaults(),datetime(2026,1,1,22))
     def run_for(self,n,ctx="desktop",level="normal"):
         m=self.m
+        m.sealed=ctx in ("fps","fight","immersive")  # these games own the screen, so nothing shows before they end
         return sum(m.step(m.u.now+timedelta(seconds=1),ctx,level,lambda:True) for _ in range(n))
     def test_settle(self):
         self.run_for(1800,"immersive","high")
@@ -28,6 +29,7 @@ class SessionTests(unittest.TestCase):
     def test_exit_and_short_activity(self):
         self.run_for(1300,"fps")
         m=self.m
+        m.sealed=False
         self.assertTrue(m.step(m.u.now+timedelta(seconds=1),"desktop","low",lambda:True,game_exited=True))
         m.replace("轻柔完整眨眼")
         self.assertEqual(m.choice()["seconds"],15)

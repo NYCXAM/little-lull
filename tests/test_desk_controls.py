@@ -170,18 +170,17 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(told("locked", "locked", "游戏", True), "locked")
 
     def test_a_reminder_taken_back_does_not_keep_popping_up(self):
-        from eyecare.core.live import UNSAFE_PROMPT, Live, defaults
+        from eyecare.core.live import Live, defaults
         def replay(where, minutes=60):
             now = datetime(2026, 12, 23, 10)
             m, shown = Live(defaults() | dict(adaptive_s=1800, checkin=False), now), []
             for i in range(1, minutes * 60):
                 now += timedelta(seconds=1)
-                if m.prompt and where(i) in UNSAFE_PROMPT:
-                    m.withdraw(settle=0)
+                m.sealed = where(i) != "other"  # a game that lets no window over it
                 if m.step(now, where(i), "low", lambda: True):
                     shown.append(i)
             return m, shown
-        # A moment of full screen every 30 s: first at 30:00, once more, then five minutes apart
+        # A moment of such a game every 30 s: first at 30:00, once more, then five minutes apart
         m, shown = replay(lambda i: "busy" if i > 1700 and i % 30 < 3 else "other")
         gaps = [b - a for a, b in zip(shown, shown[1:])]
         self.assertEqual(shown[0], 1800 + 3)

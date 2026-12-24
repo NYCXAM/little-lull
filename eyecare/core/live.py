@@ -18,10 +18,12 @@ from eyecare.core.scenes import COARSE, Scenes
 from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_threshold_features
 
 GAMES={"fight","fps","immersive"}
-UNSAFE_PROMPT=GAMES|{"busy","locked","sleep","muted","missing"}
+UNSAFE_PROMPT={"locked","sleep","muted","missing"}
+LULL_S=10  # hands off for this long is a lull in a game
 CALM_S,REPEAT_S=10,300  # a reminder taken back returns after a calm moment, and once in five minutes at most
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
+REMINDED=ELIGIBLE|GAMES|{"busy","video"}  # full screen, films and games too, unless the app is set to be left alone
 NAMES=("固定","自适应")
 
 
@@ -38,7 +40,7 @@ def defaults():
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
              presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=False,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
+             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
              camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
              lang="",toured=False)  # "": the interface follows the system's language
@@ -189,6 +191,8 @@ class Live:
         self.still_wait=False
         self.pom_hold=False  # set by the host while a focus round keeps reminders back
         self.quiet_app=False  # set by the host while the app in front is to be left without reminders
+        self.rung=None  # when the sound last stood in for the card
+        self.sealed=False  # set by the host while Windows lets no window appear over what is on the screen
         self.delivery="off"
         self.escalation=0
         self.prompt_prior=None
@@ -341,7 +345,7 @@ class Live:
             p.running=self.rest is not None
             p.until=self.block
 
-    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0,fine=None,presence="",camera=None):
+    def step(self,now,ctx,level,verify,*,rates=None,still=0,effort=None,typing=False,passive=None,frame=None,resumed=None,game_exited=False,boundary=None,dense=None,active_input=None,scene=("未知","不足",""),local_density=0.0,logical_h=-1.0,is_small=False,wheel=False,pad_engaged=False,quiet_s=0,fine=None,presence="",away_s=0,camera=None):
         elapsed=int((now-self.u.now).total_seconds())
         if elapsed<=0:
             if elapsed<0:
@@ -361,7 +365,7 @@ class Live:
             if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
         if self.pulled:
-            self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app else self.calm+elapsed
+            self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed else self.calm+elapsed
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         gone=presence=="away" and not self.rest  # the camera sees an empty chair
@@ -385,14 +389,14 @@ class Live:
         if self.paused:idle=False  # a pause is not an absence; the round is frozen further down
         # Tier 2 natural rest: track unlocked idle duration; ask on return instead of assuming away from phone.
         if idle:
-            if gone and not self.gone:self.idle_away_s+=AWAY_S  # what it took to be sure
+            if gone and not self.gone:self.idle_away_s+=max(AWAY_S,away_s-1)  # what it took to be sure
             self.gone=self.gone or gone
             if elapsed==1:self.idle_away_s+=1
             if self.game_session.duration_s>=600:self.idle_after_game=True
         elif self.idle_away_s>0:
             if ctx in ELIGIBLE or self.gone and ctx in ("assistant","video"):  # seen coming back: no need to wait for another app
                 gate=self.c["effective_break_s"] if self.gone else 180 if self.idle_after_game else self.c.get("return_prompt_s",300)
-                if gate and self.idle_away_s>=gate and (self.u.streak>=300 or self.u.debt>=60 or self.idle_after_game):
+                if gate and self.idle_away_s>=gate and (self.u.streak>=(60 if self.gone else 300) or self.u.debt>=60 or self.idle_after_game):
                     self.pending_return=dict(seconds=self.idle_away_s,post_game=self.idle_after_game,seen=self.gone)
                 self.idle_away_s=0
                 self.gone=False
@@ -491,7 +495,7 @@ class Live:
             self.timeline.add_event(now,"natural_rest","离开电脑","锁屏或息屏较久，用眼时间已重新计算。")
             self.timeline.start_new_round()
             if self.u.debt<60:self.debt_note=""
-        if self.prompt and (ctx in UNSAFE_PROMPT or self.quiet_app):
+        if self.prompt and (ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed):
             self.withdraw(settle=0)
         due_waiting=self.p[self.active].due is not None
         self.track_game(ctx,level,elapsed,active=active_input,due_waiting=due_waiting,
@@ -501,7 +505,7 @@ class Live:
         if pending and game_exited:self.settled=self.c["post_game_settle_s"]
         ready=pending and self.settled>=self.c["post_game_settle_s"]
         if self.focus_left:self.was_focused=True
-        elif self.was_focused and ctx in ELIGIBLE and not typing and level!="high":
+        elif self.was_focused and ctx in REMINDED and not typing and level!="high":
             self.was_focused=False
             self.block=max(self.block,self.t+2)
         delivered=False
@@ -521,6 +525,9 @@ class Live:
             # Routine keyboard typing only holds a due desktop reminder for a short courtesy gap (<=10s),
             # rather than blocking for minutes; high-intensity bursts still honor defer_high.
             busy=(typing and wait<10) or (level=="high" and config["defer_high"])
+            if ctx in GAMES:
+                busy=self.in_the_thick(quiet_s,wait)
+                config=config | {"defer_high":False}
             debrief=active and ready and (self.game_session_s>=config["post_game_s"] or self.load_value()>=config["adaptive_s" if active else "fixed_s"])
             if debrief and self.t>=max(self.block,p.until,self.snooze):
                 p.user_pending=True
@@ -567,9 +574,9 @@ class Live:
                 if wait_better:
                     if p.due is None:p.due=self.t
                     self.timeline.add_note(now,wait_better_reason)
-            fallback=not pending and (busy or ctx=="video") and wait>=config["max_defer_s"]
-            subtle=config["ceiling"]=="subtle" or fallback
-            can_show=not self.was_focused and not self.quiet_app and not (pending and not ready) and config["enabled"] and (ctx in ELIGIBLE or ctx=="video" and fallback)
+            fallback=not pending and busy and wait>=config["max_defer_s"]
+            subtle=config["ceiling"]=="subtle" or fallback and ctx in ELIGIBLE  # in an ordinary app the hands do pause; the card waits for that
+            can_show=not self.was_focused and not self.quiet_app and not self.sealed and not (pending and not ready) and config["enabled"] and ctx in REMINDED
             if fallback:config=config | {"defer_high":False}
             elif busy or wait_better:
                 config=config | {"typing_wait":True}
@@ -577,7 +584,7 @@ class Live:
             if self.pom_hold:config=config | {"pom_wait":True}
             if not can_show:config=config | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
-            r=p.decide(self.t,self.u,"other" if fallback and ctx=="video" else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
+            r=p.decide(self.t,self.u,"other" if can_show and ctx not in ELIGIBLE else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
             if active:
                 self.result=r
                 if r["state"].startswith("推迟") and r["wait"] in (10,60):
@@ -641,6 +648,8 @@ class Live:
             elif bound_trigger=="pomodoro_end":
                 trigger=bound_trigger
                 self.pre_due_note="番茄钟刚结束，正好歇一会儿。"
+            elif ctx in GAMES and self.c["game_cue"] and r["wait"] and quiet_s>=LULL_S:
+                trigger="game_lull"
             else:
                 trigger="threshold"
             self.prompt_trigger=trigger
@@ -797,23 +806,21 @@ class Live:
         self.add(self.rest[0],"elapsed")
         return True
 
-    def game_cue(self,show):
+    def ring(self,quiet_s,show):
+        """Where no card can appear, a sound says that a break is due. The card follows when the game is left.
+        Returns None when nothing is to be said, else whether it was heard."""
         p=self.p[self.active]
-        if (self.focus_left or self.was_focused or self.quiet_app or self.ctx not in GAMES or not self.c["game_cue"] or not self.c["enabled"]
+        if (not self.sealed or self.focus_left or self.was_focused or self.pom_hold or self.quiet_app or self.ctx not in GAMES or not self.c["enabled"]
                 or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
-                or self.t<max(p.until,self.block,self.snooze) or not self.choice()):
+                or self.t<max(p.until,self.block,self.snooze) or self.in_the_thick(quiet_s,self.t-p.due)
+                or self.rung is not None and self.rung>=p.due and self.t-self.rung<self.c["cooldown_s"]):
             return None
-        offer=self.choice(seconds=suggested_seconds(self.u,self.c,self.t-p.due),fresh=True)
-        if not show(offer):return False
-        self.habits.record(offer["name"],"offer")
-        self.timing.record("game_lull","shown")
-        self.archive.record_prompt(self.u.now,"game_lull","shown")
-        self.add(f"{self.active}/{self.ctx}","shown")
-        p.due=None
-        p.user_pending=False
-        self.snooze=0
-        self.block=p.until=self.t+max(self.c["minimum_s"],self.c["cooldown_s"])
-        return True
+        self.rung=self.t
+        return show()
+
+    def in_the_thick(self,quiet_s,wait):
+        """In a game the reminder waits for the hands to rest, though not for long."""
+        return self.c["game_cue"] and quiet_s<LULL_S and wait<self.c["max_defer_s"]
 
     def mark_rested(self,seconds,*,source="manual_natural"):
         """Credit a user-marked or verified natural rest using continuous recovery."""

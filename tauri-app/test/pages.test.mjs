@@ -395,6 +395,13 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await page.run(look), { grey: [false, false, false], on: true, boxes: 4 });
     assert.match(await page.run(`document.getElementById("cam-strip").textContent`), /62 厘米.*14 次\/分.*够亮.*主屏刚才看了副屏 2 分钟/);
     const widget = await browser.page(330, 700);
+    await page.open("index.html?tour=3");
+    const tour = `({ grey: document.querySelector(".tour .cam-body").inert, on: document.querySelector(".tour [data-cam].on").dataset.cam })`;
+    assert.deepEqual(await page.run(tour), { grey: true, on: "off" });
+    await page.open("index.html?tour=3&camera");
+    assert.deepEqual(await page.run(tour), { grey: false, on: "on" });
+    await page.run(`document.querySelector('.tour [data-cam-scene="3"]').click()`); // a click shows that part of the picture at once
+    assert.ok((await page.run(`document.querySelector(".tour .cam-show").getAnimations({ subtree: true }).find((a) => a.animationName === "camSit").currentTime`)) >= 12000);
     await widget.open("widget.html?camera");
     assert.match(await widget.run(`document.body.textContent`), /离屏幕62 厘米/);
     assert.deepEqual([page.errors, widget.errors], [[], []]);

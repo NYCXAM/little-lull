@@ -49,9 +49,8 @@ class ProtectionTests(TestCase):
         self.assertFalse(self.cost.busy)
 
     def test_ceiling_and_fallback(self):
-        for ctx,level,cap,at in (("video","low","card",4),("code","high","escalate",4),
-                                 ("code","low","subtle",1),("code","low","off",None),
-                                 ("immersive","high","card",None)):
+        for ctx,level,cap,at in (("code","high","escalate",4),
+                                 ("code","low","subtle",1),("code","low","off",None)):
             m=Live(defaults()|dict(ceiling=cap,adaptive_s=1,max_defer_s=3),self.now)
             seen=[]
             for i in range(1,9):
@@ -59,6 +58,12 @@ class ProtectionTests(TestCase):
                        passive=lambda a:seen.append(i) or True)
                 self.assertIsNone(m.prompt)
             self.assertEqual(seen,[at] if at else [])
+
+    def test_a_busy_match_gets_the_card_in_the_end(self):
+        for ctx in ("immersive","fight","busy"):  # quiet_s=0: the hands never rest
+            m=Live(defaults()|dict(adaptive_s=1,max_defer_s=3),self.now)
+            shown=[i for i in range(1,9) if m.step(m.u.now+timedelta(seconds=1),ctx,"high",lambda:True)]
+            self.assertEqual(shown,[4],ctx)
 
     def test_secondary_borderless(self):
         from dataclasses import replace

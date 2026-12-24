@@ -45,20 +45,13 @@ class GameTests(unittest.TestCase):
     def test_policy_gate(self):
         for strategy in ("fixed","adaptive"):
             m=Live(defaults()|dict(strategy=strategy,game_cue=True,adaptive_s=3,fixed_s=3),self.now)
-            shown=[]
-            def present(activity):
-                shown.append(activity)
-                return True
+            m.sealed=True
             for i in range(3):
-                self.assertIsNone(m.game_cue(present))
+                self.assertIsNone(m.ring(10,lambda:True))
                 self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"fight","low",lambda:True))
-            m.c["game_cue"]=False
-            self.assertIsNone(m.game_cue(present))
-            m.c["game_cue"]=True
-            self.assertFalse(m.game_cue(lambda _:False))
-            self.assertTrue(m.game_cue(present))
-            self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"other","low",lambda:True))
-            self.assertEqual(len(shown),1)
+            self.assertIsNone(m.ring(9,lambda:True))
+            self.assertTrue(m.ring(10,lambda:True))
+            self.assertIsNone(m.ring(11,lambda:True))
             self.assertFalse(m.prompt)
 
 

@@ -73,7 +73,7 @@ test("what the dimmed screen is said to do", () => {
   assert.equal(dimLine(dim), "现在调暗了 12%，因为天黑了，眼睛也有点累");
   setLang("en");
   assert.equal(dimLine(dim), "Dimmed by 12% as it is dark outside and your eyes are a little tired");
-  for (const other of [...["night", "tired"].map((k) => ({ why: [k] })), ...["off", "paused", "app", "full", "idle"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
+  for (const other of [...[["night"], ["tired"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
   setLang("zh");

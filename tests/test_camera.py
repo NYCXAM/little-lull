@@ -49,10 +49,13 @@ class Numbers(unittest.TestCase):
         self.assertEqual(self.cam.presence, "away")
         self.run_for(30, face=0, moving=.2, cm=None)  # somebody walks past
         self.assertEqual(self.cam.presence, "away")
-        self.run_for(1)
+        self.run_for(1)  # one picture mistaken for a face
+        self.run_for(1, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "away")
+        self.run_for(2)
         self.assertEqual(self.cam.presence, "here")
         for sign in (dict(active=True), dict(moving=.1)):
-            self.run_for(1)
+            self.run_for(2)
             self.run_for(60, face=0, cm=None, **sign)
             self.assertEqual(self.cam.presence, "head", sign)
 
@@ -125,6 +128,32 @@ class Numbers(unittest.TestCase):
         for i in range(60):
             self.run_for(1, face=0, cm=None, moving=.05 if i % 8 == 0 else 0)
         self.assertEqual(self.cam.presence, "away")
+
+    def test_whatever_moves_in_an_empty_room_cannot_keep_the_clock_running(self):
+        self.run_for(10)
+        self.run_for(80, face=0, cm=None, moving=.3)  # a video lighting the wall, a curtain, a cat
+        self.assertEqual((self.cam.presence, self.cam.away_s), ("away", 80))
+        self.run_for(2)
+        self.assertEqual((self.cam.gap["why"], self.cam.gap["seconds"]), ("away", 81))
+        self.run_for(200, face=0, cm=None, active=True)  # typing is being there
+        self.assertEqual(self.cam.presence, "head")
+        self.run_for(2)
+        self.assertEqual(self.cam.gap["why"], "hands")
+        self.run_for(40, face=0, cm=None, moving=.3)
+        self.run_for(2)
+        self.assertEqual(self.cam.gap["why"], "moving")
+
+    def test_a_chair_taken_for_a_face_does_not_blink(self):
+        self.run_for(200, blink_every=5)
+        self.run_for(100)
+        self.assertEqual(self.cam.presence, "away")
+        self.run_for(4, blink_every=2)
+        self.assertEqual(self.cam.presence, "here")
+        self.run_for(100, active=True)  # hardly blinking, but at work
+        self.assertEqual(self.cam.presence, "here")
+        self.setUp()
+        self.run_for(400, eyes=.2)  # lids that cannot be read prove nothing
+        self.assertEqual(self.cam.presence, "here")
 
     def test_a_lamp_counts_at_once_in_both_directions(self):
         self.run_for(20, room=60, page=.3)
@@ -209,6 +238,14 @@ class InTheApp(unittest.TestCase):
         self.assertAlmostEqual(asked["seconds"], AWAY_S + 120, delta=3)
         self.c.perform("confirm_return", dict(rested=True))
         self.assertLess(self.c.live.u.streak, 3)
+
+    def test_leaving_our_own_window_open_with_something_moving(self):
+        self.seconds(100, exe=OWN_EXE, rep={})
+        self.seconds(150, exe=OWN_EXE, hands=False, rep=dict(face=0, cm=None, moving=.2))
+        self.assertLess(self.c.live.u.streak, 180)
+        self.seconds(3, exe=OWN_EXE, rep={})
+        self.assertAlmostEqual(self.c.state_snapshot()["live"]["pending_return"]["seconds"], 150, delta=4)
+        self.assertEqual(self.c.state_snapshot()["camera"]["gap"]["why"], "away")
 
     def test_reading_without_a_move_goes_on_counting(self):
         self.c.signals.still = 500

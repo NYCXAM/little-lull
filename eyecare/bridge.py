@@ -29,6 +29,7 @@ from eyecare.core.insights import Highlights, dominant, shares
 from eyecare.core.live import (
     ELIGIBLE,
     GAMES,
+    REMINDED,
     LABEL,
     UNSAFE_PROMPT,
     Live,
@@ -225,8 +226,8 @@ class HeadlessController:
         limit = POM_LIMIT_ENDING if self.desk.left <= POM_ENDING_S else POM_LIMIT
         return st["load"] < limit * st["effective_target"]
 
-    def _game_chime(self, _activity):
-        """A short sound is the only reminder that cannot disturb a full-screen game."""
+    def _game_chime(self):
+        """A short sound is the only reminder that reaches a game which has the screen to itself."""
         if not audible(self.live.c, self.live.u.now):
             return False
         self._emit_event("game_cue", sound="start")
@@ -440,7 +441,7 @@ class HeadlessController:
             return False
         if self.backend is None:
             return True
-        if not exe or category(exe, self.live.c) not in ELIGIBLE or self._off(exe, "remind"):
+        if not exe or category(exe, self.live.c) not in REMINDED or self._off(exe, "remind"):
             return False
         shell = self._allowed_shell()
         if shell not in (Availability.AVAILABLE, Availability.BUSY):
@@ -620,14 +621,16 @@ class HeadlessController:
         return asked
 
     def _play_or_watch(self, asked, ctx, exe, s, controller, *, sure):
-        """A full screen that moves may be a game or a film: the hands tell. Neither gets a pop-up while it
-        fills the screen, so a wrong answer costs a wrong line in the record, never an interrupted match."""
+        """A full screen that moves may be a game or a film: the hands tell. Both are reminded alike,
+        so a wrong answer costs a wrong line in the record."""
         self.watching = self.guessing = False
         named = self.live.c["app_kinds"].get(exe)
         if ctx != "immersive" or asked in GAMES or named or sure:
             return ctx
         self.guessing = True
         self.watching = self.play.tick(self.window_id, s, controller=controller) == "视频"
+        if self.watching and self.live.game_session_s <= 120:
+            self.live.game_session.reset()  # the film passed for a game until the hands had told
         return "busy" if self.watching else ctx
 
     def _name_scene(self, ctx, exe, s, moving, exp_frame, pad):
@@ -690,6 +693,7 @@ class HeadlessController:
         shell_state = self._allowed_shell()
         desktop_ok = shell_state in (Availability.BUSY, Availability.AVAILABLE)
         system_busy = shell_state in (Availability.BUSY, Availability.FULLSCREEN)
+        m.sealed = not desktop_ok
         if s.session != 1:
             ctx = "locked" if s.session == 0 else "missing"
         elif own:
@@ -713,7 +717,7 @@ class HeadlessController:
             # offering it again on every switch turned one overdue break into dozens of pop-ups.
         self.window_id = window_id
         self.exe = exe
-        if m.prompt and (ctx in UNSAFE_PROMPT or m.quiet_app):
+        if m.prompt and (ctx in UNSAFE_PROMPT or m.quiet_app or m.sealed):
             m.withdraw(settle=0)
         previous = m.u.streak
         s.no_pad = slot == -1 and pad < 0
@@ -833,17 +837,16 @@ class HeadlessController:
             logical_h=logical_height(exp_frame.height, dpi_seen) if exp_frame else -1.0,
             is_small=small, wheel=bool(getattr(s, "scroll", 0) > 0),
             pad_engaged=bool(controller), quiet_s=self.interruption.quiet, fine=fine,
-            presence=cam.presence, camera=cam.load() if cam.parts else None,
+            presence=cam.presence, away_s=cam.away_s, camera=cam.load() if cam.parts else None,
         )
         if not own and m.ask_eyes(self.interruption.quiet):
             self._emit_event("checkin", "眼睛累吗？")
         if delivery or m.rest:
             self.pom_offer = 0
-        if self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot) and self.enabled():
-            outcome = m.game_cue(self._game_chime)
-            if outcome is not None:
-                self.fight.sent = True
-                self.fight.counts["shown" if outcome else "blocked"] += 1
+        self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot)
+        outcome = m.ring(self.interruption.quiet, self._game_chime) if self.enabled() else None
+        if outcome is not None:
+            self.fight.counts["shown" if outcome else "blocked"] += 1
         if not m.game_session_s and self.game_process:
             self.game_process.close()
         if not m.rest and self.started_mono is not None:

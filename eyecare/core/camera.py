@@ -11,6 +11,8 @@ from eyecare.core.vision import unit
 
 STALE_S = 5  # no report for this long: carry on without the camera
 AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
+ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
+STATUE_S = 90  # a face that has not blinked for this long, from somebody who does: a chair or a picture taken for one
 WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the hands keep the rest
 SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
 SMALL_TEXT = 22  # minutes of arc from the top to the bottom of a line. Below it capitals are under 16, the usual minimum
@@ -18,7 +20,7 @@ SIDES = ("main", "both", "second")
 STATES = ("off", "starting", "on", "denied", "busy", "missing", "failed")
 CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1))
 # How long something must last before it is worth a word, and how long until the same is said again.
-TIPS = dict(font=(20, 1200), near=(20, 600), head=(60, 900), lamp=(60, 3600))
+TIPS = dict(font=(20, 1200), near=(20, 600), head=(30, 900), lamp=(60, 3600))
 AFTER_FONT = 120  # leaning in was just explained by small text; if it goes on, the distance is named after all
 TIP_S = 12
 
@@ -50,7 +52,12 @@ class Camera:
         """Nothing is known, as after switching the camera off."""
         self.now, self.at = {}, None
         self.presence = ""  # here, head (somebody there, no face in the picture), away, or "" when unknown
-        self.seen = self.unseen = self.still = 0
+        self.seen = self.unseen = self.still = self.facing = 0
+        self.alone = 0  # seconds without a face since the last input
+        self.lifeless = 0.  # seconds a face was looked at without one blink
+        self.stirred = self.touched = 0  # seconds in this absence that something moved, or that the hands were at work
+        self.away_s = 0  # how long the chair has been empty
+        self.gap = None  # the last absence and what was made of it, so that the user can check it. Never saved
         self.lids = deque(maxlen=240)  # (blinks, share of the second the lids were readable)
         self.cm = None
         self.room = None  # 0 dark to 1 as light as at the calibration, None while not measured
@@ -140,11 +147,27 @@ class Camera:
             self._tips(c, cal, here, shining / max(.1, 1 - dimmed), text, dpi)  # our own dimming is no lamp
 
     def _look(self, r, active):
-        if r["face"] >= .3:
-            self.presence, self.unseen, self.still = "here", 0, 0
+        face = r["face"] >= .3
+        if active or r["blinks"]:
+            self.lifeless = 0.
+        elif face:
+            self.lifeless += r["eyes"]
+        elif self.unseen >= 5:
+            self.lifeless = 0.
+        statue = self.lifeless >= STATUE_S and sum(b for b, _ in self.lids) >= 6
+        self.facing = self.facing + 1 if face and not statue else 0
+        if self.facing and (self.unseen < 3 or self.facing >= 2):  # one second of a face in an empty chair is a mistake
+            if self.unseen >= AWAY_S:
+                why = "away" if self.away_s else "hands" if self.touched >= self.stirred else "moving"
+                self.gap = dict(seconds=self.away_s or self.unseen, why=why, t=self.t)
+            self.presence = "here"
+            self.unseen = self.still = self.alone = self.stirred = self.touched = self.away_s = 0
             self.seen += 1
             return
         self.unseen += 1
+        self.alone = 0 if active else self.alone + 1
+        self.touched += bool(active)
+        self.stirred += r["moving"] >= .02 and not active
         if self.seen < 5 or r["luma"] is not None and r["luma"] < 2:
             self.presence = ""  # never saw a face, or the lens is covered: no reason to think that anybody left
             return
@@ -152,7 +175,8 @@ class Camera:
             self.still = 0 if active else max(0, self.still - 4)  # a flicker now and then does not fill an empty chair
         else:
             self.still += 1
-        if self.still >= AWAY_S:
+        if self.still >= AWAY_S or self.alone >= ALONE_S or statue:
+            self.away_s = self.away_s + 1 if self.presence == "away" else self.alone + round(self.lifeless)
             self.presence = "away"
         elif self.unseen >= AWAY_S and (self.presence != "away" or active):
             self.presence = "head"
@@ -232,6 +256,7 @@ class Camera:
         return dict(
             state=self.state, presence=self.presence, side=self.side, cm=round(self.cm) if self.cm else None,
             near=self.cm is not None and self.presence == "here" and self.cm < near_cm, rate=None if self.rate is None else round(self.rate), room=None if self.room is None else round(self.room, 2),
+            gap=self.gap and dict(seconds=self.gap["seconds"], why=self.gap["why"], ago=self.t - self.gap["t"]),
             dark=self.dark, closer=None if self.closer is None else round(self.closer, 2), why=self.why(),
             tip=self.tip and {k: self.tip[k] for k in ("id", "kind", "cm")},
         )

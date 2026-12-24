@@ -200,15 +200,17 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 .win { position: absolute; inset: 0; overflow: hidden; }
 .tile .cue-card { position: absolute; right: 16px; bottom: 16px; width: 236px; padding: 12px 15px; line-height: 1.5; font-size: 13px; opacity: 0; }
 .tile .cue-card strong { font-size: 16px; }
-/* A match, then the desktop */
+/* A match, and a lull in it */
 .world { position: absolute; inset: -14% -45%; background-size: cover; animation: lookabout 12s ease-in-out infinite; }
 @keyframes lookabout { 0%, 100% { transform: translateX(-10%) scale(1.1); } 12% { transform: translateX(8%) scale(1.15); } 20% { transform: translateX(-2%) scale(1.3); } 32% { transform: translateX(-15%) scale(1.15); } 44% { transform: translateX(12%) scale(1.25); } 56%, 90% { transform: translateX(2%) scale(1.1); } }
-.t-game .win { animation: quit 12s ease-in-out infinite; }
-@keyframes quit { 0%, 57% { transform: none; opacity: 1; border-radius: 0; } 64%, 94% { transform: scale(0.42) translateY(40%); opacity: 0; border-radius: 40px; } 95% { transform: scale(1.08); opacity: 0; } 100% { transform: none; opacity: 1; } }
 .aim { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px; background: linear-gradient(#fff, #fff) 50% 0 / 2.5px 11px, linear-gradient(#fff, #fff) 50% 100% / 2.5px 11px, linear-gradient(#fff, #fff) 0 50% / 11px 2.5px, linear-gradient(#fff, #fff) 100% 50% / 11px 2.5px; background-repeat: no-repeat; filter: drop-shadow(0 0 2px #000); }
 .hp { position: absolute; left: 18px; bottom: 20px; width: 130px; height: 9px; border-radius: 9px; background: linear-gradient(90deg, #7dea8c 72%, rgb(0 0 0 / 0.45) 72%); }
 .t-game u { position: absolute; right: 18px; bottom: 11px; text-decoration: none; font: 700 19px Consolas, monospace; color: #fff; text-shadow: 0 1px 4px #000; }
-.t-game em { position: absolute; right: 16px; top: 16px; padding: 4px 13px; border-radius: 99px; font-style: normal; font-weight: 700; color: #fff; background: rgb(10 18 24 / 0.72); }
+.t-game em { position: absolute; display: grid; justify-items: end; right: 16px; top: 16px; font-style: normal; font-weight: 700; color: #fff; }
+.t-game em span { grid-area: 1 / 1; padding: 4px 13px; border-radius: 99px; background: rgb(10 18 24 / 0.72); animation: at-work 12s steps(1) infinite; }
+.t-game em span + span { animation-name: at-rest; }
+@keyframes at-work { 0% { opacity: 1; } 58%, 96% { opacity: 0; } 97%, 100% { opacity: 1; } }
+@keyframes at-rest { 0% { opacity: 0; } 58% { opacity: 1; } 97%, 100% { opacity: 0; } }
 .t-game .cue-card { animation: arrive-late 12s ease-in-out infinite; }
 @keyframes arrive-late { 0%, 68% { opacity: 0; transform: translateY(40px); } 73%, 91% { opacity: 1; transform: none; } 95%, 100% { opacity: 0; transform: none; } }
 /* A film, then pause */
@@ -436,8 +438,8 @@ footer .nap { width: 150px; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5)); }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, ::before, ::after { animation: none !important; transition: none !important; }
+  :not(.cam-show *), ::before, ::after { animation: none !important; transition: none !important; }
   .tile .cue-card, .lock em, .guess b:first-child, .t-scene .win div:first-child { opacity: 1; }
-  :is(.short, .lock b) span:first-child, .lock em span:first-child, .guess b:not(:first-child), .t-game .win { opacity: 0; }
+  :is(.short, .lock b) span:first-child, .lock em span:first-child, .guess b:not(:first-child), .t-game em span:first-child { opacity: 0; }
   .short i { transform: scaleX(0.69); }
 }

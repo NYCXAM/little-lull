@@ -25,12 +25,12 @@ class LiveTests(unittest.TestCase):
 
     def test_cancel_at_delivery(self):
         self.assertFalse(any(self.tick(3,verify=lambda:False)))
-        self.assertFalse(any(self.tick(20,"fps")))
+        self.assertFalse(any(self.tick(20,"muted")))
         self.assertFalse(self.m.prompt)
-        self.assertEqual(self.tick(8,"other"),[False]*7+[True])
+        self.assertEqual(self.tick(8,"other"),[True]+[False]*7)
         self.assertEqual(self.m.stats["1/other"]["shown"],1)
-        self.assertEqual(self.m.stats["1/other"]["wait"],28)
-        self.tick(1,"fight")
+        self.assertEqual(self.m.stats["1/other"]["wait"],21)
+        self.tick(1,"locked")
         self.assertFalse(self.m.prompt)
 
     def test_silent_and_rotation(self):
@@ -65,9 +65,49 @@ class LiveTests(unittest.TestCase):
         self.assertNotIn("complete",self.m.stats["1/code"])
 
     def test_exceptions(self):
-        for ctx in ("unknown","locked","missing","busy","muted","assistant","fps","fight"):
+        for ctx in ("unknown","locked","missing","muted","assistant"):
             self.assertFalse(any(self.tick(6,ctx)))
         self.assertFalse(self.m.prompt)
+
+    def test_full_screen_and_films_are_reminded(self):
+        for ctx in ("busy","video"):
+            self.setUp()
+            self.assertEqual(self.tick(3,ctx),[False,False,True],ctx)
+            self.tick(4,ctx)
+            self.assertTrue(self.m.prompt)  # and the card stays until it is answered
+
+    def play(self,quiet,**config):
+        """When cards come in a game; quiet(second) is how long the hands have rested."""
+        m=Live(self.c | dict(max_defer_s=30,cooldown_s=200) | config,self.m.u.now)
+        return m,[i for i in range(1,100) if m.step(m.u.now+timedelta(seconds=1),"fps","high",lambda:True,quiet_s=quiet(i))]
+
+    def test_one_card_at_a_lull_in_a_game(self):
+        m,shown=self.play(lambda i:max(0,i-10))
+        self.assertEqual((shown,m.prompt_trigger),([20],"game_lull"))
+        m,shown=self.play(lambda i:0)  # no lull: it comes all the same
+        self.assertEqual((shown,m.prompt_trigger),([32],"threshold"))
+        self.assertEqual(self.play(lambda i:99)[1],[2])
+        self.assertEqual(self.play(lambda i:0,game_cue=False)[1],[2])
+
+    def test_left_alone_or_sealed_waits(self):
+        for what in ("quiet_app","sealed"):
+            for ctx in ("busy","video","code"):
+                self.setUp()
+                setattr(self.m,what,True)
+                self.assertFalse(any(self.tick(30,ctx)),(what,ctx))
+                setattr(self.m,what,False)
+                self.assertTrue(any(self.tick(3,ctx)),(what,ctx))
+
+    def test_the_sound_comes_before_the_card_where_no_card_can(self):
+        m=Live(self.c | dict(cooldown_s=20),self.m.u.now)
+        m.sealed,rung=True,[]
+        for i in range(1,40):
+            self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"fps","low",lambda:True,quiet_s=i))
+            if m.ring(i,lambda:True):rung.append(i)
+        self.assertEqual(rung,[10,30])
+        m.sealed=False
+        self.assertTrue(any(m.step(m.u.now+timedelta(seconds=1),"other","low",lambda:True) for _ in range(9)))
+        self.assertIsNone(m.ring(99,lambda:True))
 
     def test_timing_and_restart(self):
         self.tick(3)
