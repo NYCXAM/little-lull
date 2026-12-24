@@ -1,5 +1,6 @@
 """Dimming the screen: what is wanted, how slowly it comes, and who may not be touched. The real matrix is never set."""
 from datetime import datetime, timedelta
+import sys
 import time
 import unittest
 
@@ -9,7 +10,8 @@ from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults, upgrade
 from eyecare.platforms import Availability
-from eyecare.platforms.windows.dimmer import Dimmer, _matrix
+if sys.platform == "win32":
+    from eyecare.platforms.windows.dimmer import Dimmer, _matrix
 
 SEEN = dict(night=True, dark=True, load=1.3, monitor=.9)
 
@@ -122,6 +124,7 @@ class FakeMag:
         return 1
 
 
+@unittest.skipUnless(sys.platform == "win32", "Windows Magnification API dimmer test")
 class Matrix(unittest.TestCase):
     def setUp(self):
         self.mag = FakeMag()

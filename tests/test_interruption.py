@@ -1,8 +1,10 @@
 from datetime import datetime,timedelta
-from unittest import TestCase
+import sys
+from unittest import TestCase, skipUnless
 from eyecare.core.fight import Interruption
 from eyecare.core.live import defaults, Live
-from eyecare.platforms.windows.window import State
+if sys.platform == "win32":
+    from eyecare.platforms.windows.window import State
 
 
 class ProtectionTests(TestCase):
@@ -65,6 +67,7 @@ class ProtectionTests(TestCase):
             shown=[i for i in range(1,9) if m.step(m.u.now+timedelta(seconds=1),ctx,"high",lambda:True)]
             self.assertEqual(shown,[4],ctx)
 
+    @skipUnless(sys.platform == "win32", "Windows borderless window style test")
     def test_secondary_borderless(self):
         from dataclasses import replace
         bounds=(-1920,0,0,1080)
