@@ -20,7 +20,7 @@ use objc2::runtime::AnyClass;
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{NSApplication, NSRunningApplication, NSWindowCollectionBehavior};
 #[cfg(target_os = "macos")]
-use objc2_foundation::{NSAppleEventManager, NSError};
+use objc2_foundation::{NSAppleEventManager, NSError, NSString};
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{
     tauri_panel, CollectionBehavior, ManagerExt as PanelManagerExt, PanelLevel, StyleMask,
@@ -189,6 +189,30 @@ fn activate_mac_app() {
         let ns_app = NSApplication::sharedApplication(mtm);
         #[allow(deprecated)]
         ns_app.activateIgnoringOtherApps(true);
+    }
+}
+
+/// Disable macOS App Nap so hidden-window reminders stay on schedule, while still allowing
+/// idle system and display sleep (`NSActivityUserInitiatedAllowingIdleSystemSleep`).
+#[cfg(target_os = "macos")]
+fn begin_mac_activity() {
+    const NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP: u64 = 0x00EF_FFFF;
+    unsafe {
+        if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
+            let info: *mut AnyObject = msg_send![cls, processInfo];
+            if !info.is_null() {
+                let reason = NSString::from_str("Eye care timer and reminder delivery");
+                let token: *mut AnyObject = msg_send![
+                    info,
+                    beginActivityWithOptions: NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP,
+                    reason: &*reason
+                ];
+                if !token.is_null() {
+                    // Intentionally retain for the lifetime of the app process.
+                    let _: *mut AnyObject = msg_send![token, retain];
+                }
+            }
+        }
     }
 }
 
@@ -722,6 +746,14 @@ fn win_toggle_maximize(app: tauri::AppHandle) -> bool {
 fn win_close(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.hide();
+        #[cfg(target_os = "macos")]
+        {
+            let _ = app.run_on_main_thread(|| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    NSApplication::sharedApplication(mtm).deactivate();
+                }
+            });
+        }
     }
 }
 
@@ -987,7 +1019,9 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     {
-        builder = builder.plugin(tauri_nspanel::init());
+        builder = builder
+            .activate_ignoring_other_apps(false)
+            .plugin(tauri_nspanel::init());
     }
     if std::env::var_os("EYECARE_TEST").is_none() {
         // A second start only brings the running app to the front.
@@ -997,7 +1031,8 @@ pub fn run() {
             }
         }));
     }
-    let app = builder
+    #[allow(unused_mut)]
+    let mut app = builder
         .manage(AppState {
             bridge,
             child,
@@ -1031,7 +1066,7 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             {
-                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                begin_mac_activity();
                 let ae = detect_login_launch_ae();
                 let win_flag = detect_login_launch_session_window();
                 *login_detect_for_setup.lock().unwrap() = (ae, win_flag);
@@ -1061,6 +1096,9 @@ pub fn run() {
                     "win_close" => {
                         if let Some(win) = app.get_webview_window("main") {
                             let _ = win.hide();
+                        }
+                        if let Some(mtm) = MainThreadMarker::new() {
+                            NSApplication::sharedApplication(mtm).deactivate();
                         }
                     }
                     "app_quit" => {
@@ -1178,6 +1216,14 @@ pub fn run() {
         .expect("error while building tauri application");
 
     #[cfg(target_os = "macos")]
+    {
+        // Set Prohibited BEFORE app.run() so neither tao's launched() nor wry's
+        // initial hidden-webview creation can queue an activation on macOS.
+        // We switch to Accessory in RunEvent::Ready immediately afterward.
+        app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+    }
+
+    #[cfg(target_os = "macos")]
     let mut shown_at_ready = false;
 
     app.run(move |handle, event| match event {
@@ -1185,6 +1231,7 @@ pub fn run() {
         RunEvent::Ready => {
             if !shown_at_ready {
                 shown_at_ready = true;
+                let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 let ae_now = detect_login_launch_ae();
                 let mut guard = login_detect_for_run.lock().unwrap();
                 guard.0 = guard.0 || ae_now;
@@ -1192,6 +1239,8 @@ pub fn run() {
                 drop(guard);
                 if !quiet && !launched_at_login {
                     open_main(handle.clone());
+                } else if let Some(mtm) = MainThreadMarker::new() {
+                    NSApplication::sharedApplication(mtm).deactivate();
                 }
             }
         }
