@@ -131,7 +131,12 @@ class HeadlessController:
         self._ensure_desk_extensions()
         self.app_exe = "" if testing else os.environ.get("EYECARE_EXE", "")  # set by the desktop shell
         self.startup_error = ""
-        if self.live.c["startup"]:  # keeps the entry right after the app was moved
+        self.startup_status = "" if testing else os.environ.get("EYECARE_STARTUP_STATUS", "")
+        self.startup_disabled_externally = False
+        if sys.platform == "darwin":
+            if self.live.c["startup"] and self.startup_status and self.startup_status != "enabled":
+                self.startup_disabled_externally = True
+        elif self.live.c["startup"]:  # keeps the entry right after the app was moved
             self._set_startup(True)
 
         self.monitor = None
@@ -997,12 +1002,14 @@ class HeadlessController:
             return f"连续用眼 {_secs(m.u.streak)}，目前没有额外负担。"
         return f"连续用眼 {_secs(m.u.streak)}，每 {m.c['fixed_s'] // 60} 分钟提醒一次。"
 
-    @staticmethod
-    def _program(name):
-        """A program's file name as it is compared, "" when it cannot be one."""
-        app = str(name or "").strip().casefold()
-        if app and "." not in app:
-            app += ".exe"
+    def _program(self, name):
+        """A program's identifier as it is compared, "" when it cannot be one."""
+        if self.backend and hasattr(self.backend, "resolve_app_input"):
+            app = self.backend.resolve_app_input(name)
+        else:
+            app = str(name or "").strip().casefold()
+            if app and "." not in app:
+                app += ".exe"
         return "" if len(app) > 120 or app == OWN_EXE else app
 
     def perform(self, action, payload=None):
@@ -1192,7 +1199,7 @@ class HeadlessController:
                     self.camera_answer = ""  # switched on by hand: it opens now
                 if not new_c["camera_apps"]:
                     self.app_eyes = AppEyes()  # switched off means gone, not only hidden
-                if "startup" in updates:
+                if "startup" in updates and sys.platform != "darwin":
                     self._set_startup(new_c["startup"])
                 if not self.testing:
                     save(self.pref_path, new_c)
@@ -1200,6 +1207,19 @@ class HeadlessController:
                     self._remember_sound(new_c["sound_preset"])
                 self.persist()
                 return dict(ok=True)
+            elif action == "sync_startup":
+                status = str(p.get("status", ""))
+                error = str(p.get("error", ""))
+                self.startup_status = status
+                self.startup_error = error
+                if "startup" in p:
+                    new_c = deepcopy(m.c)
+                    new_c["startup"] = bool(p["startup"])
+                    m.change_settings(new_c)
+                    if not self.testing:
+                        save(self.pref_path, new_c)
+                self.startup_disabled_externally = bool(m.c["startup"] and status and status != "enabled")
+                return dict(ok=not error, startup_status=status, startup_error=error)
             # ---- Desk (Theme, Pomodoro, Todo, Quick Notes, Widget Customization) ----
             elif action == "desk_set_theme":
                 idx = int(p.get("theme", 0)) % THEMES
@@ -1466,6 +1486,10 @@ class HeadlessController:
                 scene_choices=CHOICES,
                 zones=zones(now.date()),
                 config=m.c,
+                platform="macos" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else sys.platform,
+                app_names=self.backend.app_names() if (self.backend and hasattr(self.backend, "app_names")) else {},
+                startup_status=self.startup_status,
+                startup_disabled_externally=self.startup_disabled_externally,
                 startup_error=self.startup_error,
                 sound_presets=[dict(code=k, label=v) for k, v in PRESET_LABELS],
                 last_toast=self.last_toast,
@@ -1517,7 +1541,8 @@ def make_handler(ctrl, token):
                 self._send_json(200, ctrl.state_snapshot())
             elif path == "/api/apps":
                 apps = ctrl.backend.open_apps() if ctrl.backend else []
-                self._send_json(200, dict(apps=apps))
+                names = ctrl.backend.app_names() if (ctrl.backend and hasattr(ctrl.backend, "app_names")) else {}
+                self._send_json(200, dict(apps=apps, names=names))
             else:
                 self._send_json(404, dict(error="not_found"))
 
