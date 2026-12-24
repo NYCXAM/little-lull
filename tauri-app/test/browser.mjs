@@ -7,7 +7,7 @@ import { extname, join, resolve } from "node:path";
 import { build } from "vite";
 
 const EDGE = ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(existsSync);
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
 export const hasBrowser = Boolean(EDGE);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,6 +38,7 @@ export async function launch({ site: withSite = false } = {}) {
   const sockets = [];
 
   return {
+    site,
     async page(width, height) {
       const target = await (await fetch(`${devtools}/json/new?about:blank`, { method: "PUT" })).json();
       const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -45,6 +46,7 @@ export async function launch({ site: withSite = false } = {}) {
       sockets.push(ws);
       const waiting = new Map();
       const errors = [];
+      const hears = [];
       let id = 0;
       let loaded;
       ws.onmessage = ({ data }) => {
@@ -52,7 +54,8 @@ export async function launch({ site: withSite = false } = {}) {
         if (m.id) waiting.get(m.id)(m.result || m.error);
         if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description);
         if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") errors.push(m.params.args.map((a) => a.value ?? a.description).join(" "));
-        if (m.method === "Page.loadEventFired") loaded();
+        if (m.method === "Page.loadEventFired") loaded?.();
+        hears.forEach((f) => f(m));
       };
       const send = (method, params = {}) => new Promise((r) => (waiting.set(++id, r), ws.send(JSON.stringify({ id, method, params }))));
       await send("Runtime.enable");
@@ -65,7 +68,8 @@ export async function launch({ site: withSite = false } = {}) {
       };
       const mouse = (type, x, y) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       return {
-        errors, run,
+        errors, run, send,
+        on: (method, f) => hears.push((m) => m.method === method && f(m.params)),
         size: (w, h) => send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }),
         async open(path) {
           const done = new Promise((r) => (loaded = r));

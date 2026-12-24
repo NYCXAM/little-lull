@@ -73,7 +73,19 @@ fn save_place(app: &tauri::AppHandle, last: &mut Option<SavedPlace>) {
     }
 }
 
+/// The Python that the installer puts next to the program, seen from the folder that holds `eyecare`.
+#[cfg(target_os = "windows")]
+const OWN_PYTHON: &str = "runtime/python.exe";
+#[cfg(not(target_os = "windows"))]
+const OWN_PYTHON: &str = "runtime/bin/python3";
+
 fn find_repo_root() -> PathBuf {
+    // Installed: everything lies next to the program, whatever folder it was started from.
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) {
+        if dir.join(OWN_PYTHON).exists() {
+            return dir;
+        }
+    }
     if let Ok(env_root) = std::env::var("EYECARE_ROOT") {
         let p = PathBuf::from(env_root);
         if p.join("eyecare").join("bridge.py").exists() {
@@ -109,6 +121,10 @@ fn find_repo_root() -> PathBuf {
 }
 
 fn find_python(root: &PathBuf) -> PathBuf {
+    let own = root.join(OWN_PYTHON);
+    if own.exists() {
+        return own;
+    }
     #[cfg(target_os = "windows")]
     let venv = root.join(".venv").join("Scripts").join("python.exe");
     #[cfg(not(target_os = "windows"))]

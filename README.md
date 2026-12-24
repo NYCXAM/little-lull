@@ -23,6 +23,7 @@ Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面
 | `tauri-app/src/i18n.js`、`en.js` | 英文。代码里照常写中文，显示时按 `en.js` 换成英文，后台拼出来的句子也一样；漏掉的由 `test/words.test.mjs` 找出来 |
 | `tauri-app/src/brand.js` | 软件的中英文名字，只在这里改（安装包里的初始名在 `tauri.conf.json`） |
 | `tauri-app/src-tauri` | 窗口、托盘、单实例、启动后台 |
+| `tools/installer` | 制作 Windows 安装包 |
 | `tools/scenes` | 训练场景识别用的样张和脚本 |
 | `tests`、`tauri-app/test` | 后台和界面的测试 |
 | `site` | 产品页的源文件，直接用应用里的风景和界面，文案在 `words.js`。在 `tauri-app` 里运行 `npm run site`，成品在 `site/dist`；`npm run site:view` 在本机打开看。地址后面加 `/zh/` 是中文，`/en/` 是英文，不加就按访客的语言跳转 |
@@ -42,6 +43,20 @@ npm run tauri build
 
 重新编译前先从托盘退出正在运行的程序。
 
+## 安装包
+
+~~~powershell
+py -3.13 tools/installer/build.py
+~~~
+
+要用 python.org 的 Python 3.13，它的运行文件会一起放进安装包，所以别人的电脑不需要装 Python、Node 或 Rust。
+成品在 `local/installer/release/out`，编译不会碰到正在运行的程序。加 `--test` 会做一个名字和编号都不同的测试版，可以和正式版同时装。
+
+- 只装给当前用户，不需要管理员权限，默认在 `%LOCALAPPDATA%\歇一会`。
+- 卸载时默认保留设置和统计；勾选“删除应用程序数据”才会一起删掉。开机自启的登记总会清掉。
+- 还没有签名，第一次运行时 Windows 会提示“未知发布者”。
+- 许可清单 `THIRD-PARTY-NOTICES.txt` 由 `tools/installer/notices.py` 生成，装好后在安装目录里。
+
 ## 测试
 
 ~~~powershell
@@ -54,9 +69,9 @@ npm test
 
 ## 隐私
 
-- 不联网。日出日落按时区在本机估算。
+- 不联网。日出日落按时区在本机估算。系统自带的浏览器组件（WebView2）本来会自己去连微软的配置服务，`tauri.conf.json` 里的启动参数让它只能访问本机。
 - 摄像头是可选功能，默认关闭。打开后，画面只在本机内存里分析，随即丢弃；距离、眨眼等读数也不记录。保存的只有校准结果。唯一的例外是“哪个应用最费眼”：它有单独的开关，默认关闭，只存每个应用的累计数字，可以随时清除。
-- 识别人脸用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)（Apache 2.0），模型随软件附带，不联网下载。
+- 识别人脸用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)（Apache 2.0），模型随软件附带，不联网下载。它自带的使用统计（不含画面）会发给 Google，软件里已经拦掉：摄像头窗口只能连接本机，`test/offline.test.mjs` 检查这一点。
 - 屏幕分析默认关闭，开启后画面在内存里变成数字就丢弃，不存截图，不识别文字，不读窗口标题。
 - 键鼠只统计次数和类别，不记录按了什么键。
 - 设置和统计保存在 `%LOCALAPPDATA%\AdaptiveEyeCare`。
