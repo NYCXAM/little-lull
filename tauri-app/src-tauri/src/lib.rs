@@ -138,8 +138,9 @@ fn detect_login_launch_ae() -> bool {
     }
 }
 
-/// Method 2: Check whether macOS launched this app shortly after the console user logged in,
-/// without activating it, while SMAppService.mainApp is enabled.
+/// Method 2: Check whether macOS launched this app shortly after the console user logged in
+/// (via `/dev/console` modification time, covering both reboot and logout->login, falling back
+/// to `NSProcessInfo.systemUptime`), without activating it, while `SMAppService.mainApp` is enabled.
 #[cfg(target_os = "macos")]
 fn detect_login_launch_session_window() -> bool {
     let (status, _) = sm_main_app_status();
@@ -150,10 +151,13 @@ fn detect_login_launch_session_window() -> bool {
     if active {
         return false;
     }
-    // Check console login timestamp via `who -u` / `stat /dev/console`? Even cleaner: POSIX utmpx (`stat` on console or `utmp` via libc).
-    // Checking /dev/console mtime/ctime isn't reliable across wake; use `stat` of Finder or loginwindow via ProcessInfo uptime vs boot.
-    // Querying `getutxent` would require libc crate; instead read `stat` on the current user's LaunchServices login record or
-    // check `NSProcessInfo.processInfo.systemUptime < 90.0` (recently booted) as Method 2 baseline.
+    if let Ok(meta) = std::fs::metadata("/dev/console") {
+        if let Ok(mtime) = meta.modified() {
+            if let Ok(age) = std::time::SystemTime::now().duration_since(mtime) {
+                return age.as_secs() < 90;
+            }
+        }
+    }
     let uptime_s: f64 = unsafe {
         if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
             let info: *mut AnyObject = msg_send![cls, processInfo];
