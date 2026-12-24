@@ -168,7 +168,7 @@ function mountCamera(body, kind, { note }) {
     if (!cells) return setHTML(body, `<div class="wm-sub">${camera?.on ? cameraLine(camera) : "摄像头功能没有启用，可以在设置里打开"}</div>`);
     setHTML(body, kind === "stack"
       ? cells.map(([k, v, , loud]) => `<div class="wm-row ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")
-      : `<div class="wm-cells">${cells.map(([k, v, , loud]) => `<div class="wm-cell ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
+      : `<div class="wm-cells is-fit">${cells.map(([k, v, , loud]) => `<div class="wm-cell ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
   };
 }
 

@@ -900,7 +900,7 @@ export const EN = {
   "偏少": "Rather few",
   "房间": "Room",
   "很暗": "Dark",
-  "够亮": "Bright enough",
+  "够亮": "Bright",
   "校准后显示": "Shown once calibrated",
   "在看": "Looking at",
   "{n} 厘米": "{n} cm",

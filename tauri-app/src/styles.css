@@ -1515,6 +1515,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .note-grip::after { content: ""; width: 34px; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.28; }
 .note-grip:hover::after { opacity: 0.7; }
 .wm-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.wm-cells.is-fit { grid-template-columns: repeat(4, auto); }
 .wm-cells.is-three { grid-template-columns: repeat(3, 1fr); }
 .wm-cells.is-grid { grid-template-columns: 1fr 1fr; }
 .wm-cell { min-width: 0; background: rgba(128, 128, 128, 0.12); border-radius: 8px; padding: 5px 6px 4px; }
