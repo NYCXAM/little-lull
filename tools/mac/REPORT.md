@@ -229,7 +229,7 @@
       ```
   - **C4（权限持久性）**：
     - 退出并重开：`CGPreflightScreenCaptureAccess() = true`，无需重新授权。
-    - 重新编译并以同一自签名证书 `EyeCare Dev` 重新签名后打开：`preflight_access = true`，无需重新授权（Designated Requirement 稳定）。
+    - 重新编译并以同一本地自签名代码签名证书重新签名后打开：`preflight_access = true`，无需重新授权（Designated Requirement 稳定）。
     - 重启电脑后再打开：未测（见第 5 节）。
   - **C5（拒绝权限降级）**：
     - 用户在系统设置关闭 `EyeCareLab` 录屏开关后再次点击采集，助手立即返回 `status="denied", preflight_access=false`，系统原始错误：

@@ -2,7 +2,7 @@
 # Build, assemble, and code-sign EyeCareLab.app from a clean clone.
 #
 # Required environment variable:
-#   SIGN_IDENTITY   Code signing identity in login keychain (e.g. "EyeCare Dev")
+#   SIGN_IDENTITY   Code signing identity in login keychain (required, not stored in repo)
 #
 # Optional environment variables:
 #   PYTHON_STANDALONE_TAR  Path to a python-build-standalone 3.13 arm64 tarball to bundle inside .app
@@ -23,7 +23,7 @@ PY_ENTITLEMENTS="$LAB_DIR/src-tauri/python-entitlements.plist"
 
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   echo "ERROR: SIGN_IDENTITY environment variable is required (not stored in repository)." >&2
-  echo "Example: SIGN_IDENTITY=\"EyeCare Dev\" ./tools/mac/build.sh" >&2
+  echo "Example: SIGN_IDENTITY=\"<your-signing-identity>\" ./tools/mac/build.sh" >&2
   exit 1
 fi
 
