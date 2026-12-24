@@ -58,6 +58,5 @@ export function openVista(getState, save, onClose) {
   document.body.append(host);
   draw();
   host.focus();
-  // Follow the clock, and make way when a break starts.
-  timer = setInterval(() => (getState()?.live.rest ? close() : draw()), 20000);
+  timer = setInterval(draw, 20000); // follow the clock; the main page closes this when a break starts
 }

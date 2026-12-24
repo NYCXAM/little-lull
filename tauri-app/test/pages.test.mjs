@@ -436,6 +436,36 @@ test("pages", opts, async (t) => {
     }
   });
 
+  await t.test("a break brings its countdown into view from anywhere", async () => {
+    const page = await browser.page(1100, 560);
+    const seen = `(() => { const r = document.querySelector(".rest-clock")?.getBoundingClientRect(); return Boolean(r?.width) && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className === "rest-clock"; })()`;
+    const start = `document.getElementById("btn-start-rest").click()`; // the reminder and the widget reach this page as the same change of state
+    const from = {
+      settings: `document.querySelector('[data-nav="settings"]').click()`,
+      analytics: `document.querySelector('[data-nav="analytics"]').click()`,
+      "further down": `document.querySelector(".view-scroll").scrollTop = 9999`,
+      "the full view": `document.getElementById("hero-vista").click()`,
+    };
+    for (const layout of ["even", "view", "immerse"]) {
+      for (const [name, go] of Object.entries(from)) {
+        await page.open("index.html?theme=4&view=settings");
+        await page.run(`document.querySelector('[data-layout-pick="${layout}"]').click()`);
+        await sleep(100);
+        await page.run(`document.querySelector('[data-nav="main"]').click()`);
+        await page.run(go);
+        await sleep(100);
+        if (name !== "further down") assert.equal(await page.run(seen), false);
+        await page.run(start);
+        await sleep(500);
+        assert.equal(await page.run(seen), true, `${layout}, from ${name}`);
+      }
+    }
+    await page.run(`document.querySelector('[data-nav="settings"]').click()`);
+    await sleep(1300);
+    assert.equal(await page.run(`document.getElementById("view-settings").classList.contains("hidden")`), false, "during the break other pages stay open");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("theme changes leave nothing behind", async () => {
     const page = await browser.page(1280, 860);
     await page.open("index.html?theme=1&view=settings");

@@ -1861,6 +1861,16 @@ function showOnly(view) {
   for (const id of ["main", "analytics", "settings"]) document.getElementById(`view-${id}`).classList.toggle("hidden", id !== view);
 }
 
+/** A break began, here, on the reminder or on the widget: its countdown comes into view, whatever was open or scrolled to. */
+function showRest() {
+  document.querySelector(".vista-view [data-close]")?.click();
+  if (ui.view !== "main") {
+    showOnly((ui.view = "main"));
+    replay(document.getElementById("view-main"), "view-enter");
+  }
+  document.querySelector(".view-scroll").scrollTop = 0;
+}
+
 /** What was on show before the page loaded again for another language: page, tour step, scroll, colours. Read once. */
 function takeBack() {
   try {
@@ -2031,6 +2041,9 @@ function revealFrom(ev, update) {
 function applyState(state) {
   if (!state || followLang(state.config)) return;
   ui.state = state;
+  const resting = Boolean(state.live.rest);
+  if (resting && ui.resting === false) showRest(); // only as it begins: during a break every page can be opened
+  ui.resting = resting;
   const theme = themeId(state.desk?.theme);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
