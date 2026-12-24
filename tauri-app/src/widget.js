@@ -4,11 +4,11 @@
  * patched every second, so resizing or reordering never restarts the animations.
  */
 import { limitFrames } from "./frames.js";
-import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, onPeer } from "./api.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, onPeer, startTicker } from "./api.js";
 import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
-import { fmtClock, themeId } from "./format.js";
+import { fmtClock, isMac, themeId } from "./format.js";
 import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
 import { shadeLike } from "./shade.js";
@@ -228,7 +228,8 @@ function patchEditor(desk, attached) {
   $("widget-stage").classList.toggle("is-editing", st.editing);
   $("w-hover-bar").classList.toggle("hidden", st.editing);
   if (!st.editing) return;
-  const chips = say(Object.keys(MODULES)
+  const available = Object.keys(MODULES).filter((k) => !isMac(st.state) || k !== "camera");
+  const chips = say(available
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
     .join(""));
   if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;
@@ -394,7 +395,8 @@ async function boot() {
   if (params.has("scale")) await performAction("desk_widget_config", { scale: Number(params.get("scale")) });
   if (params.has("attach")) await performAction("desk_widget_config", { widget_modules: params.get("attach").split(",") });
   st.editing = params.has("edit");
-  render(await fetchState());
+  const initial = await fetchState();
+  render(initial);
 
   const refresh = async () => render(await fetchState());
   onPeer((msg) => {
@@ -407,7 +409,7 @@ async function boot() {
     }
   });
   window.addEventListener("resize", syncWindowSize);
-  setInterval(refresh, 1000);
+  startTicker(refresh, 1000, isMac(initial));
 }
 
 boot();

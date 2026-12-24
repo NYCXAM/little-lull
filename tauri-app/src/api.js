@@ -11,6 +11,7 @@ let _tauriInvoke = null;
 let _bridge = { port: 0, token: "", ready: false, baseUrl: "" };
 let _demoState = null;
 let _lastState = null;
+let _appNames = {};
 
 async function getTauriInvoke() {
   if (_tauriInvoke !== null) return _tauriInvoke;
@@ -108,10 +109,39 @@ export async function fetchOpenApps() {
     const res = await fetch(`${_bridge.baseUrl}/api/apps`, { headers: headers() });
     if (!res.ok) return [];
     const data = await res.json();
+    if (data.names && typeof data.names === "object") _appNames = { ..._appNames, ...data.names };
     return data.apps || [];
   } catch {
     return [];
   }
+}
+
+export function knownAppNames(state) {
+  return { ..._appNames, ...(state?.app_names || {}) };
+}
+
+/**
+ * 1-second ticker. On macOS WKWebView, hidden pages throttle page-level setInterval;
+ * a Web Worker timer keeps reminder cards, countdowns, and widget clocks on schedule.
+ */
+export function startTicker(fn, ms = 1000, useWorker = false) {
+  const disableWorker = typeof location !== "undefined" && new URLSearchParams(location.search).has("noworker");
+  if (useWorker && !disableWorker && typeof Worker !== "undefined" && typeof Blob !== "undefined") {
+    try {
+      const src = `setInterval(() => postMessage(0), ${Number(ms) || 1000});`;
+      const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      const worker = new Worker(url);
+      worker.onmessage = () => fn();
+      return () => {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+      };
+    } catch {
+      // Fall back to standard setInterval if Worker is unavailable.
+    }
+  }
+  const id = setInterval(fn, ms);
+  return () => clearInterval(id);
 }
 
 /** One second of the camera, in numbers (eye.js). The answer says whether it may stay open; null when nobody answers. */
