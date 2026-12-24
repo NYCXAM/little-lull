@@ -85,6 +85,8 @@ def make_stage(stage):
     (stage / "native").mkdir()
     for name in ("capture.exe", "input.dll"):
         shutil.copy2(ROOT / "native" / name, stage / "native")
+    for name in ("LICENSE", "LICENSE-EXCEPTION.md"):
+        shutil.copy2(ROOT / name, stage)
     count, missing = notices.write(stage / "THIRD-PARTY-NOTICES.txt", ROOT, PYTHON)
     print(f"{count} components in the notices; without a text of their own: {', '.join(missing) or 'none'}")
     # The backend must come up with nothing but what is in the package.

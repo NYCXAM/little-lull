@@ -1,78 +1,199 @@
-# 歇一会
+<div align="center">
 
-Windows 桌面护眼助手，个人使用优先。它根据用眼时长、画面和键鼠操作估算负担，等你有空当时再提醒休息。估算不是医学测量。
+# Little Lull
 
-## 运行
+**An eye-care companion for the Windows desktop that waits for a good moment before it suggests a break.**
 
-双击 `启动Tauri版.cmd`。关闭窗口后它留在托盘，左键打开主页，右键可以显示摆件或退出。
-“设置 → 启动与氛围”里可以打开开机自启。自启时只出现托盘图标，上次开着的摆件会回到原来的位置。
+English · [简体中文](README.zh-CN.md)
 
-“设置 → 主页布局”有五种：沉浸、赏景、宽景、均衡、信息。沉浸模式只留景色和时间，点一下画面看全部，再点一下画面、按 Esc 或离开软件 10 秒就收起。
+</div>
 
-第一次打开会有一个八步的新手教程，每一步直接在界面上设好；以后在“设置”最上面可以再看一遍。中文和英文也在那里切换。
+![The home page: time until the next break, what the screen looks like now, a focus timer, a to-do list and the desktop widget](docs/images/en/main.webp)
 
-## 目录
+Most break reminders go off on a fixed schedule, often in the middle of a sentence or a match. Little Lull estimates how much work your eyes have done, then waits until you stop typing, switch windows or pause a video before it says anything. Everything is worked out on your own computer.
 
-| 目录 | 内容 |
-| --- | --- |
-| `eyecare/core` | 计时、负担估算、场景识别、休息推荐、统计。不依赖 Windows |
-| `eyecare/platforms/windows` | 前台窗口、键鼠、画面、显示器亮度、调暗屏幕、自启 |
-| `eyecare/bridge.py` | 后台进程，只在本机 127.0.0.1 上给界面提供数据 |
-| `native` | 两个 C++ 小程序：`capture.exe` 把画面变成数字，`input.dll` 统计键鼠次数 |
-| `tauri-app/src` | 界面、桌面摆件、提醒卡片。风景和动物在 `scenes`，日夜和换景在 `sky.js`，昼夜配色在 `shade.js` 和 `shades.css` |
-| `tauri-app/src/i18n.js`、`en.js` | 英文。代码里照常写中文，显示时按 `en.js` 换成英文，后台拼出来的句子也一样；漏掉的由 `test/words.test.mjs` 找出来 |
-| `tauri-app/src/brand.js` | 软件的中英文名字，只在这里改（安装包里的初始名在 `tauri.conf.json`） |
-| `tauri-app/src-tauri` | 窗口、托盘、单实例、启动后台 |
-| `tools/installer` | 制作 Windows 安装包 |
-| `tools/scenes` | 训练场景识别用的样张和脚本 |
-| `tests`、`tauri-app/test` | 后台和界面的测试 |
-| `site` | 产品页的源文件，直接用应用里的风景和界面，文案在 `words.js`。在 `tauri-app` 里运行 `npm run site`，成品在 `site/dist`；`npm run site:view` 在本机打开看。地址后面加 `/zh/` 是中文，`/en/` 是英文，不加就按访客的语言跳转 |
-| `docs/DEVELOPMENT_BRIEF.md` | 最初的设想 |
+It is a personal project. The estimate is a rough guide, **not a medical measurement** ([disclaimer](#disclaimer)).
 
-## 编译
+<!-- WEBSITE: once the product page is online, add here: "[Try the interface in your browser](https://…) with sample data." -->
 
-需要 Python 3.13、Visual Studio C++ 生成工具、Rust 和 Node.js。程序运行只用 Python 标准库。
+[Features](#features) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
 
-~~~powershell
-python -m venv .venv
+## Features
+
+<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another, Later and Ignore">
+
+**Reminders that fit in**
+- The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
+- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it.
+- During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
+- If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
+- For each app you can turn off reminders, screen analysis, dimming or the camera.
+
+**It can tell what you are doing** (optional)
+- With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
+- It can slowly dim the screen in the evening or when your eyes are tired, never beyond the limit you set.
+
+**A nice place to sit**
+- Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
+- The desktop widget shows the time left. Hang other cards below it: focus timer, to-do list, notes, live readings, today's totals.
+- Five layouts for the home page, from a full-window landscape to all the numbers at once.
+
+**Tools and statistics**
+- A focus timer from 5 to 180 minutes, a to-do list and quick notes.
+- Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
+- English and Chinese. Switching takes effect at once.
+
+<table>
+<tr>
+<td width="41%"><img src="docs/images/en/immerse.webp" alt="The immersive layout: a record player by the window at sunset"></td>
+<td width="41%"><img src="docs/images/en/stats.webp" alt="The statistics page: a timeline and screen time by the hour"></td>
+<td width="18%"><img src="docs/images/en/widget.webp" alt="The desktop widget: a log cabin showing 16:03, with the camera readings below"></td>
+</tr>
+<tr>
+<td align="center">The immersive layout, one of five</td>
+<td align="center">Statistics and timeline</td>
+<td align="center">The desktop widget with one card</td>
+</tr>
+</table>
+
+<sub>All pictures show sample data.</sub>
+
+## Install
+
+You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is planned; work on it has not started.
+
+1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 16 MB.
+2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
+3. Follow the installer. It installs for your user account only, needs no administrator rights, and needs no Python or other tools.
+
+If Windows does not offer **Run anyway**:
+- **Smart App Control** is probably on. It blocks unsigned apps and has [no exception for a single app](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). Turning it off lowers the protection of the whole computer, so I do not recommend doing that just for this app.
+- On a work or school computer, the administrator may have blocked unsigned apps.
+
+Only download the installer from this repository's Releases page. To check your copy, compare its SHA-256 with the one on that page:
+
+```powershell
+Get-FileHash .\*-setup.exe
+```
+
+The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft.
+
+**Updating:** the app does not look for updates. Download the newer installer and run it; your settings and statistics stay.
+
+**Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data.
+
+## First setup
+
+A tour of about a minute opens the first time. Every choice takes effect at once, and you can leave it at any point.
+
+1. **Language and theme.**
+2. **How often to rest.** Choose 20 to 60 minutes between breaks, and how long a break may be.
+3. **Screen analysis.** Off until you turn it on. Without it, the app uses only time, keyboard and mouse activity.
+4. **Camera.** Off until you turn it on. See [below](#the-camera-is-optional).
+5. **Focus timer, to-do list, desktop widget, sounds.** Also whether to start with Windows.
+
+After that:
+- Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit.
+- Rested already? Click **Just rested** and the time starts over.
+- It got wrong what you are doing? Pick the right one under **Wrong?**.
+- Reminders are unwelcome in one app? Go to **Settings → Apps**.
+- The tour can be opened again from **Settings → Take the tour**.
+
+## The camera is optional
+
+Everything else works without it. With the camera on, the reminders have more to go by:
+
+| | Without the camera | With the camera |
+| --- | --- | --- |
+| When to suggest a break | Time, keyboard and mouse, and the screen if you allow it | Also blinks, distance and room light, which make up 40% at most |
+| Leaving your seat | Counts only after a while without input | The timer pauses after about 20 seconds, and it asks when you come back |
+| Reading without touching anything | May be taken for being away | It sees you and keeps timing |
+| A second screen | Only the screen you are working on is analysed | It follows the screen you are looking at, if screen analysis is on |
+| Automatic dimming | Goes by time, screen and eye strain | Also by how dark the room really is |
+| Too close, text too small, room too dark | Cannot tell | Can tell you |
+
+![The camera page in the settings, with a drawing that explains each reading](docs/images/en/camera.webp)
+
+Calibrate it once after turning it on, which takes about a minute. Distance, room light and the second screen are unreliable before that. Each camera keeps its own calibration.
+
+## Privacy
+
+- **No connections.** The app sends nothing and has no account, no ads and no usage statistics.
+- **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
+- **The camera is off by default.** Pictures are analysed in memory and dropped. Distance and blinks are not recorded. Only the calibration is saved. If you separately turn on "Which app is hardest on your eyes", totals for each app are saved too, and you can clear them at any time.
+- **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
+- **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
+
+For those who want to check: faces are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose model ships with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json).
+
+## Known limits
+
+- Developed and tested on one Windows 11 computer. The installer has not been tried on a freshly installed computer yet.
+- Eye strain is an estimate from time, input, screen and camera. Two people with the same numbers may feel quite different.
+- Blinks are undercounted when you look down at the keyboard or sit in front of a bright window. They are not counted while you look at a second screen.
+- Built-in laptop cameras have not been tested with a real laptop.
+- Dimming affects all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it.
+
+Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows you use. Check screenshots for private content first.
+
+## Disclaimer
+
+Little Lull is not a medical device. It does not diagnose, treat or prevent any condition, and its numbers are not medical measurements. If your eyes hurt, your sight changes or discomfort does not go away, see an eye doctor.
+
+The software is provided as is, without warranty of any kind, and you use it at your own risk. The installer is not code-signed, so Windows cannot confirm who published it. If you would rather not run it, you can read the code and [build it yourself](#build-from-source).
+
+## Build from source
+
+You need Windows 11, [Python 3.13 from python.org](https://www.python.org/downloads/), [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with C++, [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/). The backend uses Python's standard library only.
+
+```powershell
+git clone https://github.com/NYCXAM/little-lull.git
+cd little-lull
+py -3.13 -m venv .venv
 .\native\build.cmd
 cd tauri-app
 npm install
 npm run tauri build
-~~~
+```
 
-重新编译前先从托盘退出正在运行的程序。
+Then double-click `启动Tauri版.cmd` ("start the Tauri version") in the main folder. Quit a running copy from the tray before you build again.
 
-## 安装包
+**Tests.** The interface tests open a hidden Edge and close it when they are done.
 
-~~~powershell
-py -3.13 tools/installer/build.py
-~~~
-
-要用 python.org 的 Python 3.13，它的运行文件会一起放进安装包，所以别人的电脑不需要装 Python、Node 或 Rust。
-成品在 `local/installer/release/out`，编译不会碰到正在运行的程序。加 `--test` 会做一个名字和编号都不同的测试版，可以和正式版同时装。
-
-- 只装给当前用户，不需要管理员权限，默认在 `%LOCALAPPDATA%\歇一会`。
-- 卸载时默认保留设置和统计；勾选“删除应用程序数据”才会一起删掉。开机自启的登记总会清掉。
-- 还没有签名，第一次运行时 Windows 会提示“未知发布者”。
-- 许可清单 `THIRD-PARTY-NOTICES.txt` 由 `tools/installer/notices.py` 生成，装好后在安装目录里。
-
-## 测试
-
-~~~powershell
+```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -t .
 cd tauri-app
 npm test
-~~~
+```
 
-界面测试会在后台打开一个隐藏的 Edge，约一分钟，结束后自动关闭。
+**Installer.** The result is in `local/installer/release/out`. With `--test` it builds a copy with another name that can be installed next to the real one.
 
-## 隐私
+```powershell
+py -3.13 tools/installer/build.py
+```
 
-- 不联网。日出日落按时区在本机估算。系统自带的浏览器组件（WebView2）本来会自己去连微软的配置服务，`tauri.conf.json` 里的启动参数让它只能访问本机。
-- 摄像头是可选功能，默认关闭。打开后，画面只在本机内存里分析，随即丢弃；距离、眨眼等读数也不记录。保存的只有校准结果。唯一的例外是“哪个应用最费眼”：它有单独的开关，默认关闭，只存每个应用的累计数字，可以随时清除。
-- 识别人脸用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)（Apache 2.0），模型随软件附带，不联网下载。它自带的使用统计（不含画面）会发给 Google，软件里已经拦掉：摄像头窗口只能连接本机，`test/offline.test.mjs` 检查这一点。
-- 屏幕分析默认关闭，开启后画面在内存里变成数字就丢弃，不存截图，不识别文字，不读窗口标题。
-- 键鼠只统计次数和类别，不记录按了什么键。
-- 设置和统计保存在 `%LOCALAPPDATA%\AdaptiveEyeCare`。
-- 在 `native` 目录放一个名为 `STOP` 的文件，可以立即停止屏幕分析。
+<details>
+<summary>Where things are</summary>
+
+| Folder | What it holds |
+| --- | --- |
+| `eyecare/core` | Timing, estimate, activity recognition, suggestions and statistics. Does not depend on Windows |
+| `eyecare/platforms/windows` | Foreground window, input, screen, brightness, dimming, start with Windows |
+| `eyecare/bridge.py` | The background process. Serves the interface on 127.0.0.1 only |
+| `native` | Two C++ helpers: `capture.exe` turns the screen into numbers, `input.dll` counts input |
+| `tauri-app/src` | Interface, desktop widget and reminder card. Landscapes and animals are in `scenes` |
+| `tauri-app/src/en.js` | The English texts. The code is written with Chinese texts, which are replaced when shown; `test/words.test.mjs` finds missing ones |
+| `tauri-app/src/brand.js` | The product's name and the address of this repository |
+| `tauri-app/src-tauri` | Windows, tray, starting the background process |
+| `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it |
+| `tools/installer` | Makes the installer and the list of third-party licences |
+| `tools/readme` | Takes the pictures on this page, with sample data |
+| `tests`, `tauri-app/test` | Tests |
+
+A file named `STOP` in the `native` folder stops screen analysis at once.
+
+</details>
+
+## License
+
+[GPL-3.0](LICENSE), version 3 only, with [an extra permission](LICENSE-EXCEPTION.md) for two Microsoft components that are linked in. You may use, change and share it; if you distribute a changed version, its source has to be available under the same licence. The licences of the components it contains are listed in `THIRD-PARTY-NOTICES.txt` in the installation folder.

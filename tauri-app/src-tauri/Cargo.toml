@@ -3,6 +3,7 @@ name = "adaptive-eye-care"
 version = "2.0.0"
 description = "Adaptive Eye Care Assistant"
 authors = ["Adaptive Eye Care"]
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]
