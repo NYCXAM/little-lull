@@ -131,8 +131,15 @@ export function startTicker(fn, ms = 1000, useWorker = false) {
       const src = `setInterval(() => postMessage(0), ${Number(ms) || 1000});`;
       const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
       const worker = new Worker(url);
+      let fallbackId = null;
       worker.onmessage = () => fn();
+      worker.onerror = () => {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+        if (fallbackId === null) fallbackId = setInterval(fn, ms);
+      };
       return () => {
+        if (fallbackId !== null) clearInterval(fallbackId);
         worker.terminate();
         URL.revokeObjectURL(url);
       };
