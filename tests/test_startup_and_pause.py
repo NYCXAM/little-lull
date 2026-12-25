@@ -117,17 +117,22 @@ class LifetimeTests(unittest.TestCase):
         self.assertEqual(startup_command(r"C:\My Apps\eye.exe"), r'"C:\My Apps\eye.exe" --tray')
 
     def test_bridge_ends_with_its_shell(self):
-        env = os.environ | {"PYTHONUTF8": "1"}
-        p = subprocess.Popen([sys.executable, "-m", "eyecare.bridge", "--demo", "--attached"], cwd=ROOT.parent, env=env,
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        try:
-            self.assertTrue(p.stdout.readline())
-            p.stdin.close()
-            p.wait(12)
-        finally:
-            if p.poll() is None:
-                p.kill()
-            p.stdout.close()
+        with tempfile.TemporaryDirectory() as folder:
+            env = os.environ | {
+                "PYTHONUTF8": "1",
+                "EYECARE_DATA": folder,
+                "LOCALAPPDATA": folder,
+            }
+            p = subprocess.Popen([sys.executable, "-m", "eyecare.bridge", "--demo", "--attached"], cwd=ROOT.parent, env=env,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                self.assertTrue(p.stdout.readline())
+                p.stdin.close()
+                p.wait(12)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                p.stdout.close()
 
 
 if __name__ == "__main__":
