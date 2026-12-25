@@ -18,6 +18,7 @@ struct WindowSnapshot: Codable {
     let front_bundle_id: String
     let front_app_name: String
     let front_pid: Int32
+    let front_is_game: Bool
     let window_id: UInt32?
     let window_bounds: RectBox?
     let window_mode: String
@@ -34,6 +35,7 @@ struct WindowSnapshot: Codable {
     let session_active: Bool
     let on_console: Bool?
     let open_apps: [OpenAppInfo]
+    let game_bundles: [String]
 }
 
 /// Observes foreground app, window geometry/fullscreen mode, lock/sleep state, and apps with visible windows.
@@ -53,6 +55,18 @@ final class WindowProbe {
     private var workspaceSystemSleeping = false
     private var workspaceSessionActive = true
     private var distScreenLockedUndoc = false
+    private var gameCategoryCache: [URL: Bool] = [:]
+
+    private func isGameApp(_ app: NSRunningApplication?) -> Bool {
+        guard let url = app?.bundleURL else { return false }
+        if let cached = gameCategoryCache[url] {
+            return cached
+        }
+        let cat = Bundle(url: url)?.infoDictionary?["LSApplicationCategoryType"] as? String
+        let isGame = (cat == "public.app-category.games")
+        gameCategoryCache[url] = isGame
+        return isGame
+    }
 
     init() {
         let ws = NSWorkspace.shared.notificationCenter
@@ -143,9 +157,14 @@ final class WindowProbe {
 
         // Cache PID -> NSRunningApplication for this tick so every window is identified by bundle ID, never localized name.
         var appByPid: [Int32: NSRunningApplication] = [:]
+        var gameBundleSet = Set<String>()
         for app in NSWorkspace.shared.runningApplications {
             appByPid[app.processIdentifier] = app
+            if isGameApp(app), let bid = app.bundleIdentifier, !bid.isEmpty {
+                gameBundleSet.insert(bid)
+            }
         }
+        let frontIsGame = isGameApp(front)
         func runningApp(for pid: Int32) -> NSRunningApplication? {
             if let cached = appByPid[pid] {
                 return cached
@@ -272,6 +291,7 @@ final class WindowProbe {
             front_bundle_id: frontBundle,
             front_app_name: frontName,
             front_pid: frontPid,
+            front_is_game: frontIsGame,
             window_id: frontWinID,
             window_bounds: frontBounds,
             window_mode: mode,
@@ -287,7 +307,8 @@ final class WindowProbe {
             screen_asleep: flags.screenAsleep,
             session_active: flags.sessionActive,
             on_console: flags.onConsole,
-            open_apps: openApps
+            open_apps: openApps,
+            game_bundles: gameBundleSet.sorted()
         )
     }
 

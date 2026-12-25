@@ -101,8 +101,8 @@ def parse_window_info(tick: dict[str, Any]) -> WindowInfo | None:
     mode = str(win.get("window_mode") or "none")
     # Split View fullscreen is NOT full; productivity apps in native fullscreen report full=False.
     full = (mode == "fullscreen") and not suppress_fullscreen(exe)
-    scale = float(win.get("screen_scale") or 1.0)
-    dpi = max(72, int(round(96.0 * scale)))
+    # ScreenCaptureKit captures at 1x logical point dimensions, so report dpi=96
+    # to prevent logical_height() from dividing line height by the Retina scale twice.
     primary = bool(win.get("screen_primary", True))
     raw_pointer = win.get("pointer_primary")
     pointer = bool(raw_pointer) if isinstance(raw_pointer, bool) else None
@@ -114,7 +114,7 @@ def parse_window_info(tick: dict[str, Any]) -> WindowInfo | None:
         window_id=int(wid),
         full=full,
         confined=False,
-        dpi=dpi,
+        dpi=96,
         pitch=0,
         primary=primary,
         pointer=pointer,
@@ -187,6 +187,8 @@ class HelperClient:
         self._closed_generation: int = 0
         self._reader_alive: bool = False
         self._app_names: dict[str, str] = dict(DEFAULT_DISPLAY_NAMES)
+        self._game_apps: set[str] = set()
+        self._game_bundles: set[str] = set()
 
     def start(self) -> None:
         with self._cond:
@@ -254,6 +256,24 @@ class HelperClient:
                 cid = canonical_app_id(bid)
                 if cid and cid != OWN_EXE and name:
                     self._app_names[cid] = name
+            games_raw = win.get("game_bundles")
+            if isinstance(games_raw, list):
+                game_bundles = {str(b).strip().casefold() for b in games_raw if str(b).strip()}
+                game_apps = {canonical_app_id(b) for b in game_bundles}
+                if front_bid and win.get("front_is_game"):
+                    fb_low = front_bid.strip().casefold()
+                    game_bundles.add(fb_low)
+                    game_apps.add(canonical_app_id(fb_low))
+                game_apps.discard("")
+                game_apps.discard(OWN_EXE)
+                self._game_bundles = game_bundles
+                self._game_apps = game_apps
+            elif front_bid and win.get("front_is_game"):
+                fb_low = front_bid.strip().casefold()
+                cid = canonical_app_id(fb_low)
+                if cid and cid != OWN_EXE:
+                    self._game_bundles.add(fb_low)
+                    self._game_apps.add(cid)
             self._cond.notify_all()
 
     def stop(self) -> None:
@@ -384,12 +404,27 @@ class HelperClient:
             apps.add(fg)
         return apps
 
+    def is_game_app(self, exe: str) -> bool:
+        key = canonical_app_id(exe)
+        if not key:
+            return False
+        with self._cond:
+            if key in self._game_apps:
+                return True
+            win = (self._latest or {}).get("window") or {}
+            if win.get("front_is_game") and canonical_app_id(win.get("front_bundle_id") or "") == key:
+                return True
+            return False
+
+    def detected_game_bundles(self) -> set[str]:
+        with self._cond:
+            return set(self._game_bundles)
+
     def owner_of(self, window_id: int) -> tuple[str, int]:
         tick, stale = self.latest()
         if stale or tick is None:
             return "", 96
         win = tick.get("window") or {}
         if win.get("window_id") == window_id:
-            scale = float(win.get("screen_scale") or 1.0)
-            return canonical_app_id(win.get("front_bundle_id") or ""), max(72, int(round(96.0 * scale)))
+            return canonical_app_id(win.get("front_bundle_id") or ""), 96
         return "", 96

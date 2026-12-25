@@ -230,6 +230,26 @@ def canonical_app_id(bundle_id: str) -> str:
     return BUNDLE_TO_CANONICAL.get(key, key)
 
 
+CANONICAL_TO_BUNDLES: dict[str, set[str]] = {}
+for _bid, _cid in BUNDLE_TO_CANONICAL.items():
+    CANONICAL_TO_BUNDLES.setdefault(_cid, set()).add(_bid)
+
+
+def bundle_ids_for_canonical(app_id: str) -> set[str]:
+    """Expand a canonical app ID (e.g. 'code.exe') back to all matching lowercase macOS bundle IDs."""
+    key = str(app_id or "").strip().casefold()
+    if not key:
+        return set()
+    mapped = CANONICAL_TO_BUNDLES.get(key)
+    if mapped:
+        return set(mapped)
+    # Also accept a bundle ID passed directly (or mapped via canonical_app_id)
+    canon = BUNDLE_TO_CANONICAL.get(key)
+    if canon and canon in CANONICAL_TO_BUNDLES:
+        return set(CANONICAL_TO_BUNDLES[canon]) | {key}
+    return {key}
+
+
 def suppress_fullscreen(app_id: str) -> bool:
     """Whether macOS native fullscreen for this app should report full=False to core."""
     key = canonical_app_id(app_id)

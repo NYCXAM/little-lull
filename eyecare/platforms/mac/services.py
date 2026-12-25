@@ -6,29 +6,21 @@ from pathlib import Path
 from eyecare.platforms import Availability, WindowInfo
 from . import DATA, data_dir
 from .apps import BROWSERS, canonical_app_id
+from .capture import CAPTURE_HELP, Monitor as _BaseMonitor, capture_stopped
 from .helper import HelperClient, parse_sample
 from .timezones import time_zone
-
-CAPTURE_HELP = "Mac 版还不支持画面分析"
 
 _client = HelperClient()
 _locks: dict[str, object] = {}
 
 
-class Monitor:
-    """Screen capture is not implemented in Phase 2."""
+def Monitor(config, seconds: int = 0, beside: bool = False):
+    return _BaseMonitor(config, seconds=seconds, beside=beside, detected_games=_client.detected_game_bundles)
 
-    def __init__(self, config, beside: bool = False):
-        raise OSError(CAPTURE_HELP)
 
-    def running(self) -> bool:
-        return False
-
-    def sample(self, window_id: int | None = None):
-        return 0.0, None, CAPTURE_HELP
-
-    def close(self) -> None:
-        return None
+def is_game_app(exe: str) -> bool:
+    """Mac-specific LSApplicationCategoryType == public.app-category.games detector."""
+    return _client.is_game_app(exe)
 
 
 class Backlight:
@@ -166,10 +158,6 @@ def input_session(client: HelperClient | None = None):
         yield read_sample
     finally:
         c.stop()
-
-
-def capture_stopped() -> bool:
-    return False
 
 
 def count_game_keys(on: bool) -> None:

@@ -85,8 +85,20 @@ final class HelperRunner: NSObject {
     }
 }
 
+let cliArgs = CommandLine.arguments
+if cliArgs.contains("--fixtures") {
+    let code = FixturesRunner.run()
+    exit(code)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
-let runner = HelperRunner()
-runner.start()
-app.run()
+if cliArgs.contains("--capture") {
+    let captureRunner = CaptureRunner()
+    captureRunner.start()
+    app.run()
+} else {
+    let runner = HelperRunner()
+    runner.start()
+    app.run()
+}
