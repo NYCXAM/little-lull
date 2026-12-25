@@ -1,4 +1,5 @@
 """Cross-platform unit tests for the macOS desktop adapter using fake helper output."""
+from datetime import datetime, timedelta
 import io
 import json
 import os
@@ -10,12 +11,15 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import MagicMock
 
 from eyecare.core.daylight import NEAR, ZONES
 from eyecare.core.inputs import Summary
-from eyecare.bridge import OWN_EXE
-from eyecare.platforms import Availability
-from eyecare.platforms.mac import apps, helper, services, timezones
+from eyecare.core.live import defaults
+from eyecare.core.vision import REASONS
+from eyecare.bridge import OWN_EXE, HeadlessController
+from eyecare.platforms import Availability, WindowInfo
+from eyecare.platforms.mac import apps, capture, helper, services, timezones
 
 
 def _tick(
@@ -143,6 +147,13 @@ class MacAppMappingTests(unittest.TestCase):
         self.assertIn("com.apple.safari", services.BROWSERS)
         self.assertEqual(apps.canonical_app_id("com.example.CustomApp"), "com.example.customapp")
         self.assertEqual(apps.canonical_app_id(""), "")
+        # Reverse canonical -> all matching bundle IDs (case-insensitive)
+        self.assertEqual(
+            apps.bundle_ids_for_canonical("CODE.EXE"),
+            {"com.microsoft.vscode", "com.microsoft.vscodeinsiders"},
+        )
+        self.assertEqual(apps.bundle_ids_for_canonical("com.apple.Safari"), {"com.apple.safari"})
+        self.assertEqual(apps.bundle_ids_for_canonical(""), set())
 
     def test_fullscreen_suppression_for_work_apps_only(self):
         for bundle in (
@@ -294,18 +305,22 @@ class SummaryAndHelperTests(unittest.TestCase):
             check=True,
         )
         with self.assertRaises(OSError) as ctx:
-            services.Monitor({})
-        self.assertIn("Mac", str(ctx.exception))
+            services.Monitor({}, beside=True)
+        self.assertIn("副屏", str(ctx.exception))
+        with tempfile.TemporaryDirectory() as td:
+            self.assertFalse(capture.capture_stopped(Path(td)))
+            (Path(td) / "STOP").write_text("stop", encoding="utf-8")
+            self.assertTrue(capture.capture_stopped(Path(td)))
         self.assertIsNone(services.Backlight().level)
         dim = services.Dimmer()
         self.assertEqual(dim.problem, "")
         self.assertIsNone(dim.set(0.2, pointer=False))
-        self.assertFalse(services.capture_stopped())
         self.assertIsNone(services.count_game_keys(True))
 
     def test_window_info_new_fields(self):
         info = helper.parse_window_info(_tick(pointer_primary=False, screen_beside="left", window_part=0.42))
         self.assertIsNotNone(info)
+        self.assertEqual(info.dpi, 96)  # 1x logical point capture on Mac always reports dpi=96
         self.assertIs(info.pointer, False)
         self.assertEqual(info.border, 0.5)
         self.assertEqual(info.beside, "left")
@@ -315,6 +330,90 @@ class SummaryAndHelperTests(unittest.TestCase):
         self.assertIsNone(fallback.pointer)
         self.assertEqual(fallback.beside, "")
         self.assertEqual(fallback.part, 1.0)
+
+    def test_exclusion_env_and_category_games(self):
+        c = defaults() | {
+            "app_off": {"code.exe": ["watch"], "com.apple.safari": ["remind"]},
+            "app_kinds": {"com.balatro.localthunk": "其他"},
+            "capture_games": False,
+        }
+        detected = {"com.megacrit.slaythespire2", "com.balatro.localthunk"}
+        bundles, exclude_games, overrides = capture.build_exclusion_env(c, detected)
+        self.assertTrue(exclude_games)
+        self.assertIn("com.microsoft.vscode", bundles)
+        self.assertIn("com.microsoft.vscodeinsiders", bundles)
+        self.assertNotIn("com.apple.safari", bundles)
+        # Detected game without override is excluded; user-pinned non-game is NOT excluded.
+        self.assertIn("com.megacrit.slaythespire2", bundles)
+        self.assertNotIn("com.balatro.localthunk", bundles)
+        self.assertIn("com.balatro.localthunk", overrides)
+
+        # With capture_games=True, category games are allowed.
+        bundles2, exclude_games2, _ = capture.build_exclusion_env(c | {"capture_games": True}, detected)
+        self.assertFalse(exclude_games2)
+        self.assertNotIn("com.megacrit.slaythespire2", bundles2)
+
+    def test_bridge_category_game_hook_and_user_override(self):
+        ctrl = HeadlessController(testing=True)
+        backend = MagicMock(BROWSERS={"com.apple.safari"})
+        backend.foreground_id.return_value = 500
+        backend.foreground_exe.return_value = "com.megacrit.slaythespire2"
+        backend.snapshot.return_value = WindowInfo(500, False, False, 96, 0, True)
+        backend.notification_state.return_value = Availability.AVAILABLE
+        backend.capture_stopped.return_value = False
+        backend.is_game_app.side_effect = lambda exe: exe == "com.megacrit.slaythespire2"
+        ctrl.backend = backend
+        ctrl.backlight = ctrl.game_process = ctrl.dimmer = None
+        now = ctrl.live.u.now = datetime(2026, 3, 2, 14, 0, 0)
+
+        # Unpinned Mac category game -> treated as game (playing=True, capture skipped by default).
+        for _ in range(3):
+            now += timedelta(seconds=1)
+            ctrl.sample((now, "com.megacrit.slaythespire2", "com.megacrit.slaythespire2", Summary(2, 1, 2, 1, 1), -1, -1))
+        snap = ctrl.state_snapshot()
+        self.assertTrue(snap["live"]["playing"])
+        self.assertEqual(snap["live"]["ctx"], "immersive")
+
+        # User-pinned kind ALWAYS takes precedence over LSApplicationCategoryType.
+        ctrl.live.c["app_kinds"]["com.megacrit.slaythespire2"] = "写代码"
+        for _ in range(3):
+            now += timedelta(seconds=1)
+            ctrl.sample((now, "com.megacrit.slaythespire2", "com.megacrit.slaythespire2", Summary(2, 1, 2, 1, 1), -1, -1))
+        snap2 = ctrl.state_snapshot()
+        self.assertFalse(snap2["live"]["playing"])
+        self.assertEqual(snap2["live"]["ctx"], "other")
+
+    def test_bridge_screen_permission_stops_without_retry(self):
+        class DeniedMonitor:
+            def running(self):
+                return False
+            def sample(self, window_id=None):
+                return 0.0, None, "screen_permission"
+            def close(self):
+                return None
+
+        ctrl = HeadlessController(testing=True)
+        backend = MagicMock(BROWSERS=set())
+        backend.foreground_id.return_value = 42
+        backend.foreground_exe.return_value = "code.exe"
+        backend.snapshot.return_value = WindowInfo(42, False, False, 96, 0, True)
+        backend.notification_state.return_value = Availability.AVAILABLE
+        backend.capture_stopped.return_value = False
+        backend.is_game_app.return_value = False
+        ctrl.backend = backend
+        ctrl.backlight = ctrl.game_process = ctrl.dimmer = None
+        ctrl.monitor = DeniedMonitor()
+        ctrl.capture_requested = True
+
+        now = ctrl.live.u.now = datetime(2026, 3, 2, 14, 0, 0)
+        ctrl.sample((now + timedelta(seconds=1), "code.exe", "code.exe", Summary(1, 0, 0, 1, 1), -1, -1))
+        snap = ctrl.state_snapshot()
+        self.assertFalse(ctrl.capture_requested)
+        self.assertIsNone(ctrl.monitor)
+        self.assertTrue(snap["signals"]["permission_denied"])
+        self.assertEqual(snap["signals"]["status"], REASONS["screen_permission"])
+        # Timer keeps counting normally despite missing screen permission.
+        self.assertEqual(snap["live"]["streak"], 1)
 
     def test_resolve_app_input(self):
         self.assertEqual(services.resolve_app_input("Visual Studio Code"), "code.exe")

@@ -1,13 +1,21 @@
 """Synthetic textures only. Never opens a duplication session."""
 import ctypes as ct
-from ctypes import wintypes as wt
+import os
 import struct
 import statistics
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
-EXE=Path(__file__).resolve().parents[1]/"native"/"capture.exe"
+if sys.platform == "win32":
+    from ctypes import wintypes as wt
+    EXE = Path(__file__).resolve().parents[1] / "native" / "capture.exe"
+elif sys.platform == "darwin":
+    from eyecare.platforms.mac.helper import find_helper_binary
+    EXE = find_helper_binary()
+else:
+    EXE = Path(__file__).resolve().parents[1] / "native" / "capture.exe"
 
 def texture(w,h,pixels,x=0,y=0,width=0,height=0,rotation=1,hdr=0,dim=0):
     return struct.pack("<10I",w,h,x,y,width,height,rotation,hdr,dim,0)+pixels
@@ -17,19 +25,23 @@ def analyze(*frames):
     return [list(map(float,line.split())) for line in p.stdout.splitlines()]
 
 def resources(child):
-    class Counters(ct.Structure):
-        _fields_=[("size",wt.DWORD),("faults",wt.DWORD)]+[(name,ct.c_size_t) for name in
-            ("peak","working","peak_paged","paged","peak_nonpaged","nonpaged","page","peak_page","private")]
-    process=wt.HANDLE(int(child._handle))
-    handles=wt.DWORD()
-    counts=Counters()
-    counts.size=ct.sizeof(counts)
-    if not ct.windll.kernel32.GetProcessHandleCount(process,ct.byref(handles)):raise ct.WinError()
-    if not ct.windll.psapi.GetProcessMemoryInfo(process,ct.byref(counts),counts.size):raise ct.WinError()
-    return handles.value,round(counts.private/1048576,2)
+    if sys.platform == "win32":
+        class Counters(ct.Structure):
+            _fields_=[("size",wt.DWORD),("faults",wt.DWORD)]+[(name,ct.c_size_t) for name in
+                ("peak","working","peak_paged","paged","peak_nonpaged","nonpaged","page","peak_page","private")]
+        process=wt.HANDLE(int(child._handle))
+        handles=wt.DWORD()
+        counts=Counters()
+        counts.size=ct.sizeof(counts)
+        if not ct.windll.kernel32.GetProcessHandleCount(process,ct.byref(handles)):raise ct.WinError()
+        if not ct.windll.psapi.GetProcessMemoryInfo(process,ct.byref(counts),counts.size):raise ct.WinError()
+        return handles.value,round(counts.private/1048576,2)
+    rss_kb=int(subprocess.check_output(["ps","-o","rss=","-p",str(child.pid)],text=True).strip() or "0")
+    fds=len(os.listdir(f"/dev/fd")) if hasattr(os,"listdir") and Path("/dev/fd").exists() else 0
+    return fds,round(rss_kb/1024,2)
 
 
-@unittest.skipUnless(EXE.exists(),"run native/build.cmd first")
+@unittest.skipUnless(EXE.exists(),"build native capture helper first")
 class Regions(unittest.TestCase):
     def test_document(self):
         dark=b"\x10"*4
@@ -56,6 +68,7 @@ class Regions(unittest.TestCase):
             self.assertEqual((b[13],c[13],again[13]),(1,1,1))
             wrong=analyze(texture(1280,720,shade(page,.7)))[0]
             if paper==255:self.assertLess(wrong[3],a[3]-.5)  # what it would say without knowing
+    @unittest.skipUnless(sys.platform == "win32", "HDR fixture test is Windows-only")
     def test_hdr_rotation(self):
         raw=struct.pack("<4e",4,4,4,1)*640*480
         hdr=texture(640,480,raw,0,0,480,640,2,1)
@@ -64,6 +77,13 @@ class Regions(unittest.TestCase):
         self.assertAlmostEqual(a[1],.8**.5,places=3)
         self.assertEqual(b[1],1)
         self.assertEqual(b[9],-1)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Mac explicit HDR rejection test")
+    def test_mac_hdr_explicit_error(self):
+        hdr=texture(640,480,b"\x00"*640*480*4,0,0,640,480,1,1)
+        p=subprocess.run([EXE,"--fixtures"],input=hdr,capture_output=True)
+        self.assertNotEqual(p.returncode,0)
+        self.assertIn(b"hdr_unsupported",p.stderr)
     def test_timing(self):
         frame=texture(3440,1440,b"\xee"*3440*1440*4,900,100,1400,1200)
         with subprocess.Popen([EXE,"--fixtures"],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
