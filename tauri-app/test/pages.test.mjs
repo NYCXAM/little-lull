@@ -350,6 +350,35 @@ test("pages", opts, async (t) => {
     }
   });
 
+  await t.test("the statistics: apps next to the average, and columns of about the same height", async () => {
+    const page = await browser.page(1640, 1100);
+    const go = `document.querySelector('[data-nav="analytics"]').click()`;
+    const apps = `[...document.querySelectorAll(".app-eyes-name b")].map((e) => e.textContent)`;
+    for (const [query, most] of [["", 150], ["camera", 150], ["camera&apps=2", 150], ["camera&apps=1", 150], ["camera&apps=0", 150]]) {
+      await page.open(`index.html?theme=4&${query}`);
+      await page.run(go);
+      await sleep(600);
+      const [left, right] = await page.run(`[...document.querySelectorAll(".analytics-col")].map((c) => [...c.children].reduce((sum, e) => sum + (e.offsetHeight && e.offsetHeight + 14), 0))`);
+      assert.ok(Math.abs(left - right) < most, `${query}: ${left} ${right}`);
+      const card = await page.run(`document.querySelector('[data-insight="apps"]').offsetHeight`);
+      assert.equal(card > 0, query !== "", "only with a camera");
+      assert.equal((await page.run(apps)).length, { camera: 6, "camera&apps=2": 2 }[query] || 0, query);
+    }
+    await page.open("index.html?theme=4&camera");
+    await page.run(go);
+    await sleep(300);
+    const bars = await page.run(`[...document.querySelectorAll(".app-eyes-row:not(.app-eyes-top)")].map((r) => [...r.querySelectorAll("i")].map((i) => (i.className ? 1 : -1) * parseFloat(i.style.width)))`);
+    assert.ok(bars[0][0] > 40 && bars[0][1] > 0 && bars.at(-1)[0] < 0, JSON.stringify(bars));
+    await page.run(`document.querySelector('[data-apps="all"]').click()`);
+    assert.equal((await page.run(apps)).length, 8);
+    await page.run(`document.querySelector('[data-apps="few"]').click()`);
+    assert.equal((await page.run(apps)).length, 6);
+    await page.run(`document.querySelector('[data-nav="settings"]').click()`);
+    await sleep(300);
+    assert.equal(await page.run(`document.querySelectorAll("#set-camera .cam-body .cam-table").length`), 0, "moved, not copied");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("the parts of the settings", async () => {
     const page = await browser.page(1240, 800);
     await page.open("index.html?theme=4&view=settings");

@@ -30,7 +30,7 @@ import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
 import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
-import { calibrate, cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
+import { appsCard, calibrate, cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
@@ -106,6 +106,8 @@ function renderSparkSVG(history, idx, color, theme) {
 const ui = {
   view: "main",
   setPage: "remind", // the open page of the settings
+  columns: "", // what the two columns of the statistics were evened out for
+  allApps: false,
   state: null,
   apps: [],
   opened: false, // 沉浸 has been clicked open
@@ -429,6 +431,7 @@ function wireStaticEvents() {
     if (ui.state) arrange();
     showOnly(ui.view);
     replay(document.getElementById(`view-${ui.view}`), "view-enter");
+    ui.columns = "";
     if (ui.view === "analytics" && ui.state) renderAnalyticsView(ui.state);
     if (ui.view !== "settings") growBars(true);
     if (ui.view === "settings" && ui.state) {
@@ -1357,13 +1360,16 @@ function habitsCard(state) {
     <div class="accept-rows">${rows || '<span class="scene-sub">有提醒记录后显示。</span>'}</div>`;
 }
 
-const INSIGHT_CARDS = { recap: recapCard, habits: habitsCard, hours: hoursCard, timeline: timelineCard };
+const INSIGHT_CARDS = {
+  recap: recapCard, habits: habitsCard, hours: hoursCard, timeline: timelineCard, scenes: sceneTimeCard, check: checkCard, timing: timingCard, learn: learnCard,
+  apps: (state) => appsCard(state, pairColors(state.desk.theme), ui.allApps),
+};
 
 /** Fill the insight cards on whichever page shows them; cards hidden by the layout are skipped. */
 function renderInsights(state) {
   if (ui.view === "settings") return;
   document.querySelectorAll(`#view-${ui.view} [data-insight]`).forEach((el) => {
-    if (el.offsetParent !== null) setHTML(el, INSIGHT_CARDS[el.dataset.insight](state));
+    if (ui.view === "analytics" || el.offsetParent !== null) setHTML(el, INSIGHT_CARDS[el.dataset.insight](state));
   });
 }
 
@@ -1398,6 +1404,14 @@ async function onInsightClick(ev) {
   } else if (hit("tlid")) {
     ui.selectedTlId = Number(hit("tlid"));
     renderInsights(ui.state);
+  } else if (hit("apps") === "open") {
+    ui.setPage = "camera";
+    document.querySelector('[data-nav="settings"]').click();
+  } else if (hit("apps")) {
+    ui.allApps = hit("apps") === "all";
+    renderInsights(ui.state);
+  } else if (hit("cam")) {
+    await cameraClick(ev, { dispatch }, () => {});
   }
 }
 
@@ -1407,66 +1421,86 @@ function growBars(on) {
 
 const progress = (m, min, unit) => `已有 ${m?.samples || 0} ${unit}${(m?.samples || 0) < (m?.min_samples || min) ? `，到 ${m?.min_samples || min} 次后启用` : ""}`;
 
+// The cards that go wherever there is room, from top to bottom.
+const LOOSE = ["scenes", "check", "timing", "learn"];
+
 function renderAnalyticsView(state) {
   const host = document.getElementById("view-analytics");
+  const card = (id) => `<section class="desk-card" data-insight="${id}"></section>`;
   if (!host.querySelector(".analytics-grid")) {
-    host.innerHTML = say(`<div class="analytics-grid">
-      <div class="analytics-col">
-        <section class="desk-card" data-insight="recap"></section>
-        <section class="desk-card" data-insight="timeline"></section>
-      </div>
-      <div class="analytics-col">
-        <section class="desk-card" data-insight="hours"></section>
-        <div id="analytics-more" class="analytics-col"></div>
-      </div>
-    </div>`);
+    host.innerHTML = `<div class="analytics-grid">
+      <div class="analytics-col">${["recap", "timeline", "apps"].map(card).join("")}</div>
+      <div class="analytics-col">${["hours", ...LOOSE].map(card).join("")}</div>
+    </div>`;
   }
   renderInsights(state);
-  const an = state.analytics;
-  const ml = an.ml || {};
-  setHTML(document.getElementById("analytics-more"), `
-        ${sceneTimeCard(state)}
-        ${checkCard(state)}
-        <section class="desk-card">
-          <div class="desk-head">
-            <h3>什么时候提醒，你更愿意休息</h3>
-            <small>以后会优先选这些时候</small>
-          </div>
-          <table class="data-table">
-            <thead><tr><th>时机</th><th>愿意休息</th><th>提醒过</th><th>最早什么时候提醒</th></tr></thead>
-            <tbody>
-              ${(an.timing_rows || [])
-                .map(
-                  (r) => `<tr>
-                    <td>${esc(r.label)}</td>
-                    <td><b>${Math.round((r.posterior ?? 0) * 100)}%</b></td>
-                    <td>${r.resolved || 0} 次</td>
-                    <td>${r.trigger === "threshold" || r.pre_due_gate > 1 ? "到时间再提醒" : `负荷到 ${Math.round((r.pre_due_gate ?? 0.85) * 100)}%`}</td>
-                  </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>
-        </section>
+  // Not while somebody reads: only for another width, or when a card has come, gone or grown by several lines.
+  const { timing_rows: moments = [], scenes = {}, checkin } = state.analytics;
+  const { rows = [] } = (state.config.camera && state.config.camera_apps && state.camera?.apps) || {};
+  const shape = [host.clientWidth, state.config.camera, rows.length > 1 && Math.min(rows.length, 6), checkin?.count > 0, moments.length, Object.keys(scenes).length >> 2].join();
+  if (shape !== ui.columns) {
+    ui.columns = shape;
+    evenColumns(host);
+  }
+}
 
-        <section class="desk-card">
-          <div class="desk-head">
-            <h3>软件学到了什么</h3>
-            <small>${esc(ml.mode || "只学习，不改变提醒")}</small>
-          </div>
-          <div class="ml-card-item">
-            <b>你会不会接受提醒</b> · ${progress(ml.accept, 20, "次回应")}
-            <div class="scene-sub">${ml.accept?.accuracy != null ? `猜对了 ${Math.round(ml.accept.accuracy * 100)}%` : "记录够了才会开始判断"}</div>
-          </div>
-          <div class="ml-card-item">
-            <b>你适合多久休息一次</b> · ${progress(ml.threshold, 15, "次休息")}
-            <div class="scene-sub">建议间隔为你设定时间的 ${Math.round((ml.last_threshold_mult ?? 1) * 100)}%</div>
-          </div>
-          <div class="ml-card-item">
-            <b>你在做什么</b> · 你确认或改过 ${ml.task?.samples || 0} 段
-            <div class="scene-sub">认错时，在使用时间线里点那一段就能改</div>
-          </div>
-        </section>`);
+/** Share out the loose cards so that both columns end at about the same height. */
+function evenColumns(host) {
+  const columns = [...host.querySelectorAll(".analytics-col")];
+  const cards = LOOSE.map((id) => host.querySelector(`[data-insight="${id}"]`));
+  const single = columns[0].offsetLeft === columns[1].offsetLeft;
+  const tall = (el) => el.offsetHeight && el.offsetHeight + 14;
+  const [left, right] = columns.map((c) => [...c.children].filter((el) => !cards.includes(el)).reduce((sum, el) => sum + tall(el), 0));
+  const uneven = (way) => Math.abs(left - right + cards.reduce((sum, el, i) => sum + (way & (1 << i) ? tall(el) : -tall(el)), 0));
+  const ways = [...Array(2 ** cards.length).keys()];
+  const best = single ? 0 : ways.reduce((a, b) => (uneven(b) < uneven(a) ? b : a));
+  cards.forEach((el, i) => columns[best & (1 << i) ? 0 : 1].append(el));
+}
+
+/** How often a reminder was welcome, by the moment it came. */
+function timingCard(state) {
+  const an = state.analytics;
+  return `
+    <div class="desk-head">
+      <h3>什么时候提醒，你更愿意休息</h3>
+      <small>以后会优先选这些时候</small>
+    </div>
+    <table class="data-table">
+      <thead><tr><th>时机</th><th>愿意休息</th><th>提醒过</th><th>最早什么时候提醒</th></tr></thead>
+      <tbody>
+        ${(an.timing_rows || [])
+          .map(
+            (r) => `<tr>
+              <td>${esc(r.label)}</td>
+              <td><b>${Math.round((r.posterior ?? 0) * 100)}%</b></td>
+              <td>${r.resolved || 0} 次</td>
+              <td>${r.trigger === "threshold" || r.pre_due_gate > 1 ? "到时间再提醒" : `负荷到 ${Math.round((r.pre_due_gate ?? 0.85) * 100)}%`}</td>
+            </tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+function learnCard(state) {
+  const ml = state.analytics.ml || {};
+  return `
+    <div class="desk-head">
+      <h3>软件学到了什么</h3>
+      <small>${esc(ml.mode || "只学习，不改变提醒")}</small>
+    </div>
+    <div class="ml-card-item">
+      <b>你会不会接受提醒</b> · ${progress(ml.accept, 20, "次回应")}
+      <div class="scene-sub">${ml.accept?.accuracy != null ? `猜对了 ${Math.round(ml.accept.accuracy * 100)}%` : "记录够了才会开始判断"}</div>
+    </div>
+    <div class="ml-card-item">
+      <b>你适合多久休息一次</b> · ${progress(ml.threshold, 15, "次休息")}
+      <div class="scene-sub">建议间隔为你设定时间的 ${Math.round((ml.last_threshold_mult ?? 1) * 100)}%</div>
+    </div>
+    <div class="ml-card-item">
+      <b>你在做什么</b> · 你确认或改过 ${ml.task?.samples || 0} 段
+      <div class="scene-sub">认错时，在使用时间线里点那一段就能改</div>
+    </div>`;
 }
 
 /** Today's time per scene. */
@@ -1477,9 +1511,8 @@ function sceneTimeCard(state) {
     .filter(([, v]) => v >= 30)
     .sort((a, b) => b[1] - a[1]);
   const top = rows[0]?.[1] || 1;
-  return `<section class="desk-card"><div class="desk-head"><h3>今天的时间花在哪</h3><small>按天保存，只存时长</small></div>
-    ${rows.length ? `<div class="scene-time">${rows.map(([t, v]) => `<span>${taskIcon(t)} ${esc(t)}</span><div class="tl-bar-track"><div class="tl-bar-fill" style="width:${Math.max(3, (v / top) * 100).toFixed(0)}%;background:${taskColor(theme, t)}"></div></div><b>${fmtMins(v)}</b>`).join("")}</div>` : '<div class="scene-sub">用上几分钟后，这里会列出每种场景的时长。</div>'}
-  </section>`;
+  return `<div class="desk-head"><h3>今天的时间花在哪</h3><small>按天保存，只存时长</small></div>
+    ${rows.length ? `<div class="scene-time">${rows.map(([t, v]) => `<span>${taskIcon(t)} ${esc(t)}</span><div class="tl-bar-track"><div class="tl-bar-fill" style="width:${Math.max(3, (v / top) * 100).toFixed(0)}%;background:${taskColor(theme, t)}"></div></div><b>${fmtMins(v)}</b>`).join("")}</div>` : '<div class="scene-sub">用上几分钟后，这里会列出每种场景的时长。</div>'}`;
 }
 
 /** Does the load estimate agree with what the eyes say? */
@@ -1491,10 +1524,9 @@ function checkCard(state) {
   const verdict = c.ready
     ? `估算和你的感受对得上 <b>${Math.round((c.match ?? 0) * 100)}%</b>，只看时长是 ${Math.round((c.time_match ?? 0) * 100)}%。${(c.match ?? 0) > (c.time_match ?? 0) + 0.03 ? "看画面和操作确实更准。" : "目前还没比只看时长更准。"}${Math.abs(c.gain - 1) >= 0.05 ? `画面的影响已按你调到 ${Math.round(c.gain * 100)}%。` : ""}`
     : `已回答 ${c.count} 次，满 ${c.need} 次后告诉你准不准。`;
-  return `<section class="desk-card"><div class="desk-head"><h3>负荷估得准不准</h3><small>偶尔问一句「眼睛累吗」来核对</small></div>
+  return `<div class="desk-head"><h3>负荷估得准不准</h3><small>偶尔问一句「眼睛累吗」来核对</small></div>
     <div class="scene-sub">${verdict}</div>
-    ${c.count ? `<div class="check-grid"><span></span>${names.map((n) => `<span>${n}</span>`).join("")}${["估算：轻", "估算：中", "估算：重"].map((n, i) => `<span>${n}</span>${c.table[i].map((v, j) => `<span class="cell ${i === j ? "hit" : ""}" style="--v:${Math.round((v / most) * 46)}">${v || "·"}</span>`).join("")}`).join("")}</div><div class="scene-sub" style="margin-top:6px;">落在框里的越多，说明估得越准。</div>` : ""}
-  </section>`;
+    ${c.count ? `<div class="check-grid"><span></span>${names.map((n) => `<span>${n}</span>`).join("")}${["估算：轻", "估算：中", "估算：重"].map((n, i) => `<span>${n}</span>${c.table[i].map((v, j) => `<span class="cell ${i === j ? "hit" : ""}" style="--v:${Math.round((v / most) * 46)}">${v || "·"}</span>`).join("")}`).join("")}</div><div class="scene-sub" style="margin-top:6px;">落在框里的越多，说明估得越准。</div>` : ""}`;
 }
 
 /** The settings by what they are about: id, name, icon. */

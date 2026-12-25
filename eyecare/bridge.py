@@ -1444,7 +1444,7 @@ class HeadlessController:
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
                     usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside, aside=self._aside_card(),
-                    apps=self.app_eyes.table() if m.c["camera_apps"] else [],
+                    apps=self.app_eyes.table() if m.c["camera_apps"] else None,
                 ),
                 desk=dict(
                     theme=self.desk.data["theme"],
