@@ -1389,7 +1389,7 @@ function habitsCard(state) {
 
 const INSIGHT_CARDS = {
   recap: recapCard, habits: habitsCard, hours: hoursCard, timeline: timelineCard, scenes: sceneTimeCard, check: checkCard, timing: timingCard, learn: learnCard,
-  apps: (state) => appsCard(state, pairColors(state.desk.theme), ui.allApps),
+  apps: (state) => appsCard(state, pairColors(state.desk.theme), ui.allApps, knownAppNames(state)),
 };
 
 /** Fill the insight cards on whichever page shows them; cards hidden by the layout are skipped. */
