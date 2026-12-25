@@ -588,7 +588,7 @@ class HeadlessController:
             running = self.monitor.running()
             reason = "system_busy" if blocked and running else self.monitor.sample()[2]
             retry = (
-                reason not in ("capture_disabled", "sustained_overhead", "excluded_app", "invalid_exclusions", "missing_exclusions")
+                reason not in ("capture_disabled", "sustained_overhead", "excluded_app", "invalid_exclusions", "missing_exclusions", "screen_permission")
                 and (not self.backend or not self.backend.capture_stopped())
             )
             suspended = blocked and running and retry
@@ -724,6 +724,15 @@ class HeadlessController:
         own = exe == OWN_EXE
         m.quiet_app = self._off(exe, "remind")
         ctx = category(exe, m.c)
+        if (
+            ctx not in GAMES
+            and exe
+            and exe not in m.c.get("app_kinds", {})
+            and self.backend is not None
+            and callable(getattr(self.backend, "is_game_app", None))
+            and self.backend.is_game_app(exe) is True
+        ):
+            ctx = "immersive"
         shell_state = self._allowed_shell()
         desktop_ok = shell_state in (Availability.BUSY, Availability.AVAILABLE)
         system_busy = shell_state in (Availability.BUSY, Availability.FULLSCREEN)
@@ -1442,6 +1451,7 @@ class HeadlessController:
                     scene=self.last_scene_card,
                     status=self.signals.status,
                     capture_requested=self.capture_requested,
+                    permission_denied=self.off_reason in ("screen_permission", REASONS["screen_permission"]),
                     paused=self.blind_why if self.blind_s >= 5 else "",
                     values=self.last_values,
                     history=self.history_60[-60:],
