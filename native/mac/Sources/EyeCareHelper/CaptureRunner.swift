@@ -27,7 +27,6 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     // Main-thread PID cache populated once at startup + via launch/terminate notifications
     // so inspectDesktop() never polls NSWorkspace.shared.runningApplications every tick.
     private var pidInfoCache: [Int32: (bid: String, excluded: Bool)] = [:]
-    private var knownExcludedPids: Set<Int32> = []
 
     // Documented + supplemental lock/sleep state
     private var screenAsleep = false
@@ -190,7 +189,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let displayID: CGDirectDisplayID
         let displayRectCG: CGRect
         let excludedVisibleOnDisplay: Bool
-        let runningExcludedPids: Set<Int32>
+        let visibleExcludedPids: Set<Int32>
     }
 
     private func cacheApp(_ app: NSRunningApplication) -> (bid: String, excluded: Bool) {
@@ -199,18 +198,12 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let excl = isExcludedApp(app, bundleID: bid)
         if pid > 0 {
             pidInfoCache[pid] = (bid, excl)
-            if excl {
-                knownExcludedPids.insert(pid)
-            } else {
-                knownExcludedPids.remove(pid)
-            }
         }
         return (bid, excl)
     }
 
     private func seedPidCache() {
         pidInfoCache.removeAll(keepingCapacity: true)
-        knownExcludedPids.removeAll(keepingCapacity: true)
         for app in NSWorkspace.shared.runningApplications {
             _ = cacheApp(app)
         }
@@ -270,8 +263,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         var frontWinID: UInt32 = 0
         var frontBounds: CGRect?
         var frontArea: CGFloat = -1
-        var visibleWindows: [(excluded: Bool, rect: CGRect)] = []
-        visibleWindows.reserveCapacity(rawList.count)
+        var visibleExcludedWindows: [(pid: Int32, rect: CGRect)] = []
+        visibleExcludedWindows.reserveCapacity(rawList.count)
         let checkExclusions = !excludedBundles.isEmpty || excludeCategoryGames
         let wmLower = Self.windowManagerBundle.lowercased()
 
@@ -293,7 +286,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 continue
             }
             if checkExclusions && isExcl {
-                visibleWindows.append((true, rect))
+                visibleExcludedWindows.append((ownerPid, rect))
             }
 
             // Match WindowProbe.swift: largest layer-0 window of frontPid (>= 40x40).
@@ -341,11 +334,14 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         )
 
         var excludedVisible = false
+        var visibleExcludedPids = Set<Int32>()
         if checkExclusions {
-            for (isExcl, rect) in visibleWindows {
-                if isExcl && rect.intersects(displayRectCG) {
+            for (pid, rect) in visibleExcludedWindows {
+                if rect.intersects(displayRectCG) {
                     excludedVisible = true
-                    break
+                    if pid > 0 {
+                        visibleExcludedPids.insert(pid)
+                    }
                 }
             }
         }
@@ -356,7 +352,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             displayID: displayID,
             displayRectCG: displayRectCG,
             excludedVisibleOnDisplay: excludedVisible,
-            runningExcludedPids: knownExcludedPids
+            visibleExcludedPids: visibleExcludedPids
         )
     }
 
@@ -442,7 +438,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let initialSnap = inspectDesktop()
         noteFrontWindow(initialSnap.frontWinID)
         if !isLockedOrSleeping() && !initialSnap.excludedVisibleOnDisplay {
-            Task { await self.ensureStream(for: initialSnap.displayID, excludedPids: initialSnap.runningExcludedPids) }
+            Task { await self.ensureStream(for: initialSnap.displayID) }
         }
 
         // Lightweight 250ms front-window-ID poll for intra-app window switches (cross-app switches fire immediately via notification).
@@ -473,7 +469,6 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let pid = app.processIdentifier
             self.pidInfoCache.removeValue(forKey: pid)
-            self.knownExcludedPids.remove(pid)
         }
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
@@ -549,6 +544,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             stream = nil
             currentFilter = nil
             currentConfig = nil
+            filterExcludedPids.removeAll()
             latestPixelBuffer = nil
             latestFrameIsFresh = false
             return s
@@ -607,7 +603,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         return false
     }
 
-    private func ensureStream(for displayID: CGDirectDisplayID, excludedPids: Set<Int32>) async {
+    private func ensureStream(for displayID: CGDirectDisplayID) async {
         let shouldStart: Bool = lock.withLock {
             if streamStarting { return false }
             if stream != nil && !displayNeedsReset && streamDisplayID == displayID {
@@ -635,7 +631,9 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.streamDisplayID = displayID
                 self.streamWidth = w
                 self.streamHeight = h
-                self.filterExcludedPids = matchedPids.union(excludedPids)
+                // Record ONLY the PIDs actually excluded in SCContentFilter (SCShareableContent omits
+                // windowless apps, so unioning would prevent rebuilding when their window later appears).
+                self.filterExcludedPids = matchedPids
                 self.currentFilter = filter
                 self.currentConfig = cfg
                 self.latestPixelBuffer = nil
@@ -648,14 +646,17 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func refreshFilterIfNeeded(displayID: CGDirectDisplayID, runningExcludedPids: Set<Int32>) {
+    private func refreshFilterIfNeeded(displayID: CGDirectDisplayID, visibleExcludedPids: Set<Int32>) {
         let shouldUpdate: Bool = lock.withLock {
             guard stream != nil, !filterUpdating, !streamStarting else { return false }
-            // Rebuild filter whenever a newly launched excluded app isn't in the current SCContentFilter yet.
-            if runningExcludedPids.isSubset(of: filterExcludedPids) {
+            // Rebuild filter whenever an excluded app with a visible window on this display
+            // is not yet in the active SCContentFilter.
+            if visibleExcludedPids.isSubset(of: filterExcludedPids) {
                 return false
             }
             filterUpdating = true
+            latestPixelBuffer = nil
+            latestFrameIsFresh = false
             return true
         }
         guard shouldUpdate else { return }
@@ -666,12 +667,18 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 let curStream: SCStream? = self.lock.withLock { self.stream }
                 guard let s = curStream else { return }
                 try await s.updateContentFilter(filter)
+                let doneMach = mach_absolute_time()
                 self.lock.withLock {
                     self.currentFilter = filter
                     self.currentConfig = cfg
                     self.streamWidth = w
                     self.streamHeight = h
-                    self.filterExcludedPids = matchedPids.union(runningExcludedPids)
+                    self.filterExcludedPids = matchedPids
+                    self.latestPixelBuffer = nil
+                    self.latestFrameIsFresh = false
+                    if doneMach > self.windowSwitchMach {
+                        self.windowSwitchMach = doneMach
+                    }
                 }
             } catch {
                 if self.isPermissionError(error) {
@@ -711,7 +718,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
         let cutoffDelta = Self.msToMachTicks(120.0)
         lock.withLock {
-            guard self.stream === stream else { return }
+            guard self.stream === stream, !self.filterUpdating else { return }
             let cutoff = self.windowSwitchMach &+ cutoffDelta
             // Pitfall 1: drop any frame whose displayTime precedes windowSwitch + 120 ms.
             if dispMach < cutoff {
@@ -727,7 +734,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func triggerFallbackGrab(expectedWinID: UInt32, displayID: CGDirectDisplayID) {
         let params: (SCContentFilter, SCStreamConfiguration)? = lock.withLock {
-            guard !fallbackInFlight, let f = currentFilter, let c = currentConfig else { return nil }
+            guard !fallbackInFlight, !filterUpdating, let f = currentFilter, let c = currentConfig else { return nil }
             fallbackInFlight = true
             return (f, c)
         }
@@ -735,11 +742,11 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         Task {
             defer { self.lock.withLock { self.fallbackInFlight = false } }
             do {
+                let startMach = mach_absolute_time()
                 let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
-                let grabMach = mach_absolute_time()
                 // Run verification & analysis on main thread to stay serialized with runTick().
                 await MainActor.run {
-                    self.handleFallbackImage(image, grabMach: grabMach, expectedWinID: expectedWinID, expectedDisplayID: displayID)
+                    self.handleFallbackImage(image, startMach: startMach, expectedWinID: expectedWinID, expectedDisplayID: displayID)
                 }
             } catch {
                 if self.isPermissionError(error) {
@@ -749,7 +756,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func handleFallbackImage(_ image: CGImage, grabMach: UInt64, expectedWinID: UInt32, expectedDisplayID: CGDirectDisplayID) {
+    private func handleFallbackImage(_ image: CGImage, startMach: UInt64, expectedWinID: UInt32, expectedDisplayID: CGDirectDisplayID) {
         checkStopFile()
         if isLockedOrSleeping() { return }
         let snap = inspectDesktop()
@@ -759,8 +766,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         if snap.excludedVisibleOnDisplay || snap.frontWinID != expectedWinID || snap.displayID != expectedDisplayID {
             return
         }
-        let cutoff = lock.withLock { self.windowSwitchMach &+ Self.msToMachTicks(120.0) }
-        if grabMach < cutoff {
+        let (cutoff, updating) = lock.withLock { (self.windowSwitchMach &+ Self.msToMachTicks(120.0), self.filterUpdating) }
+        if updating || startMach < cutoff {
             return
         }
         let w = image.width
@@ -856,28 +863,31 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
         // Pre-frame exclusion guard.
         if snap.excludedVisibleOnDisplay {
+            let nowMach = mach_absolute_time()
             analyzer.reset()
             lock.withLock {
+                self.windowSwitchMach = nowMach
+                self.waitingSinceMach = nowMach
                 self.latestPixelBuffer = nil
                 self.latestFrameIsFresh = false
                 self.analyzedCurrentWindow = false
             }
-            refreshFilterIfNeeded(displayID: snap.displayID, runningExcludedPids: snap.runningExcludedPids)
+            refreshFilterIfNeeded(displayID: snap.displayID, visibleExcludedPids: snap.visibleExcludedPids)
             writeStdout("shared_display")
             return
         }
 
-        // Ensure SCStream is running on the target display and up to date with any newly launched excluded apps.
+        // Ensure SCStream is running on the target display and up to date with any newly visible excluded apps.
         let needStream: Bool = lock.withLock {
             self.stream == nil || self.displayNeedsReset || self.streamDisplayID != snap.displayID
         }
         if needStream {
             analyzer.reset()
-            Task { await self.ensureStream(for: snap.displayID, excludedPids: snap.runningExcludedPids) }
+            Task { await self.ensureStream(for: snap.displayID) }
             writeStdout("switching")
             return
         }
-        refreshFilterIfNeeded(displayID: snap.displayID, runningExcludedPids: snap.runningExcludedPids)
+        refreshFilterIfNeeded(displayID: snap.displayID, visibleExcludedPids: snap.visibleExcludedPids)
 
         let nowMach = mach_absolute_time()
         let cutoffDelta = Self.msToMachTicks(120.0)
@@ -939,7 +949,16 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 // Post-frame exclusion & window identity guard (never emit numbers if an excluded window appeared!).
                 let afterSnap = inspectDesktop()
                 if afterSnap.excludedVisibleOnDisplay {
+                    let afterMach = mach_absolute_time()
                     analyzer.reset()
+                    lock.withLock {
+                        self.windowSwitchMach = afterMach
+                        self.waitingSinceMach = afterMach
+                        self.latestPixelBuffer = nil
+                        self.latestFrameIsFresh = false
+                        self.analyzedCurrentWindow = false
+                    }
+                    refreshFilterIfNeeded(displayID: afterSnap.displayID, visibleExcludedPids: afterSnap.visibleExcludedPids)
                     writeStdout("shared_display")
                     return
                 }
