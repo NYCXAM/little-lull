@@ -53,6 +53,14 @@ class State:
     primary:bool=True
 
     @property
+    def part(self):
+        """How much of its screen it covers, 0-1."""
+        l,t,r,b=self.bounds
+        x,y,right,bottom=self.monitor_bounds or self.bounds
+        whole=(right-x)*(bottom-y)
+        return min(1.,max(0,min(r,right)-max(l,x))*max(0,min(b,bottom)-max(t,y))/whole) if whole>0 else 1.
+
+    @property
     def full(self):
         """Covers its screen. Some games overshoot it by their hidden frame; so does any maximised window, which is not full screen."""
         if self.bounds==self.monitor_bounds:return True

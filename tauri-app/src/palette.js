@@ -43,9 +43,10 @@ export function taskColor(theme, task) {
   return i == null ? "var(--muted)" : SLOTS[own(theme)][i];
 }
 
-/** Input / bright / text / motion sparklines share the hue of the matching load category. */
+/** Input / bright / text / motion sparklines share the hue of the matching load category; dimming takes a free one. */
 export function sparkColors(theme) {
-  return SLOTS[own(theme)].slice(2, 6);
+  const slots = SLOTS[own(theme)];
+  return [...slots.slice(2, 6), slots[0]];
 }
 
 /** Screen time and the extra load on top of it, validated as a pair on each card surface. */

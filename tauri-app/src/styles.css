@@ -596,13 +596,13 @@ body[data-tone="dark"] .scene-tile { border-radius: 50%; border: 1px solid var(-
   flex: 1 0 auto;
   max-height: 190px;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: minmax(max-content, 1fr) repeat(4, minmax(0, 1fr)); /* the first is a word, the others are numbers */
+  gap: 8px;
 }
 .metric-box {
   background: var(--wash);
   border-radius: 12px;
-  padding: 9px 11px 0;
+  padding: 9px 9px 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -621,13 +621,13 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
-.metric-box > div:last-child { flex: 1; min-height: 28px; display: flex; }
+.metric-box > div:last-child { flex: 1; min-height: 28px; display: flex; contain: inline-size; }
 .metric-spark {
-  width: calc(100% + 22px);
+  width: calc(100% + 18px);
   flex: none;
   height: 100%;
   min-height: 26px;
-  margin: 2px -11px 0;
+  margin: 2px -9px 0;
   display: block;
 }
 
@@ -1517,7 +1517,10 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .wm-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
 .wm-cells.is-fit { grid-template-columns: repeat(4, auto); }
 .wm-cells.is-three { grid-template-columns: repeat(3, 1fr); }
+.wm-cells.is-five { grid-template-columns: minmax(max-content, 1fr) repeat(4, minmax(0, 1fr)); gap: 4px; }
+.wm-cells.is-five .wm-cell { padding-inline: 5px; }
 .wm-cells.is-grid { grid-template-columns: 1fr 1fr; }
+.wm-cells.is-grid > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .wm-cell { min-width: 0; background: rgba(128, 128, 128, 0.12); border-radius: 8px; padding: 5px 6px 4px; }
 .wm-cell span { display: block; font-size: 10.5px; opacity: 0.78; }
 .wm-cell b { font-size: 12.5px; font-family: var(--font-num); white-space: nowrap; }
@@ -2190,7 +2193,8 @@ section.cam-body[inert] .cam-show * { animation-play-state: paused; }
   .popover button { min-height: 42px; font-size: 14.5px; }
   input:not([type="checkbox"], [type="range"]), select, textarea { font-size: 16px !important; min-height: 40px; } /* below 16 an iPhone zooms in on every tap */
   .scene-row, .card-footer { flex-wrap: wrap; gap: 12px; }
-  .signals-grid { grid-template-columns: 1fr 1fr; }
+  .signals-grid { grid-template-columns: 1fr 1fr; max-height: none; }
+  .signals-grid > :last-child { grid-column: 1 / -1; }
   .footer-btns { flex-wrap: wrap; }
   .set-nav { display: grid; grid-template-columns: repeat(3, 1fr); }
   .set-nav button { min-height: 44px; padding: 8px; }

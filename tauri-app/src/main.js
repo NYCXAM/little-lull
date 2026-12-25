@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine, dimGuess } from "./format.js";
+import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -253,6 +253,7 @@ function buildShell() {
                 <div class="metric-box"><div class="metric-lbl">高亮面积</div><div class="metric-val" id="m-val-1">34%</div><div id="m-spark-1"></div></div>
                 <div class="metric-box"><div class="metric-lbl">文字多少</div><div class="metric-val" id="m-val-2">54%</div><div id="m-spark-2"></div></div>
                 <div class="metric-box"><div class="metric-lbl">画面变化</div><div class="metric-val" id="m-val-3">8%</div><div id="m-spark-3"></div></div>
+                <div class="metric-box"><div class="metric-lbl">屏幕调暗</div><div class="metric-val" id="m-val-4">0%</div><div id="m-spark-4"></div></div>
               </div>
               <div id="cam-strip"></div>
 
@@ -938,8 +939,9 @@ function updateMainBody(state) {
     document.getElementById("m-val-1").textContent = pctStr(vals[1]);
     document.getElementById("m-val-2").textContent = pctStr(vals[2]);
     document.getElementById("m-val-3").textContent = pctStr(vals[3]);
+    document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
     const colors = sparkColors(theme);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
     }
   }
@@ -1677,7 +1679,7 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上连续看了一阵亮的画面才会调，白天不调。开了摄像头，就看画面比房间亮多少。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">

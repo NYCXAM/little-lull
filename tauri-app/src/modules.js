@@ -6,7 +6,7 @@
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
 import { own, say, t } from "./i18n.js";
 import { cameraCells, cameraLine } from "./camera-ui.js";
-import { esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
+import { dimCell, esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
 const layout = (id, name, half = false) => ({ id, name, half });
@@ -153,8 +153,8 @@ function mountCharts(body, kind) {
     const vals = state.signals?.values || [];
     const theme = themeId(state.desk.theme);
     const colors = sparkColors(theme).map((c) => liftForPier(theme, c));
-    const cells = [["操作", state.live.level_label || "适中"], ["高亮", pct(vals[1])], ["文字", pct(vals[2])], ["变化", pct(vals[3])]];
-    setHTML(body, `<div class="wm-cells ${kind === "grid" ? "is-grid" : ""}">${cells
+    const cells = [["操作", state.live.level_label || "适中"], ["高亮", pct(vals[1])], ["文字", pct(vals[2])], ["变化", pct(vals[3])], ["调暗", dimCell(state.dim)]];
+    setHTML(body, `<div class="wm-cells ${kind === "grid" ? "is-grid" : "is-five"}">${cells
       .map(([name, v], i) => `<div class="wm-cell"><span>${name}</span><b>${esc(v)}</b>${kind === "spark" ? spark(state.signals?.history, i, colors[i]) : ""}</div>`)
       .join("")}</div>`);
   };

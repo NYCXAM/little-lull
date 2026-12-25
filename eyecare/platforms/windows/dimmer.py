@@ -8,12 +8,17 @@ ever, and a text pointer, which inverts what is below it, inverts the darkened p
 half its light, inverted, is the same grey). `Pointer` has Windows draw it into the picture meanwhile.
 """
 import ctypes as c
+from math import exp
 import threading
 import time
 import winreg
 
 DARKEST=.5
-STEP_S=.04
+STEP_S=.025
+STEP=.0008  # a fifth of what one of the 256 shades of a screen is worth: no step to be seen
+OVER_S,SUDDEN_S=1.1,.6  # a new goal is reached in this time: they come once a second, so the way goes on without a stop
+SUDDEN=.06  # a goal this far away is no part of a slow way: a preview, or a game that wants its light back
+ROUND_S=.15  # rounds the corners where the speed changes
 SILENT_S=15  # without a word from the app for this long the picture goes back to normal
 Matrix=c.c_float*25
 
@@ -116,6 +121,22 @@ class Dimmer:
             self.pointer.draw(want)
             self.drawn=want
 
+    def _glide(self):
+        at=way=start=self.level
+        goal=None
+        now=time.monotonic()
+        while not self.stopped and self.level!=self.goal:
+            if goal!=self.goal:
+                start,since,goal=way,now,self.goal
+                over=SUDDEN_S if abs(goal-at)>SUDDEN else OVER_S
+            last,now=now,time.monotonic()
+            way=start+(goal-start)*min(1.,(now-since)/over)
+            at+=(way-at)*(1-exp((last-now)/ROUND_S))
+            done=way==goal and abs(goal-at)<STEP
+            if (done or abs(at-self.level)>=STEP) and not self._put(goal if done else at):return
+            self._point()
+            if not done:time.sleep(STEP_S)
+
     def _loop(self):
         ready=False
         try:
@@ -131,12 +152,7 @@ class Dimmer:
                         continue
                     ready=True
                 if time.monotonic()-self.heard>SILENT_S:self.goal=0.
-                pace=max(.004,abs(self.goal-self.level)/20)  # a big change takes under a second
-                while not self.stopped and self.level!=self.goal:
-                    gap=self.goal-self.level
-                    if not self._put(self.goal if abs(gap)<=pace else self.level+(pace if gap>0 else -pace)):break
-                    self._point()
-                    if self.level!=self.goal:time.sleep(STEP_S)
+                self._glide()
                 self._point()
                 if self.problem and not self.goal:self.problem=""
         except (OSError,AttributeError):

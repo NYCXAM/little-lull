@@ -16,7 +16,7 @@ def snapshot():
     state = window.snapshot()
     if state is None:
         return None
-    return WindowInfo(state.hwnd, state.full, state.confined, state.dpi or 96, state.pitch, state.primary, window.pointer_on_main(), *window.border())
+    return WindowInfo(state.hwnd, state.full, state.confined, state.dpi or 96, state.pitch, state.primary, window.pointer_on_main(), *window.border(), state.part)
 
 
 def owner_of(window_id):

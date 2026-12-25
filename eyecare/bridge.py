@@ -178,8 +178,8 @@ class HeadlessController:
         self.last_save = 0
         self.pom_offer = 0
         self.cleared = []  # last batch of deleted to-dos, for undo
-        self.history_60 = []  # up to 60 entries of [effort, bright, text, change]
-        self.last_values = [None, None, None, None]
+        self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
+        self.last_values = [None, None, None, None, 0]
         self.last_scene_card = dict(title="等你切到其他应用", evidence="切换后就会开始监测", source="就绪", detail="")
         self.last_toast = None  # latest transient info/chime event {id, kind, title, body}
         self._event_seq = 0
@@ -478,7 +478,7 @@ class HeadlessController:
         level = self.backlight_level()
         return None if level is None else level * (1 - self.dimming.shown)
 
-    def _dim(self, now, ctx, exe, frame, shell_state):
+    def _dim(self, now, ctx, exe, frame, shell_state, small=False):
         """Darken the screen while it is too bright for the evening or, with a camera, for the room."""
         m, c = self.live, self.live.c
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
@@ -491,7 +491,7 @@ class HeadlessController:
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            app=self.aside_exe if self.aside_part == 1 else exe, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
             self.dimmer.set(amount, pointer=not full)
 
@@ -893,7 +893,7 @@ class HeadlessController:
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
-        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state)
+        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state, bool(state and state.part < .15))
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -908,6 +908,7 @@ class HeadlessController:
             round(seen.bright, 3) if seen else None,
             round(seen.text, 3) if seen else None,
             round(seen.change, 3) if (seen and seen.change >= 0) else None,
+            round(self.dimming.shown, 3),
         ]
         self.last_values = vals
         self.history_60.append(vals)

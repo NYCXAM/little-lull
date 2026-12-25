@@ -59,10 +59,13 @@ export function setHTML(el, html) {
 export function dimLine({ amount, state, why, problem }) {
   if (problem === "filter") return t("Windows 的颜色滤镜或放大镜正在用，先不调");
   if (problem) return t("这台电脑上调不了，屏幕保持原样");
-  const held = { off: "已关闭", paused: "已暂停，屏幕是原来的亮度", app: "这个应用设为不调亮度", full: "全屏中，先不调", idle: "现在不需要调暗", soon: "画面偏亮，再过一会儿会慢慢调暗" }[state];
+  const held = { off: "已关闭", paused: "已暂停，屏幕是原来的亮度", app: "这个应用设为不调亮度", full: "全屏中，先不调", idle: "现在不需要调暗", soon: "画面偏亮，开始慢慢调暗" }[state];
   const place = why.includes("room") ? "画面比房间亮" : "晚上画面偏亮";
   return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${place}${why.includes("tired") ? "，眼睛也有点累" : ""}`);
 }
+
+/** The same as a number, for the live readings. */
+export const dimCell = (dim) => (!dim || dim.state === "off" ? "未开" : `${Math.round(dim.amount * 100)}%`);
 
 /** What had to be guessed about the screen, so that it is dimmed less than it might be. */
 export function dimGuess({ state, unknown = [] }) {
