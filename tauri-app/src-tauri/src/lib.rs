@@ -37,6 +37,13 @@ use tauri_nspanel::{
 extern "C" {}
 
 #[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+#[cfg(target_os = "macos")]
 tauri_panel! {
     panel!(CuePanel {
         config: {
@@ -624,6 +631,42 @@ fn set_startup_enabled(state: State<AppState>, enabled: bool) -> StartupStatus {
 fn open_login_items_settings() {
     #[cfg(target_os = "macos")]
     sm_open_login_items();
+}
+
+/// Query macOS Screen Recording permission status without ever prompting.
+#[tauri::command]
+fn screen_permission_status() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        CGPreflightScreenCaptureAccess()
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Request macOS Screen Recording permission — must only be invoked on explicit user action.
+#[tauri::command]
+fn request_screen_permission() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        if CGPreflightScreenCaptureAccess() {
+            true
+        } else {
+            CGRequestScreenCaptureAccess()
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+#[tauri::command]
+fn open_screen_recording_settings() {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .spawn();
+    }
 }
 
 /// Put the widget back where it was, if that spot is still on a connected screen.
@@ -1507,6 +1550,9 @@ pub fn run() {
             get_startup_status,
             set_startup_enabled,
             open_login_items_settings,
+            screen_permission_status,
+            request_screen_permission,
+            open_screen_recording_settings,
             toggle_widget,
             resize_widget,
             widget_start_drag,
