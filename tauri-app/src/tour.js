@@ -34,7 +34,6 @@ const STEPS = [
   },
   {
     at: ".scene-row",
-    macHide: true,
     title: "要不要让它看画面",
     text: "打开后，它能分清你在写代码、看视频还是读长文，也算得更准。画面只在这台电脑上算出亮度、文字多少和变化，不保存截图，也不上传。不打开也能用，只按时间和键鼠估算。",
     body: ({ signals }) => pick("capture", [["on", "打开"], ["off", "先不用"]], signals.capture_requested ? "on" : "off"),
@@ -164,7 +163,12 @@ export function openTour(app, from = 0) {
   const set = async (key, value) => {
     playSnap(theme());
     if (key === "capture") {
-      if ((value === "on") !== Boolean(app.state().signals.capture_requested)) await app.dispatch("toggle_capture");
+      if ((value === "on") !== Boolean(app.state().signals.capture_requested)) {
+        if (value === "on" && isMac(app.state()) && app.requestScreenPermission) {
+          await app.requestScreenPermission();
+        }
+        await app.dispatch("toggle_capture");
+      }
     } else if (key === "adaptive_min") await app.dispatch("save_config", { config: { adaptive_s: value * 60, fixed_s: value * 60 } });
     else await app.dispatch("save_config", { config: { [key]: Number(value) || value } });
     draw();
