@@ -647,6 +647,38 @@ async fn cover_screens(app: tauri::AppHandle, open: bool) -> Result<usize, Strin
     Ok(screens.len())
 }
 
+/// The bridge has Windows draw the mouse pointer into the picture while the screen is dimmed (`Pointer` in
+/// eyecare/platforms/windows/dimmer.py). It is killed on quitting, so its pointer is given back here.
+#[cfg(target_os = "windows")]
+fn release_pointer() {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, n: u32, out: *mut c_void, save: u32) -> i32;
+    }
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(root: isize, key: *const u16, name: *const u16, kind: u32, was: *mut u32, out: *mut c_void, size: *mut u32) -> i32;
+    }
+    const GET: u32 = 0x5E; // SPI_GETMOUSETRAILS
+    const SET: u32 = 0x5D;
+    const OURS: i32 = -1;
+    const USER: isize = 0x8000_0001_u32 as i32 as isize;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut now = 0i32;
+    unsafe {
+        if SystemParametersInfoW(GET, 0, (&mut now as *mut i32).cast(), 0) == 0 || now != OURS {
+            return;
+        }
+        let (mut text, mut size) = ([0u16; 16], 32u32);
+        let found = RegGetValueW(USER, wide("Control Panel\\Mouse").as_ptr(), wide("MouseTrails").as_ptr(), 2, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size) == 0;
+        let chosen = String::from_utf16_lossy(&text).trim_end_matches('\0').parse::<i32>().ok().filter(|_| found).unwrap_or(0);
+        if chosen != OURS {
+            SystemParametersInfoW(SET, chosen as u32, std::ptr::null_mut(), 0);
+        }
+    }
+}
+
 fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
     if let Some(mut c) = child_arc.lock().unwrap().take() {
         #[cfg(target_os = "windows")]
@@ -660,6 +692,8 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
                 .status();
         }
         let _ = c.kill();
+        #[cfg(target_os = "windows")]
+        release_pointer();
     }
 }
 

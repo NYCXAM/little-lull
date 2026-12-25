@@ -493,7 +493,7 @@ class HeadlessController:
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
             app=self.aside_exe if self.aside_part == 1 else exe, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
-            self.dimmer.set(amount)
+            self.dimmer.set(amount, pointer=not full)
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""

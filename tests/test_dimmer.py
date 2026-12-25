@@ -9,7 +9,7 @@ from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults, upgrade
 from eyecare.platforms import Availability
-from eyecare.platforms.windows.dimmer import Dimmer, _matrix
+from eyecare.platforms.windows.dimmer import Dimmer, Pointer, _matrix
 
 SEEN = dict(night=True, dark=True, load=1.3, monitor=.9)
 
@@ -160,10 +160,25 @@ class FakeMag:
         return 1
 
 
+class FakePointer(Pointer):
+    def __init__(self, now=0, saved=0):
+        self.value, self.user = now, saved
+
+    def now(self):
+        return self.value
+
+    def saved(self):
+        return self.user
+
+    def put(self, n):
+        self.value = n
+
+
 class Matrix(unittest.TestCase):
     def setUp(self):
         self.mag = FakeMag()
-        self.d = Dimmer(self.mag, foreign=lambda: False)
+        self.p = FakePointer(-1)  # left behind by a run that was killed
+        self.d = Dimmer(self.mag, foreign=lambda: False, pointer=self.p)
         self.addCleanup(self.d.close)
 
     def until(self, test):
@@ -179,6 +194,33 @@ class Matrix(unittest.TestCase):
         self.assertEqual(self.mag.log, sorted(self.mag.log, reverse=True))
         self.d.close()
         self.assertEqual(self.mag.now, list(_matrix(1.)))
+
+    def test_the_pointer_is_darkened_with_the_picture_except_in_games(self):
+        self.until(lambda: self.p.value == 0)
+        self.d.set(.2)
+        self.until(lambda: self.p.value == -1)
+        self.d.set(.2, pointer=False)
+        self.until(lambda: self.p.value == 0)
+        self.d.set(.2)
+        self.until(lambda: self.p.value == -1)
+        self.d.set(0)
+        self.until(lambda: self.p.value == 0)
+        self.d.set(.2)
+        self.until(lambda: self.p.value == -1)
+        self.d.close()
+        self.assertEqual(self.p.value, 0)
+
+    def test_the_users_own_trails_are_left_alone(self):
+        for now, saved in ((7, 7), (-1, -1)):
+            p = FakePointer(now, saved)
+            p.draw(True)
+            p.draw(False)
+            self.assertEqual(p.value, now)
+        p = FakePointer(0)
+        p.draw(True)
+        p.value = 5  # changed in the mouse settings meanwhile
+        p.draw(False)
+        self.assertEqual(p.value, 5)
 
     def test_someone_elses_colours_are_left_alone(self):
         self.d.set(.2)
