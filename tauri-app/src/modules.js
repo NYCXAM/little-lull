@@ -148,13 +148,15 @@ function mountNote(body, _kind, { dispatch }) {
   };
 }
 
-function mountCharts(body, kind) {
+function mountCharts(body, kind, { note }) {
   return (state) => {
+    const { dim } = state; // beside the title, so that the four readings keep their room
+    note(dim && dim.state !== "off" ? `◐ ${dimCell(dim)}` : "", "屏幕现在调暗了多少");
     const vals = state.signals?.values || [];
     const theme = themeId(state.desk.theme);
     const colors = sparkColors(theme).map((c) => liftForPier(theme, c));
-    const cells = [["操作", state.live.level_label || "适中"], ["高亮", pct(vals[1])], ["文字", pct(vals[2])], ["变化", pct(vals[3])], ["调暗", dimCell(state.dim)]];
-    setHTML(body, `<div class="wm-cells ${kind === "grid" ? "is-grid" : "is-five"}">${cells
+    const cells = [["操作", state.live.level_label || "适中"], ["高亮", pct(vals[1])], ["文字", pct(vals[2])], ["变化", pct(vals[3])]];
+    setHTML(body, `<div class="wm-cells ${kind === "grid" ? "is-grid" : ""}">${cells
       .map(([name, v], i) => `<div class="wm-cell"><span>${name}</span><b>${esc(v)}</b>${kind === "spark" ? spark(state.signals?.history, i, colors[i]) : ""}</div>`)
       .join("")}</div>`);
   };

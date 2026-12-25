@@ -470,6 +470,11 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await page.run(tour), { grey: false, on: "on" });
     await page.run(`document.querySelector('.tour [data-cam-scene="3"]').click()`); // a click shows that part of the picture at once
     assert.ok((await page.run(`document.querySelector(".tour .cam-show").getAnimations({ subtree: true }).find((a) => a.animationName === "camSit").currentTime`)) >= 12000);
+    await widget.open("widget.html?attach=charts");
+    const live = `[document.querySelector(".att-note").textContent, document.querySelectorAll(".wm-cell").length]`;
+    assert.deepEqual(await widget.run(live), ["", 4]);
+    await widget.open("widget.html?attach=charts&dim=9");
+    assert.deepEqual(await widget.run(live), ["◐ 9%", 4], "how much the screen is dimmed stands beside the title");
     await widget.open("widget.html?camera");
     assert.match(await widget.run(`document.body.textContent`), /离屏幕62 厘米/);
     assert.deepEqual([page.errors, widget.errors], [[], []]);

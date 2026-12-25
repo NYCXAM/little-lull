@@ -198,9 +198,10 @@ function buildCards(theme, keys, desk) {
     const noteEl = card.querySelector(".att-note");
     st.patches[key] = mountModule(key, card.querySelector(".att-body"), layoutOf(desk, key).id, {
       dispatch,
-      note: (text) => {
+      note: (text, title = "") => {
         const said = t(text);
         if (noteEl.textContent !== said) noteEl.textContent = said;
+        if (noteEl.title !== t(title)) noteEl.title = t(title);
       },
     });
   }

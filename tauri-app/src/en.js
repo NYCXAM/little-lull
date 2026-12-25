@@ -403,7 +403,7 @@ export const EN = {
   "高亮": "Bright",
   "文字": "Text",
   "变化": "Motion",
-  "调暗": "Dim",
+  "屏幕现在调暗了多少": "How much the screen is dimmed now",
   "未开": "Off",
   "用眼": "Screen",
   "最长连续": "Longest",
