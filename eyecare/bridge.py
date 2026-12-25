@@ -53,6 +53,7 @@ SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
 THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute")  # default voice of each theme
 SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
+SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 # Why an activity was recognised
@@ -1042,8 +1043,13 @@ class HeadlessController:
                 m.replace(p.get("name"))
                 self.persist()
                 return dict(ok=True, choice=m.choice())
-            elif action in ("snooze", "ignore", "fade"):
-                m.fade() if action == "fade" else m.action(action)
+            elif action == "fade":
+                m.fade()
+                self.persist()
+                return dict(ok=True)
+            elif action == "snooze":
+                minutes = p.get("minutes")
+                m.action("snooze", wait=60 * minutes if minutes in SNOOZE_MIN else None)
                 self.persist()
                 return dict(ok=True)
             elif action == "mark_rested":

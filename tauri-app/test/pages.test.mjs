@@ -447,6 +447,24 @@ test("pages", opts, async (t) => {
     assert.deepEqual(now, { page: true, title: "先记住你平时的位置" });
   });
 
+  await t.test("a reminder can be put off for longer", async () => {
+    for (const lang of ["zh", "en"]) {
+      const card = await browser.page(424, 300);
+      await card.open(`cue.html?due&lang=${lang}`);
+      const box = `(() => { const c = document.getElementById("cue-card"); return { height: c.offsetHeight, wide: [...c.querySelectorAll("*")].some((n) => n.getBoundingClientRect().right > c.getBoundingClientRect().right), shown: [...c.querySelectorAll("button")].filter((b) => b.offsetHeight).map((b) => b.textContent.trim()) }; })()`;
+      const shut = await card.run(box);
+      await card.run(`document.querySelector("[data-cact=later]").click()`);
+      const open = await card.run(box);
+      assert.deepEqual([shut.wide, open.wide, shut.shown.length, open.shown.length], [false, false, 4, 7], lang);
+      assert.ok(open.height > shut.height);
+      if (lang === "zh") assert.deepEqual(open.shown, ["开始休息", "换一个", "稍后", "", "5 分钟", "10 分钟", "15 分钟"]);
+      await card.run(`document.querySelector("[data-minutes='15']").click()`);
+      await sleep(1300);
+      assert.equal(await card.run(`document.getElementById("cue-card")`), null);
+      assert.deepEqual(card.errors, []);
+    }
+  });
+
   await t.test("the way from the widget to the main window", async () => {
     const page = await browser.page(420, 520); // its own turn: a tab behind the others is slow to notice the pointer
     const home = `(() => {

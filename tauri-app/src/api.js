@@ -361,7 +361,7 @@ function buildDemoState() {
       },
     },
     config: {
-      lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 600, cooldown_s: 900,
+      lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 300, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
       visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
@@ -517,6 +517,8 @@ function applyDemoAction(action, p = {}) {
   } else if (action === "complete_rest" || action === "interrupt_rest") {
     s.live.rest = null;
     if (action === "complete_rest") demoRested(s.live);
+  } else if (action === "snooze" || action === "fade") {
+    s.live.prompt = null;
   } else if (action === "replace_activity") {
     const list = s.live.activities;
     const idx = (list.indexOf(s.live.choice.name) + 1) % list.length;

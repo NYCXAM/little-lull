@@ -56,8 +56,8 @@ class LiveTests(unittest.TestCase):
         self.assertNotEqual(before,self.m.choice())
         self.m.action("snooze")
         self.assertEqual(self.tick(5),[False]*4+[True])
-        self.m.action("ignore")
-        self.assertEqual(self.tick(7),[False]*6+[True])
+        self.m.action("snooze",wait=9)
+        self.assertEqual(self.tick(9),[False]*8+[True])
         self.m.rate("late",4)
         self.m.rate("early",1)
         self.assertEqual(self.m.stats["1/code"]["rating"],4)
@@ -121,8 +121,47 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(go("other",60),[8])  # the game ends
         self.assertEqual(m.prompt_trigger,"post_game")
         m.fade()
-        self.assertEqual(go("other",890),[])  # elsewhere no answer is still a refusal
-        self.assertEqual(m.timing.resolved("post_game"),1)
+        self.assertEqual(go("other",890)[0],120)  # elsewhere it is back sooner
+        self.assertEqual(m.timing.resolved("post_game"),0)
+
+    def test_an_untouched_card_comes_back_later_each_time(self):
+        def until_shown(m):
+            for n in range(1,2000):
+                if m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True):return n
+        def fresh(saved=None):
+            return Live(self.c | dict(adaptive_s=600,fixed_s=600,minimum_s=600,snooze_s=300,effective_break_s=30),self.m.u.now,saved)
+        m=fresh()
+        until_shown(m)
+        for wait in (120,300,600,900,900):
+            m.fade()
+            self.assertEqual(m.estimate(),wait)
+            self.assertEqual(until_shown(m),wait)
+        m.action("snooze")  # the pause before the next card is the one that was asked for
+        self.assertEqual(until_shown(m),300)
+        m.action("start")
+        m.action("interrupt",3)
+        self.assertEqual(m.passed,5)  # that was no break
+        m.action("start")
+        m.action("complete",60)
+        until_shown(m)
+        m.fade()
+        self.assertEqual(until_shown(m),120)
+        m.fade()
+        m.mark_rested(120)
+        self.assertEqual(m.passed,0)
+        until_shown(m)
+        m.fade()
+        again=Live(m.c,m.u.now,m.snapshot())  # started anew in the meantime
+        self.assertEqual((again.passed,again.snooze),(1,120))
+
+    def test_a_card_that_came_early_comes_back_too(self):
+        m=Live(self.c | dict(adaptive_s=600,fixed_s=600,minimum_s=10),self.m.u.now)
+        for _ in range(520):self.assertFalse(m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True))
+        m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True,boundary="switch")
+        self.assertTrue(m.pre_due_note)
+        m.fade()
+        came=[i for i in range(1,130) if m.step(m.u.now+timedelta(seconds=1),"code","low",lambda:True)]
+        self.assertEqual(came,[120])
 
     def test_the_sound_comes_before_the_card_where_no_card_can(self):
         m=Live(self.c | dict(cooldown_s=20),self.m.u.now)

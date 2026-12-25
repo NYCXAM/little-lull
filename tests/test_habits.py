@@ -17,8 +17,8 @@ class HabitTests(unittest.TestCase):
         first=m.choice()
         self.tick(2)
         self.assertEqual(first,m.choice())
-        m.action("ignore")
-        self.tick()
+        m.fade()
+        self.tick(120)
         self.assertNotEqual(first["name"],m.choice()["name"])
         previous=m.choice()["name"]
         m.action("replace")
@@ -67,13 +67,17 @@ class HabitTests(unittest.TestCase):
         self.assertNotEqual(m.choice()["name"],sun["name"])
         self.assertLessEqual(m.choice()["seconds"],30)
 
-    def test_inconvenient_ignore_does_not_lower_load(self):
+    def test_an_untouched_card_teaches_nothing(self):
         self.tick(2)
         m=self.m
         m.level="high"
-        m.action("ignore")
-        self.assertEqual(m.habits.sensitivity,1)
-        self.assertEqual(m.habits.delay["code"],5)
+        before=m.timing.pre_due_threshold("threshold"),m.ml.snapshot()
+        for _ in range(5):
+            m.fade()
+            self.tick(900)
+            self.assertTrue(m.prompt)
+        self.assertEqual((m.timing.pre_due_threshold("threshold"),m.ml.snapshot()["accept"]),(before[0],before[1]["accept"]))
+        self.assertEqual((m.habits.sensitivity,m.habits.delay),(1,{}))
         self.assertEqual(upgrade({"ceiling":"passive","sf6_cue":True})["game_cue"],True)
 
     def test_delay_decays_on_comfort_and_accepted_start(self):

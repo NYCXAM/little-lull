@@ -79,8 +79,8 @@ const STEPS = [
     text: "到时候，屏幕角落会出现这样一张卡片，不抢键盘，也不挡你打字：",
     body: ({ live }) => `<div class="tour-cue" inert>
         <small>现在正好有空</small><b>${esc(live.choice?.name || "室内远眺")} · ${live.choice?.seconds || 60} 秒</b>
-        <span class="tour-row"><i class="btn-primary">开始休息</i><i class="btn-ghost">换一个</i><i class="btn-ghost">稍后</i><i class="btn-ghost">忽略</i></span></div>
-      <ul class="tour-tips"><li>已经歇过了？点「刚休息过」，时间重新算。</li><li>不想被打扰，点「免打扰」或「❚❚」。</li><li>认错了你在做的事，在「不对？」里改，下次就认得。</li></ul>`,
+        <span class="tour-row"><i class="btn-primary">开始休息</i><i class="btn-ghost">换一个</i><i class="btn-ghost">稍后</i></span></div>
+      <ul class="tour-tips"><li>没点卡片，它会自己收起，2 分钟后再来，之后间隔越来越长。</li><li>已经歇过了？点「刚休息过」，时间重新算。</li><li>不想被打扰，点「免打扰」或「❚❚」。</li><li>认错了你在做的事，在「不对？」里改，下次就认得。</li></ul>`,
   },
 ];
 

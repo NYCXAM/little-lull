@@ -37,7 +37,7 @@ function fitWindow() {
   tauriCall("fit_cue", { width: CUE_WIDTH, height, ratio: window.devicePixelRatio });
 }
 
-/** The offer goes with its card. Unanswered counts as "ignore", except in a game: the backend decides. */
+/** The offer goes with its card. The backend decides when an unanswered one comes back. */
 function resetDismissTimer(ms) {
   clearTimeout(dismissTimer);
   if (!ms || hoverPaused) return;
@@ -61,9 +61,9 @@ async function act(action, payload = {}) {
     playSnap(theme);
     const res = await performAction("replace_activity");
     if (res?.state) render(res.state);
-  } else if (action === "snooze" || action === "ignore") {
+  } else if (action === "snooze") {
     playSnap(theme);
-    await performAction(action);
+    await performAction("snooze", payload.minutes ? { minutes: Number(payload.minutes) } : {});
     if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "eyes" || action === "eyes_skip") {
     playSnap(theme);
@@ -145,8 +145,14 @@ function render(state) {
         <div style="display:flex;gap:7px;">
           <button class="btn-primary" data-cact="start_rest" style="flex:1;padding:8px 14px;font-size:13px;">开始休息</button>
           <button class="btn-ghost" data-cact="replace_activity" style="padding:8px 10px;font-size:12px;">换一个</button>
-          <button class="btn-ghost" data-cact="snooze" style="padding:8px 10px;font-size:12px;">稍后</button>
-          <button class="btn-ghost" data-cact="ignore" style="padding:8px 10px;font-size:12px;">忽略</button>
+          <span class="split-btn">
+            <button class="btn-ghost" data-cact="snooze" title="5 分钟后再提醒">稍后</button>
+            <button class="btn-ghost" data-cact="later" aria-expanded="false" aria-controls="cue-later" aria-label="选多久以后再提醒" title="选多久以后再提醒"><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg></button>
+          </span>
+        </div>
+        <div class="cue-later" id="cue-later" hidden>
+          <span>过多久再提醒？</span>
+          ${[5, 10, 15].map((n) => `<button class="btn-ghost" data-cact="snooze" data-minutes="${n}">${n} 分钟</button>`).join("")}
         </div>
       </div>`);
     resetDismissTimer(14000);
@@ -220,7 +226,12 @@ function wire() {
     const a = btn.dataset.cact;
     if (a === "ret_yes") act("confirm_return", { rested: true });
     else if (a === "ret_no") act("confirm_return", { rested: false });
-    else act(a, { answer: btn.dataset.answer });
+    else if (a === "later") {
+      const more = document.getElementById("cue-later");
+      more.hidden = !more.hidden;
+      btn.setAttribute("aria-expanded", String(!more.hidden));
+      fitWindow();
+    } else act(a, { answer: btn.dataset.answer, minutes: btn.dataset.minutes });
   });
 }
 
