@@ -3,15 +3,18 @@
 ## 1. 环境与范围
 
 - **系统与硬件**：macOS 26.6.2（Build 25G83），Apple Silicon（`Mac14,2`，arm64，无风扇，仅内置 Retina 屏 `1470×956` 逻辑点 / `2940×1912` 物理像素，无外接显示器；测试期间系统「台前调度 / Stage Manager」为开启状态且侧边条常显）
-- **分支基准**：从 `mac-2-reminders`（提交 `ed2617d33935d578521c76bd4d69f0f96f48cfea`）切出 `mac-3-screen`
+- **分支基准**：从 `mac-2-reminders`（`ed2617d`）切出 `mac-3-screen`，后续通过 `git merge origin/main` 合入最新 `main`（验证 `4996923` 为祖先提交）并完成第三阶段验收后修改
 - **实现范围**：
   - 独立采集子进程 `EyeCareHelper --capture`（ScreenCaptureKit 1× 逻辑点、`32BGRA`、`sRGB`、`SDR`、不显指针，stdin 关闭即退）与纯合成输入通道 `EyeCareHelper --fixtures`（零权限、显式拒绝 HDR 并报错 `hdr_unsupported`）
   - Swift CPU 端 1:1 移植 `native/features.h`（全部 46 项数字含准星、中心/边缘变化、28 项版面特征；无对照帧输出 `-1.0000`；不保存图像、不写文件、不打印像素、不读窗口标题）
-  - 排除名单反查（内部名如 `code.exe` 大小写不敏感展开为全部对应 bundle ID）、菜单栏图标忽略（仅统计 0..19 层普通/悬浮窗）、每帧分析前后检查 + `SCContentFilter` 动态重建、数据目录 `STOP` 急停、连续 3 次 `>50 ms` 触发 `sustained_overhead`
+  - 排除名单反查（内部名如 `code.exe` 大小写不敏感展开为全部对应 bundle ID）、菜单栏图标忽略（仅统计 0..19 层普通/悬浮窗）、每帧分析前后检查 + `SCContentFilter` 按当前屏幕可见排除应用动态重建（`filterExcludedPids` 仅记真正进入 filter 的 PID）、`shared_display` 同步重置切换时间戳防止关窗后漏帧、数据目录 `STOP` 急停、连续 3 次 `>50 ms` 触发 `sustained_overhead`
+  - 切窗 1.5 s 动画稳定保护：切窗后 1.5 s 内若前景窗小于 `320×240` 或尺寸相对上次检查发生变化则输出 `switching` 暂不分析，永久小窗在 1.5 s 后照常回退整屏
+  - `eyecare/bridge.py` 单秒切窗优化：运行中采集进程在切窗首秒 `ctx == "unknown"` 时不再被停止重启（独立单提交，锁屏/`missing`/不检测/游戏仍立即停止）
   - Mac 专用游戏分类判断（`Info.plist` `LSApplicationCategoryType == public.app-category.games`），用户自定义类型永远优先
   - Mac 端 `dpi` 改为 `96`（`snapshot` 与 `owner_of` 同步修改，避免逻辑点字高被二次除以 2）
   - 录屏权限仅在用户主动点击「开启屏幕分析」或在引导中选「打开」时申请，启动/重试只做预检不弹窗；新增 `screen_permission` 原因码与直达系统设置按钮
-  - **明确不做**：摄像头、自动调暗、副屏画面分析（`Monitor(beside=True)` 报不支持）、软件内更新；未修改任何门槛与 `scene_weights.json`，Windows 行为零变动
+  - 合入最新 `main` 新功能并适配 Mac：设置与菜单栏菜单「重置摆件位置」（钳制在主屏可见区内、不抢焦点）、统计页「哪个应用最费眼」在 Mac 映射正常应用名并在无数据时保持隐藏
+  - **明确不做**：摄像头、自动调暗、副屏画面分析（`Monitor(beside=True)` 报不支持）、软件内更新；未修改任何门槛与 `scene_weights.json`，Windows 行为不变
 
 ---
 
@@ -35,16 +38,16 @@
 
 | # | 验收标准 | 结论 | 关键实测数字 / 说明 | 类别 |
 | --- | --- | --- | --- | --- |
-| 1 | `tests/capture_patterns.py`（≥12 种纯代码确定性图案）与 `tests/capture_patterns_mac.json` | **Mac 端生成并自验通过；Windows 对照待跑** | 编写 **14 种**纯代码图案（3 种字号浅色条纹、深色文字、2 种低对比文字、渐变、固定种子 LCG 噪点、5 帧移动方块、静止重复、6 帧对称准星 `aim=52`、全黑 `black`、局部 ROI、调暗页），已落盘 `tests/capture_patterns_mac.json`；Windows `capture.exe` 同批对照留待 Windows 环境执行（**没测**） | Mac 实测；Win 对照没测 |
-| 2 | `tests/test_capture_native.py` 非 HDR / 非 Windows 用例在 Mac 跑通 | **通过** | 使用 `EyeCareHelper --fixtures` 全部通过：合成 ROI 计算 p95 **`6.766 ms`**，RSS 稳定 **`29.45 → 29.45 → 29.45 MiB`**，FD **`8 → 8 → 8`**；HDR 输入明确返回 `blocked: hdr_unsupported` | 实测 |
+| 1 | `tests/capture_patterns.py`（≥12 种纯代码确定性图案）与 `tests/capture_patterns_mac.json` | **Mac 端与原版 `features.h` 编译对照一致；Windows `capture.exe` 待跑** | 编写 **14 种**纯代码图案落盘 `tests/capture_patterns_mac.json`；验收时已把 `features.h` 的原代码在 Mac 上编译对照，14 种图案与 360 张页面全部一致；真正的 `capture.exe` 仍待在 Windows 上跑（**没测**） | Mac 实测；Win `capture.exe` 没测 |
+| 2 | `tests/test_capture_native.py` 非 HDR / 非 Windows 用例在 Mac 跑通 | **通过** | 使用 `EyeCareHelper --fixtures` 全部通过；已修正 `resources()` 改为 `lsof -n -P -p <pid> -Fn` 统计子进程真实数字 FD：合成 ROI 计算 p95 **`6.817 ms`**，RSS **`29.48 → 29.50 → 29.50 MiB`**，子进程 FD **`3 → 3 → 3`**；HDR 输入明确返回 `blocked: hdr_unsupported` | 实测 |
 | 3 | `tools/scenes/pages.mjs`（每类 20 页，共 180 页）+ `features.mjs` + `page_kinds` 识别率 | **通过** | 使用本机 Edge 无窗口静音生成并测完即删：**`149 / 180`**（`82.8%`，接近参考 `155/180`），分类明细见第 4.2 节 | 实测 |
-| 4 | 排除测试（前台、后台露角、分析中启动、最小化，及菜单栏图标） | **通过（含 Stage Manager 最小化说明）** | 仅菜单栏图标的排除应用不误停（`0` 次 `shared_display`）；分析中启动并露角、前台、后台露角均 **`0` 行数字**并输出 `shared_display`；本机台前调度开启下最小化会在屏幕右侧保留 `84×117` 实时缩略图，安全保持 `shared_display`（`0` 行数字）；真正离屏隐藏（`Cmd+H`）后立即恢复数值输出。关闭台前调度下的最小化：**没测** | 实测（关台前调度最小化没测） |
-| 5 | 快速切换全白与全黑窗口 50 次，每个窗口号亮度必须属于自己 | **通过** | 纯 `#000000` 输出 `black`；20 次 250 ms 极速切换 `0` 串帧；50 次白(`#FFFFFF`)/暗(`#121212`)交替切窗 **50/50 精确归属、0 串帧**（白窗 `median=1.0000`，暗窗 `0.0667`），优化后计算耗时中位 `18.57 ms` / p95 **`20.92 ms`**（< 50 ms） | 实测 |
-| 6 | 真实使用各 2 分钟（写代码、读网页、静音视频、真游戏） | **通过** | VS Code：`编程编辑`（96/110，`编辑器`/`写代码`，字高 `11 px`）；Edge 长文：`读长文`（110/110，字高 `15 px`）；Edge 静音视频：`看视频`（110/110）；真游戏（`public.app-category.games`）：默认识别为 **`游戏`（沉浸保护）且游戏窗口 `@4198` 产生 `0` 帧画面数字**，开启「玩游戏时也分析画面」后产出 **`57` 帧**画面数字 | 实测 |
-| 7 | 连续跑 1 小时每分钟记 CPU/内存 + 开关分析时 `WindowServer`/`replayd` CPU 差 | **通过（优化后复测满 1 小时）** | 采集进程 `Δcputime/Δwall` CPU 中位 **`2.40%`**（≤3%，最大 `2.50%`；瞬时 `ps %cpu` 中位 `3.85%`），RSS 最大 **`43.98 MB`**（≤150 MB），1 小时增长 **`+0.11 MB`**（≤20 MB），FD `28 → 28`，单 PID 零重启；`WindowServer` 关/开中位 `46.56% → 46.66%`（`+0.10%`），`replayd` `0.00% → 0.22%`（`+0.22%`）。8 小时过夜测试：**没测**（留给验收） | 1 小时实测；8 小时没测 |
+| 4 | 排除测试（前台、后台露角、分析中启动、最小化、菜单栏图标，及关窗后防漏帧） | **通过（含 Stage Manager 最小化说明）** | 仅菜单栏图标不误停（`0` 次 `shared_display`）；分析中启动露角、前台、后台露角均 `0` 行数字；**验收后复测 20 次无窗口排除应用弹出白悬浮窗 1.0–2.5 s 后关闭：20/20 零漏帧**（详见第 5.2 节）；本机台前调度最小化留有 `84×117` 实时缩略图，安全保持 `shared_display`，`Cmd+H` 离屏隐藏即恢复。关闭台前调度下的最小化：**没测** | 实测（关台前调度最小化没测） |
+| 5 | 快速切换全白与全黑窗口 50 次 + 台前调度 40 次切换，每个窗口号亮度必须属于自己 | **通过** | 纯 `#000000` 输出 `black`；50 次白/暗交替切窗 **50/50 零串帧**；**验收后在台前调度开启下 40 次深/浅切窗：40/40 产出读数、0 次错读**（详见第 5.4 节） | 实测 |
+| 6 | 真实使用各 2 分钟（写代码、读网页、静音视频、真游戏） | **通过** | VS Code：`编程编辑`（96/110，`编辑器`/`写代码`，字高 `11 px`）；Edge 长文：`读长文`（110/110，字高 `15 px`）；Edge 静音视频：`看视频`（110/110）；真游戏（`public.app-category.games`）：默认识别为 **`游戏`（沉浸保护）且游戏窗口产生 `0` 帧画面数字**，开启「玩游戏时也分析画面」后产出 **`57` 帧**画面数字 | 实测 |
+| 7 | 连续稳定性测试（初版优化后 1 小时 + 验收修改后 20 分钟复测） | **通过** | **修改后 20 分钟复测**：采集进程 `Δcputime/Δwall` CPU 中位 **`2.18%`**（范围 `1.87%–2.45%`，≤3%），RSS **`43.88 → 43.95 MB`**（增长 **`+0.07 MB`**，≤150 MB / ≤20 MB），数字 FD **`9 → 9`**，单 PID 零重启，计算 p95 中位 **`17.70 ms`**（最大 `19.10 ms`）；此前 1 小时全量与开关基线对比见第 4.4 节。8 小时过夜测试：**没测**（留给验收） | 1 小时与 20 分钟实测；8 小时没测 |
 | 8 | 无权限、收回权限、杀采集进程、锁屏解锁、睡眠唤醒 | **通过** | 无权限启动不弹窗、不重试、`screen_permission` 且提醒照常；运行中收回权限不崩溃、计时照常（`1301→1340`）、重新授权点 Later 免重启即恢复；`kill -9 --capture` 后计时/提醒照常且自动拉起新进程；`STOP` 急停立停且 `.app` 签名完好；锁屏与 4.7 s 睡眠均暂停并在解锁/唤醒后 `1~2 s` 内自动恢复 | 实测 |
 | 9 | 画面分析关着时无采集进程、无录屏标志 | **通过** | 关闭状态下 `EyeCareHelper --capture` 进程数 `0`、菜单栏无系统共享提示、计时正常 | 实测 |
-| 10 | 两套单测通过 + 干净克隆编译签名 + 界面无 Windows/HDR 文案 | **通过** | `unittest` 全部通过、`npm test` 全部通过；从干净克隆编译并签名验证 `valid on disk` / `satisfies its Designated Requirement`；真实 WKWebView 中英文巡检 0 处 `Windows` / `HDR` / `native/build.cmd` | 实测 |
+| 10 | 两套单测通过 + 干净克隆编译签名 + 界面无 Windows/HDR 文案 | **通过** | `unittest` **292 项全通过**（含新增 `bridge.py` 切窗单测与 `lsof` 子进程 FD 校验）、`npm test` 全通过；干净克隆编译并签名验证 `valid on disk` / `satisfies its Designated Requirement`；真实 WKWebView 中英文巡检 0 处 `Windows` / `HDR` / `native/build.cmd` | 实测 |
 
 ---
 
@@ -74,36 +77,102 @@
 4. **切走后后台露角**：重新拉起 `--capture` 后仍持续输出 `shared_display`（`5` 次），`0` 行数字。
 5. **最小化与离屏隐藏**：本机开启台前调度且侧边栏常显时，最小化会把窗口缩成位于 `(1370, 117)` 尺寸 `84×117` 的实时屏幕缩略图（`CGWindowList` 与 `SCShareableContent` 均报 `onScreen=true`），因此出于隐私安全保持 fail-closed 输出 `shared_display`（`0` 行数字）；按 `Cmd+H` 真正隐藏离屏后立即恢复输出正常数字（`5/5`，`0` 次 `shared_display`）。
 
-### 4.4 1 小时连续稳定性测试与 CPU 热点优化（标准 #7）
+### 4.4 稳定性测试：1 小时全量基线 + 验收修改后 20 分钟复测（标准 #7）
 
-- **首次 1 小时运行发现的问题与修复**：初版（`acae423`）跑满 1 小时内存已极稳（`44.58 MB`、增长 `+0.73 MB`），但 `EyeCareHelper --capture` 的 CPU 中位数高达 **`13.40%`**（超标）。用 `sample` 采样定位到 90% CPU 耗在 100 ms `switchPollTimer` 反复调用 `inspectDesktop()` 扫描 `NSWorkspace.shared.runningApplications`（触发 LaunchServices `_fetchDynamicProperties` XPC），而 `FeatureAnalyzer.analyze()` 本身仅约 `1.4%`。在提交 `b0047fa` 中改为：启动时缓存一次 PID 元数据 + 监听 `didLaunch`/`didTerminate` 增量维护 + `250 ms` 仅扫轻量 `frontWindowIDOnly()` + 移除帧前重复扫描。
-- **优化后（`b0047fa`）完整复测：3 分钟关闭基线（12 × 15 s）+ 60 分钟连续开启（60 × 60 s）**：
+- **初版优化后（`b0047fa`）3 分钟关闭基线 + 60 分钟连续开启对比**：
+  - `EyeCareHelper --capture`：`Δcputime/Δwall` 中位 **`2.40%`**（`1.85%–2.50%`），RSS 最大 `43.98 MB`（1 小时增长 `+0.11 MB`），单 PID 零重启，`3,590` 帧数字 + `11` 帧 `no_update`。
+  - `WindowServer`：关闭分析中位 `46.56%` → 开启分析中位 **`46.66%`**（差值 **`+0.10%`**）。
+  - `replayd`：关闭分析中位 `0.00%` → 开启分析中位 **`0.22%`**（差值 **`+0.22%`**）。
 
-| 进程 | 关闭分析基线 CPU 中位（`Δcputime/Δwall`） | 开启 1 小时 CPU 中位（`Δcputime/Δwall`） | 开启 1 小时 CPU 范围（最小 / p95 / 最大） | 开启 1 小时瞬时 `ps %cpu` 中位 | 开启 1 小时 RSS 中位 / 最大 | 1 小时 RSS 变化 |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `EyeCareHelper --capture` | 未启动（`0` 进程） | **`2.40%`** | `1.85%` / `2.48%` / `2.50%` | `3.85%` | `43.89 MB` / **`43.98 MB`** | **`+0.11 MB`**（`43.83 → 43.94`） |
-| `EyeCareHelper`（键鼠/窗口） | `1.53%` | `1.48%` | `0.97%` / `1.55%` / `1.55%` | `2.50%` | `33.62 MB` / `33.62 MB` | `+0.09 MB` |
-| `python3`（bridge） | `0.86%` | `0.86%` | `0.67%` / `1.08%` / `1.17%` | `0.20%` | `40.16 MB` / `40.19 MB` | `+0.10 MB` |
-| `adaptive-eye-care`（外壳） | `0.66%` | `0.43%` | `0.40%` / `0.67%` / `0.70%` | `0.10%` | `94.38 MB` / `95.64 MB` | `+0.05 MB` |
-| `WindowServer` | `46.56%`（均值 `46.51%`） | **`46.66%`**（均值 `46.67%`） | `46.00%` / `47.20%` / `47.41%` | `46.35%` | `119.77 MB` / `122.22 MB` | 差值 **`+0.10%`**（均值 `+0.15%`） |
-| `replayd` | `0.00%`（均值 `0.00%`） | **`0.22%`**（均值 `0.22%`） | `0.18%` / `0.23%` / `0.23%` | `0.00%` | `30.89 MB` / `30.95 MB` | 差值 **`+0.22%`** |
+- **本次验收修改全部完成后 20 分钟连续复测（20 × 60 s，单 PID 零重启）**：
 
-- 注：`Δcputime/Δwall` 由每分钟累计内核 CPU 时间差除以 60 秒墙钟计算，代表该分钟真实的平均 CPU 占用；`ps %cpu` 因按同频 1 Hz 采样命中每秒计算脉冲而偏高，两者一并列出。
-- 60 分钟全程采集进程保持同一 PID（0 重启）、FD 保持 **`28 → 28`**（0 泄漏）、共处理 **`3,590`** 帧有效数字 + `11` 帧 `no_update` + `0` 异常行，每分钟帧计算耗时 p95 中位 **`17.84 ms`**、最大 **`18.77 ms`**（远低于 50 ms 线）。
+| 进程 | 20 分钟 CPU 中位（`Δcputime/Δwall`） | CPU 范围（最小 / p95 / 最大） | 瞬时 `ps %cpu` 中位 | RSS 中位 / 最大 | 20 分钟 RSS 变化 / 数字 FD |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| `EyeCareHelper --capture` | **`2.18%`** | `1.87%` / `2.40%` / `2.45%` | `5.70%` | `43.94 MB` / **`43.95 MB`** | **`+0.07 MB`**（`43.88 → 43.95`），FD **`9 → 9`** |
+| `EyeCareHelper`（键鼠/窗口） | `1.18%` | `0.80%` / `1.27%` / `1.27%` | `2.60%` | `33.58 MB` / `33.59 MB` | 平稳 |
+| `python3`（bridge） | `0.98%` | `0.88%` / `1.02%` / `1.05%` | `0.15%` | `40.12 MB` / `40.12 MB` | 平稳 |
+| `adaptive-eye-care`（外壳） | `0.45%` | `0.42%` / `0.58%` / `0.62%` | `0.05%` | `95.08 MB` / `95.23 MB` | 平稳 |
+| `WindowServer` | `32.86%` | `30.20%` / `34.03%` / `35.32%` | `31.20%` | `134.97 MB` / `135.50 MB` | — |
+| `replayd` | `0.20%` | `0.18%` / `0.22%` / `0.23%` | `0.00%` | `28.11 MB` / `28.16 MB` | — |
 
-### 4.5 未测项汇总（明确标注「没测」）
-
-- **Windows 跨平台图案对照**：`tests/capture_patterns_mac.json` 已生成，尚未在 Windows 上用 `capture.exe` 跑 `--compare` 对照（**没测**）。
-- **换分辨率与外接显示器热插拔恢复**：本机仅内置单屏，未实测外接显示器热插拔与切换缩放分辨率（**没测**；代码中已监听 `didChangeScreenParametersNotification` 并在帧尺寸变化时重建流）。
-- **macOS 录屏权限周期性复问间隔**：短窗口测试内未遇到系统再次询问（**没测**）。
-- **关闭台前调度（Stage Manager）下的最小化恢复**：本机开启台前调度，未修改系统偏好复测关闭状态下的最小化（**没测**）。
-- **8 小时连续过夜运行**：按要求本阶段实测 1 小时，8 小时留待验收（**没测**）。
+- 20 分钟全程共输出 **`1,199`** 帧有效数字 + `1` 帧 `no_update` + `0` 异常行，每分钟帧计算耗时 p95 中位 **`17.70 ms`**（最小 `15.71 ms`、最大 **`19.10 ms`**，远低于 50 ms 线）。
 
 ---
 
-## 5. 测试命令与干净克隆验证结果（标准 #10）
+## 5. 验收后五项修改的实测明细
 
-- **Python 单元测试**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 289 tests in 23.200s — OK (skipped=17)`**（含 `tests/test_capture_native.py` Mac 合成通道与 `tests/test_mac_platform.py` 第三阶段单测）
+### 5.1 合并最新 `origin/main` 并在 Mac 上逐项确认（修改项 #1）
+
+- 已合并 `origin/main`（`git merge-base --is-ancestor 4996923 HEAD` 返回 `0`），冲突仅在 `tauri-app/src-tauri/src/lib.rs` 与 `tauri-app/src/main.js`，两边改动均完整保留且 Windows 路径未受影响。
+- **重置摆件位置（设置与菜单栏菜单）**：
+  - Mac 端 `to_corner` 按主屏 `work_area` 钳制坐标，`reset_widget` 在主线程顺序恢复尺寸、移回右上角、应用 `configure_mac_widget`、`orderFrontRegardless()` 置前并刷新指针点击穿透状态。
+  - 实测内置屏 `1470×956`、可见区 CG 坐标 `(0, 33, 1470×923)`，重置后摆件落在 `(1110, 69, 332×318)`：`inside_visible=true`、`below_menubar=true`、`above_dock=true`、`within_x=true`；未激活状态下前台保持原应用（`stayed_unactivated=true`）。并在真机手测确认设置按钮与菜单栏菜单项均可正常重置摆件位置。
+- **统计页「哪个应用最费眼」与收起项**：
+  - 真实 WKWebView 巡检确认：Mac 默认无摄像头数据时 `[data-insight="apps"]` 高度为 **`0`**（即使配置中 `camera=true` 也保持隐藏）；当存在多应用记录（`code.exe`、`com.apple.safari`、`notepad.exe`、`msedge.exe`、`explorer.exe`）时，页面渲染为 **`Visual Studio Code`、`Safari`、`TextEdit`、`Microsoft Edge`、`Finder`**，无 `.exe` 或原始 bundle ID 露出。
+  - 设置页「自动调暗屏幕」与「摄像头」继续收起（`hasAutoDim=false`、`dimCollapsed=true`、`hasCameraSwitch=false`、`camCollapsed=true`），零 `Windows` / `HDR` / `native/build.cmd` 残留。
+
+### 5.2 排除应用悬浮窗关闭后防漏帧复测（修改项 #2，20 次）
+
+- **修改**：`filterExcludedPids` 仅记录真正进入 `SCContentFilter` 的 `matchedPids`（移除 `.union`）；`DesktopSnapshot` 仅收集当前屏幕有可见窗口的排除应用 `visibleExcludedPids`；`filterUpdating` 期间丢弃待更新流帧并在更新完成后推进截止时间戳；`runTick` 输出 `shared_display`（帧前/帧后）时同步重置 `windowSwitchMach` 与 `waitingSinceMach` 为当前时刻；兜底抓图改用抓图开始时刻 `startMach` 校验截止时间。
+- **复现与实测**：先启动无窗口排除应用 `ExclFloat2`（`app_off: watch`），再开启分析，前台保持 `300×200` 小窗（回退整屏 `sdr_full`，深色基线 `bright = 0.1373`），弹出 `1280×820` 纯白悬浮窗（`NSWindow.Level.floating`）持续 `1.0–2.5 s` 后关闭，共 **20 次**（第 1–15 次复用起始无窗口 PID，第 16–20 次每次中途新启无窗口进程）：
+  - 悬浮窗可见期间：全部输出 `shared_display`，**`0` 行数值泄漏**。
+  - 关窗后前 3 行数值 `bright`（20 次共计 60 帧，最大 `0.1373`，**`0 / 20` 漏帧**）：
+
+| 次序 | 时长 / 进程 | 期间 `shared_display` | 关窗后前 3 行 `bright` | 是否漏帧 |
+| :---: | :---: | :---: | :---: | :---: |
+| 1 | `1.0 s` / 初始无窗 PID | `1` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 2 | `1.2 s` / 同 PID | `1` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 3 | `1.4 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 4 | `1.6 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 5 | `1.8 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 6 | `2.0 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 7 | `2.2 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 8 | `2.5 s` / 同 PID | `3` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 9 | `1.1 s` / 同 PID | `1` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 10 | `1.5 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 11 | `1.9 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 12 | `2.3 s` / 同 PID | `2` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 13 | `1.3 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 14 | `1.7 s` / 同 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 15 | `2.1 s` / 同 PID | `2` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 16 | `1.0 s` / 中途新启无窗 PID | `1` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 17 | `1.5 s` / 中途新启无窗 PID | `2` | `0.1373`, `0.1373`, `0.1373` | 否 |
+| 18 | `2.0 s` / 中途新启无窗 PID | `2` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 19 | `2.3 s` / 中途新启无窗 PID | `3` | `0.1360`, `0.1373`, `0.1373` | 否 |
+| 20 | `2.5 s` / 中途新启无窗 PID | `3` | `0.1360`, `0.1373`, `0.1373` | 否 |
+
+### 5.3 切换应用不重启采集进程（修改项 #3）
+
+- **修改（单独提交 `e2dfa73`）**：`eyecare/bridge.py` 中 `blocked` 条件改为 `ctx in {"locked", "missing", "muted"} or (ctx == "unknown" and not self.monitor)`，并在 `tests/test_bridge.py` 补充 `TestBridgeCaptureSwitch` 单元测试（覆盖单次切窗保持运行、无采集进程时 `unknown` 不误启、锁屏/`missing`/不检测/游戏继续停止）。
+- **20 次普通应用切换（每 `5.5 s` 交替 `NormA3` / `NormB3`）**：
+  - 采集进程重启次数：**`0` 次**（全程单 PID，从原本 20 次重启降至 0 次）。
+  - 切换至首个新窗口数字耗时：平均 **`2.39 s`**，中位 **`2.36 s`**（范围 `1.90–2.82 s`；含第 5.4 节台前调度 1.5 s 动画稳定保护，仍显著快于修复前 `3.4 s`），20/20 亮度全部准确（A 窗 `0.1684–0.1716`，B 窗 `0.9295`）。
+- **10 次切到「不检测」应用（`Excl3`，`app_off: watch`）**：前台核验 37 轮，原始采集输出 **`0` 行数字**，`/api/state` 数值 **`0` 次**（状态 `应用已排除` / `前台未确认或已排除`）。
+- **10 次切到游戏（`MockGame3`，`LSApplicationCategoryType = public.app-category.games`，`capture_games=false`）**：前台核验 36 轮，**`36/36` 识别为 `immersive`**，原始采集输出 **`0` 行数字**，`/api/state` 数值 **`0` 次**。
+
+### 5.4 台前调度 1.5 s 切换动画保护（修改项 #4）
+
+- **修改（提交 `c5f5c88`）**：`CaptureRunner.swift` 在切窗后 `1.5 s` 内检查前景窗可见区域是否小于 `320×240` 或尺寸相对上次检查发生变化，若是则丢弃动画中旧帧并输出 `switching`；`1.5 s` 过后永久小窗照常回退整屏。
+- **台前调度开启（`GloballyEnabled = 1`）40 次深/浅切窗实测**（`StageDark4` `#141414` 与 `StageBright4` `#F0F0F0` 交替）：
+  - 40 次切换中 **`40/40` 均获得有效读数**，动画期间共触发 `59` 次 `switching`。
+  - 深色窗 `38` 帧：`min = 0.0745`、`median = 0.0745`、`max = 0.0784`。
+  - 浅色窗 `38` 帧：`min = 0.9412`、`median = 0.9412`、`max = 0.9412`。
+  - 错误读数：**`0` 次**。
+- **永久 `300×200` 小窗验证**：切入后 `1.45 s` 内 `0` 行数字且触发 `switching`，`1.5 s` 后自动回退整屏连续输出 `sdr_full` 读数（自 `2.74 s` 起稳定输出）。
+
+### 5.5 未测项汇总（明确标注「没测」）
+
+- **Windows 真实 `capture.exe` 图案对照**：验收时已把 `features.h` 原代码在 Mac 上编译对照，14 种图案一致；真正的 `capture.exe` 仍待在 Windows 上跑（**没测**）。
+- **换分辨率与外接显示器热插拔恢复**：本机仅内置单屏，未实测外接显示器热插拔与切换缩放分辨率（**没测**；代码中已监听 `didChangeScreenParametersNotification` 并在帧尺寸变化时重建流）。
+- **macOS 录屏权限周期性复问间隔**：短窗口测试内未遇到系统再次询问（**没测**）。
+- **关闭台前调度（Stage Manager）下的最小化恢复**：本机开启台前调度，未修改系统偏好复测关闭状态下的最小化（**没测**）。
+- **8 小时连续过夜运行**：按要求已测 1 小时与修改后 20 分钟，8 小时留待验收（**没测**）。
+
+---
+
+## 6. 测试命令与干净克隆验证结果（标准 #10）
+
+- **Python 单元测试**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 292 tests in 21.720s — OK (skipped=17)`**（含 `tests/test_capture_native.py` 真实子进程 `lsof` FD `3 → 3 → 3` 与 `tests/test_bridge.py` 切窗单测）
 - **前端单元测试**：`cd tauri-app && npm test` → **`38 tests, 33 pass, 0 fail, 5 skipped`**
-- **干净克隆编译与签名**：从临时干净克隆（`git clone --branch mac-3-screen`）执行 `tools/mac/build-app.sh` 并通过 `codesign --verify --deep --strict`（`valid on disk`、`satisfies its Designated Requirement`）
-- **公开仓库 diff 审计**：`git diff origin/main...HEAD` 确认仅修改允许范围，不含本机绝对路径、用户名、邮箱、签名证书名、`OwnerName`、截图或计划文档，未修改任何阈值或 `scene_weights.json`。
+- **干净克隆编译与签名**：从临时干净克隆（`git clone --branch mac-3-screen --single-branch`）执行 `tools/mac/build-app.sh` 并通过 `codesign --verify --deep --strict`（`valid on disk`、`satisfies its Designated Requirement`，产物 `67M`），同时保留最新构建的 `tools/mac/out/歇一会.app` 供手测
+- **公开仓库 diff 审计**：确认仅修改允许范围，不含本机绝对路径、用户名、邮箱、签名证书名、`OwnerName`、截图或计划文档，未修改任何阈值或 `scene_weights.json`。
