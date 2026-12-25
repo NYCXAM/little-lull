@@ -4,7 +4,7 @@ import time
 import unittest
 
 from eyecare.bridge import HeadlessController
-from eyecare.core.dimmer import DIM_MAX, MOST_SPEED, Dimming, Glide, wanted
+from eyecare.core.dimmer import DIM_MAX, FIRST_SPEED, MOST_SPEED, Dimming, Glide, wanted
 from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults, upgrade
@@ -12,6 +12,7 @@ from eyecare.platforms import Availability
 from eyecare.platforms.windows.dimmer import Dimmer, Pointer, _matrix
 
 SEEN = dict(night=True, dark=True, load=1.3, monitor=.9)
+FIRST = 1.4 * FIRST_SPEED  # the first second of a new way, which already gathers speed
 
 
 def run(d, c, seconds, **kw):
@@ -65,29 +66,31 @@ class Curve(unittest.TestCase):
             self.assertLess(len(out), 60)
         return out
 
-    def test_it_begins_unseen_gathers_speed_and_lands_softly(self):
+    def test_it_can_be_seen_from_the_first_seconds_gathers_speed_and_lands_softly(self):
         up, down, lamp = self.way(0, .4), self.way(.4, 0), self.way(0, .4, True)
-        self.assertLess(up[10], .035)
-        self.assertTrue(20 < next(i for i, v in enumerate(up) if v > .38) < 30)
-        self.assertLess(len(down), len(up))
-        self.assertLess(len(lamp), len(up))
+        self.assertTrue(.015 < up[2] < .025)
+        self.assertTrue(.06 < up[5] < .1)
+        self.assertTrue(14 < next(i for i, v in enumerate(up) if v > .38) < 20)
+        self.assertLess(down[0] - down[5], .1)
+        self.assertGreater(down[0] - down[5], up[5])
+        self.assertGreater(lamp[5], up[5])
         steps = [b - a for a, b in zip(up, up[1:])]
-        self.assertLess(steps[0], .001)
+        self.assertLess(steps[0], FIRST)
         self.assertLessEqual(max(steps), MOST_SPEED + 1e-9)
         top = steps.index(max(steps))
         self.assertEqual(steps[:top], sorted(steps[:top]))
         self.assertLess(max(b / a for a, b in zip(steps[:top], steps[1:top])), 1.5)  # no sudden start
-        self.assertLess(steps[-3], .005)
+        self.assertLess(steps[-2], .003)
 
     def test_a_goal_that_moves_on_keeps_the_speed_and_one_behind_starts_anew(self):
         g = Glide()
-        for _ in range(16):
+        for _ in range(8):
             g.step(.4)
         fast, at = g.speed, g.at
         g.step(.5)
         self.assertGreaterEqual(g.speed, fast)
         at = g.at
-        self.assertTrue(0 < at - g.step(0) < .001)
+        self.assertTrue(0 < at - g.step(0) < FIRST)
 
 
 class Following(unittest.TestCase):
@@ -95,11 +98,11 @@ class Following(unittest.TestCase):
         self.c = defaults() | dict(auto_dim=True, dim_max=DIM_MAX)
         self.d = Dimming()
 
-    def test_begins_at_once_hardly_visible_and_stops_at_the_limit(self):
+    def test_begins_at_once_and_stops_at_the_limit(self):
         steps = run(self.d, self.c, 5, page=1.)
-        self.assertTrue(0 < steps[0] < .001)
-        self.assertLess(steps[-1], .01)
-        self.assertEqual((run(Dimming(), self.c, 1, page=1.)[0] < .005, self.d.why), (True, ["night", "tired"]))
+        self.assertTrue(0 < steps[0] < FIRST)
+        self.assertLess(steps[-1], .1)
+        self.assertEqual(self.d.why, ["night", "tired"])
         self.assertAlmostEqual(run(self.d, self.c, 40, page=1.)[-1], DIM_MAX / 100)
         self.assertEqual(self.d.state, "on")
         self.assertAlmostEqual(run(self.d, self.c | dict(dim_max=10), 60, page=1.)[-1], .1)
@@ -109,7 +112,7 @@ class Following(unittest.TestCase):
         self.assertEqual(run(self.d, self.c, 1, hold="full"), [0])
         self.assertEqual(self.d.state, "full")
         back = run(self.d, self.c, 35, page=1.)
-        self.assertLess(back[0], .001)
+        self.assertLess(back[0], FIRST)
         self.assertAlmostEqual(back[-1], .5)
         self.assertEqual(run(self.d, self.c, 1, hold="off"), [0])
         self.assertEqual((run(self.d, self.c, 5, hold="off")[-1], self.d.why), (0, []))
@@ -131,7 +134,7 @@ class Following(unittest.TestCase):
         "app dark, lamp on": dict(page=.1, app="b", room=1.), "app bright, lamp off": dict(page=.95, app="c", room=.05),
     }
     # When it happens: the slow beginning, gathering speed, at full speed, landing, long there.
-    WHEN = (3, 11, 17, 24, 80)
+    WHEN = (1, 3, 9, 18, 80)
 
     def follow(self, *parts):
         """Plays (seconds, changes) and checks every second: no jump, never away from the goal, no sudden start."""
@@ -145,7 +148,7 @@ class Following(unittest.TestCase):
                 self.assertGreaterEqual(step * (d.target - before), 0)  # never the wrong way
                 self.assertLessEqual(abs(d.shown - d.target), abs(before - d.target) + 1e-9)
                 same = step * speed > 0
-                self.assertLessEqual(abs(step), (2.2 * abs(speed) if same else 0) + .0025)
+                self.assertLessEqual(abs(step), (2.2 * abs(speed) if same else 0) + FIRST)
                 speed = step
                 out.append(d.shown)
         return d, scene, out
@@ -181,7 +184,7 @@ class Following(unittest.TestCase):
                         for _ in range(4):
                             self.assertEqual(d.tick(self.c, hold=hold, **SEEN | scene), 0)
                         scene |= event
-                        self.assertLess(d.tick(self.c, **SEEN | scene), .0025)  # from full light, by the curve
+                        self.assertLess(d.tick(self.c, **SEEN | scene), FIRST)  # from full light, by the curve
                         for _ in range(150):
                             d.tick(self.c, **SEEN | scene)
                         self.settled(d, scene)
@@ -209,7 +212,7 @@ class Following(unittest.TestCase):
 
     def test_turning_back_and_forth_does_not_flicker(self):
         for what in (("dark", .1), ("bright", .1)):  # another app, or the same one with another page
-            for every, much in ((1, .003), (2, .005), (5, .02)):
+            for every, much in ((1, .012), (2, .025), (5, .1)):
                 self.d = Dimming()
                 shown, _ = self.show(*[(every, *(what, ("bright", .95))[i % 2]) for i in range(240 // every)])
                 moves = [max(shown[i:i + 2 * every + 1]) - min(shown[i:i + 2 * every + 1]) for i in range(20, len(shown) - 2 * every)]
@@ -372,7 +375,7 @@ class InTheApp(unittest.TestCase):
 
     def test_games_full_screen_and_chosen_apps_stay_bright(self):
         self.ctrl.live.c["backlight"] = "high"
-        self.assertEqual(self.use("code.exe", 3)["state"], "soon")
+        self.assertEqual(self.use("code.exe", 3)["state"], "on")
         self.assertGreater(self.use("code.exe", 60)["amount"], .1)
         self.assertEqual(self.ctrl.last_values[4], self.ctrl.state_snapshot()["dim"]["amount"])
         self.ctrl.perform("set_app_off", dict(app="Photoshop", off=["dim"]))
