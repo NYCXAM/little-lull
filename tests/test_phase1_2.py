@@ -93,6 +93,8 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         # Old v2 default 90 migrates to 120; explicit custom 75 is preserved.
         old_default = dict(preferences_version=2, max_break_s=90, capture_scope="foreground")
         self.assertEqual(upgrade(old_default)["max_break_s"], 120)
+        self.assertEqual(upgrade(dict(preferences_version=3, snooze_s=600))["snooze_s"], 300)
+        self.assertEqual(upgrade(dict(preferences_version=4, snooze_s=600))["snooze_s"], 600)
         old_custom = dict(preferences_version=2, max_break_s=75, capture_scope="foreground")
         self.assertEqual(upgrade(old_custom)["max_break_s"], 75)
 

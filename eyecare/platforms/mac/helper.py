@@ -104,7 +104,24 @@ def parse_window_info(tick: dict[str, Any]) -> WindowInfo | None:
     scale = float(win.get("screen_scale") or 1.0)
     dpi = max(72, int(round(96.0 * scale)))
     primary = bool(win.get("screen_primary", True))
-    return WindowInfo(window_id=int(wid), full=full, confined=False, dpi=dpi, pitch=0, primary=primary)
+    raw_pointer = win.get("pointer_primary")
+    pointer = bool(raw_pointer) if isinstance(raw_pointer, bool) else None
+    raw_beside = str(win.get("screen_beside") or "")
+    beside = raw_beside if raw_beside in ("left", "right") else ""
+    raw_part = win.get("window_part")
+    part = max(0.0, min(1.0, float(raw_part))) if isinstance(raw_part, (int, float)) else 1.0
+    return WindowInfo(
+        window_id=int(wid),
+        full=full,
+        confined=False,
+        dpi=dpi,
+        pitch=0,
+        primary=primary,
+        pointer=pointer,
+        border=0.5,
+        beside=beside,
+        part=part,
+    )
 
 
 def find_helper_binary() -> Path:

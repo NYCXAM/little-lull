@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Pan, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Pan, Presence, roomInScreens, roomLight, Screens, seated } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -36,6 +36,12 @@ test("distance from the iris, and after calibrating another lens", () => {
   assert.ok(Math.abs(d.cm - 50) < 1);
   d.calibrate(60);
   assert.ok(Math.abs(d.cm - 60) < 0.01);
+});
+
+test("somebody further back in the room is not the one at the desk", () => {
+  assert.ok(seated([{ width: 90 }, { width: 300 }], 640));
+  assert.ok(!seated([{ width: 90 }], 640));
+  assert.ok(!seated([], 640));
 });
 
 test("typing means somebody is there", () => {
@@ -79,6 +85,18 @@ test("two screens", () => {
     assert.ok(share(r, "second") < 0.02 && r.changed <= 3, `${name} ${JSON.stringify(r)}`);
   }
   assert.ok(share(run("副屏看视频，偶尔回头 1 秒"), "second") > 0.8);
+});
+
+test("the whole of a wide main screen is the main screen, up to its edge", () => {
+  const look = (yaws, border = 0.7) => {
+    const s = new Screens(-4.6, 25.8);
+    [s.border, s.slack] = [border, 0.12];
+    return yaws.flatMap(([yaw, seconds]) => Array.from({ length: seconds * 10 }, (_, i) => yaw + 2 * Math.sin(i))).map((yaw, i) => s.tick(i * 100, yaw));
+  };
+  assert.deepEqual([...new Set(look([[-4, 10], [12, 60]]))], ["main"]); // the edge next to the other screen
+  assert.ok(look([[-4, 10], [12, 60]], 0.5).includes("second"));
+  assert.equal(look([[-4, 10], [20, 30]]).at(-1), "second"); // really over there, turned less than while calibrating
+  assert.equal(look([[-4, 10], [20, 2], [15.5, 60]]).at(-1), "both"); // between them: never the other one alone
 });
 
 test("losing the face changes nothing", () => {

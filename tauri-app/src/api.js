@@ -282,14 +282,14 @@ function buildDemoState() {
       backlight: 0.95,
       backlight_read: 0.95,
       capture_requested: true,
-      values: [0.46, 0.34, 0.54, 0.08],
+      values: [0.46, 0.34, 0.54, 0.08, 0],
       history: hist,
       input_text: "键盘 3 次 · 点击 1 次 · 移动 150 ms",
       lines: [],
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
-    dim: { amount: 0, state: "off", why: [], problem: "" },
+    dim: { amount: 0, state: "off", why: [], unknown: [], problem: "" },
     camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: [] },
     desk: {
       theme: 4,
@@ -398,7 +398,7 @@ function buildDemoState() {
       },
     },
     config: {
-      lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 600, cooldown_s: 900,
+      lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 300, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
       visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
@@ -428,12 +428,14 @@ function getDemoState() {
   if (!_demoState) {
     _demoState = buildDemoState();
     if (new URLSearchParams(globalThis.location?.search).has("camera")) { // ?camera shows made-up readings: no page of the demo opens a camera
-      Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 } });
+      Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 }, camera_edges: [] });
       _demoState.desk.widget_modules = ["camera"];
       const tip = new URLSearchParams(location.search).get("camera"); // ?camera=near and the like: with that card
-      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: true, usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
+      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: true, beside: "left", usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
     }
     if (new URLSearchParams(globalThis.location?.search).has("due")) _demoState.live.prompt = { key: 1, activity: "室内远眺", seconds: 70, reason: "你刚切换了窗口，离该休息还差约 1 分 20 秒，不如现在歇一会儿。", pre_due_note: true }; // ?due shows the reminder
+    const dim = Number(new URLSearchParams(globalThis.location?.search).get("dim")); // ?dim=9 shows a dimmed screen
+    if (dim) Object.assign(_demoState.dim, { amount: dim / 100, state: "on", why: ["night"] });
     _demoState.analytics.timeline_today = [..._demoState.analytics.timeline_round];
   }
   const seconds = Math.floor((Date.now() - _demoAt) / 1000);
@@ -554,6 +556,8 @@ function applyDemoAction(action, p = {}) {
   } else if (action === "complete_rest" || action === "interrupt_rest") {
     s.live.rest = null;
     if (action === "complete_rest") demoRested(s.live);
+  } else if (action === "snooze" || action === "fade") {
+    s.live.prompt = null;
   } else if (action === "replace_activity") {
     const list = s.live.activities;
     const idx = (list.indexOf(s.live.choice.name) + 1) % list.length;

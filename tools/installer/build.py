@@ -3,10 +3,15 @@
     py -3.13 tools/installer/build.py
 
 Everything is made under local/installer, so a running copy of the app is not touched. The result is
-local/installer/release/out/*-setup.exe. `--test` makes a copy with another name and id, which can be installed
-and removed next to the real app.
+local/installer/release/out: the installer, and latest.json, which tells the installed copies about it. Both go
+into the release on GitHub under the names they have, with the tag v<version>. `--test` makes a copy with another
+name and id, which can be installed and removed next to the real app, and a newer version of it to update to.
+
+The app runs a downloaded version only if it is signed with the private key in KEY, which is in no repository. Without
+that key no installed copy can ever be updated again.
 """
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -25,11 +30,14 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "tauri-app"
 SHELL = APP / "src-tauri"
 WORK = ROOT / "local" / "installer"
+TAURI = APP / "node_modules" / "@tauri-apps" / "cli" / "tauri.js"
 PYTHON = Path(sys.base_prefix)
+KEY = Path(os.environ.get("LITTLE_LULL_KEY", Path.home() / ".little-lull" / "update.key"))
 TAG = f"python{sys.version_info.major}{sys.version_info.minor}"
 
 # The backend uses the standard library only, and of the compiled parts only these. OpenSSL is left out on
-# purpose: the app makes no connections, and without it there is nothing to keep patched.
+# purpose: the backend makes no connections (looking for a new version is done in src-tauri), and without it there
+# is nothing to keep patched.
 BINARIES = ["python.exe", f"{TAG}.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"]
 MODULES = ["_ctypes.pyd", "libffi-8.dll", "_socket.pyd", "select.pyd", "unicodedata.pyd", "_decimal.pyd", "_queue.pyd"]
 UNUSED = {"test", "idlelib", "tkinter", "turtledemo", "ensurepip", "venv", "site-packages", "__pycache__", "pydoc_data",
@@ -105,6 +113,37 @@ def make_stage(stage):
                    cwd=tempfile.gettempdir(), check=True)
 
 
+def build(kind, config, key, address, extra_env=()):
+    """One installer, signed, with the latest.json that announces it. `address` is where both will lie."""
+    version = config.get("version") or json.loads((SHELL / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
+    overlay = WORK / kind / "tauri.json"
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    overlay.write_text(json.dumps(config, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    # Folder names of this computer stay out of the program, and it needs no Visual C++ package on the other one.
+    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    flags = ["-Ctarget-feature=+crt-static", f"--remap-path-prefix={home}=cargo", f"--remap-path-prefix={ROOT}=app",
+             "-Clink-arg=/PDBALTPATH:%_PDB%"]
+    env = os.environ | dict(CARGO_TARGET_DIR=str(WORK / "target"), CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags),
+                            TAURI_SIGNING_PRIVATE_KEY=key.read_text(encoding="utf-8").strip(), TAURI_SIGNING_PRIVATE_KEY_PASSWORD="") | dict(extra_env)
+    made = WORK / "target" / "release" / "bundle" / "nsis"
+    shutil.rmtree(made, ignore_errors=True)
+    run("node", TAURI, "build", "--config", overlay, cwd=APP, env=env)
+
+    no_folders(*(WORK / "target" / "release").glob("*.exe"))
+    out = WORK / kind / "out"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    [setup] = made.glob("*-setup.exe")
+    f = out / f"Little-Lull_{version}_x64-setup.exe"
+    shutil.copy2(setup, f)
+    signature = setup.with_name(setup.name + ".sig").read_text(encoding="utf-8").strip()
+    (out / "latest.json").write_text(json.dumps(dict(
+        version=version, pub_date=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        platforms={"windows-x86_64": dict(url=address.format(version=version) + f.name, signature=signature)}), indent=2) + "\n", encoding="utf-8")
+    print(f"{f}\n{f.stat().st_size / 1e6:.1f} MB, SHA-256 {hashlib.sha256(f.read_bytes()).hexdigest()}\n{out / 'latest.json'}")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
@@ -113,6 +152,9 @@ def main():
     if sys.version_info[:2] != (3, 13) or not (PYTHON / f"{TAG}.dll").exists() or not (PYTHON / "DLLs" / "libffi-8.dll").exists():
         sys.exit("Run this with Python 3.13 from python.org (py -3.13); Conda and virtual environments are laid out differently.")
 
+    if not test and not KEY.exists():
+        sys.exit(f"The key that signs new versions is missing: {KEY}. Put the backup there; a new key would shut out every installed copy.")
+
     kind = "test" if test else "release"
     stage = WORK / kind / "stage"
     if not (APP / "node_modules").exists():
@@ -120,39 +162,32 @@ def main():
     run("cmd", "/c", ROOT / "native" / "build.cmd")
     make_stage(stage)
 
-    config = dict(bundle=dict(active=True, targets=["nsis"], resources={stage.as_posix() + "/": "./"}))
-    if test:
-        hooks = WORK / kind / "hooks.nsh"
-        hooks.write_text('!define EYECARE_DATA "$TEMP\\eyecare-installer-test\\AdaptiveEyeCare"\n'
-                         '!define EYECARE_RUN_NAME "AdaptiveEyeCareInstallerTest"\n'
-                         f'!include "{SHELL.parents[1] / "tools" / "installer" / "hooks.nsh"}"\n', encoding="utf-8-sig")
-        config |= dict(productName="歇一会 安装测试", identifier="com.adaptiveeyecare.installertest", mainBinaryName="eyecare-installer-test")
-        # Silent, open to an automated check on this computer, and with a made-up camera in place of the real ones.
-        windows = json.loads((SHELL / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["windows"]
-        for w in windows:
-            w["additionalBrowserArgs"] += (" --mute-audio --remote-debugging-port=9337"
-                                           " --use-fake-device-for-media-stream --use-fake-ui-for-media-stream")
-        config["app"] = dict(windows=windows)
-        config["bundle"]["windows"] = dict(nsis=dict(installerHooks=str(hooks)))
-    overlay = WORK / kind / "tauri.json"
-    overlay.write_text(json.dumps(config, ensure_ascii=False, indent=1), encoding="utf-8")
+    config = dict(bundle=dict(active=True, targets=["nsis"], createUpdaterArtifacts=True, resources={stage.as_posix() + "/": "./"}))
+    if not test:
+        return build(kind, config, KEY, "https://github.com/NYCXAM/little-lull/releases/download/v{version}/")
 
-    # Folder names of this computer stay out of the program, and it needs no Visual C++ package on the other one.
-    home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
-    flags = ["-Ctarget-feature=+crt-static", f"--remap-path-prefix={home}=cargo", f"--remap-path-prefix={ROOT}=app",
-             "-Clink-arg=/PDBALTPATH:%_PDB%"]
-    env = os.environ | dict(CARGO_TARGET_DIR=str(WORK / "target"), CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags))
-    made = WORK / "target" / "release" / "bundle" / "nsis"
-    shutil.rmtree(made, ignore_errors=True)
-    run("node", APP / "node_modules" / "@tauri-apps" / "cli" / "tauri.js", "build", "--config", overlay, cwd=APP, env=env)
-
-    no_folders(*(WORK / "target" / "release").glob("*.exe"))
-    out = WORK / kind / "out"
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir()
-    for f in made.glob("*-setup.exe"):
-        shutil.copy2(f, out)
-        print(f"{out / f.name}\n{f.stat().st_size / 1e6:.1f} MB, SHA-256 {hashlib.sha256(f.read_bytes()).hexdigest()}")
+    key = WORK / kind / "update.key"  # a key of its own, so that the real one is not needed for a check
+    if not key.exists():
+        run("node", TAURI, "signer", "generate", "--ci", "-w", key, cwd=APP)
+    hooks = WORK / kind / "hooks.nsh"
+    hooks.write_text('!define EYECARE_DATA "$TEMP\\eyecare-installer-test\\AdaptiveEyeCare"\n'
+                     '!define EYECARE_RUN_NAME "AdaptiveEyeCareInstallerTest"\n'
+                     f'!include "{SHELL.parents[1] / "tools" / "installer" / "hooks.nsh"}"\n', encoding="utf-8-sig")
+    config |= dict(productName="歇一会 安装测试", identifier="com.adaptiveeyecare.installertest", mainBinaryName="eyecare-installer-test")
+    # Silent, open to an automated check on this computer, and with a made-up camera in place of the real ones.
+    windows = json.loads((SHELL / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["windows"]
+    for w in windows:
+        w["additionalBrowserArgs"] += (" --mute-audio --remote-debugging-port=9337"
+                                       " --use-fake-device-for-media-stream --use-fake-ui-for-media-stream")
+    config["app"] = dict(windows=windows)
+    config["bundle"]["windows"] = dict(nsis=dict(installerHooks=str(hooks)))
+    # New versions come from the check itself, on this computer.
+    address = "http://127.0.0.1:9338/"
+    config["plugins"] = dict(updater=dict(pubkey=Path(f"{key}.pub").read_text(encoding="utf-8").strip(),
+                                          endpoints=[address + "latest.json"], dangerousInsecureTransportProtocol=True))
+    apart = dict(EYECARE_CHECK="1")
+    build(kind, config, key, address, apart)
+    build("test-next", config | dict(version="99.0.0"), key, address, apart)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,9 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimLine } from "../src/format.js";
+import { dimGuess, dimLine } from "../src/format.js";
 import { TIP, cameraLine } from "../src/camera-ui.js";
+import { updateLine } from "../src/update.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
 
@@ -70,12 +71,26 @@ test("why the screen is not being read", () => {
 
 test("what the dimmed screen is said to do", () => {
   const dim = { amount: 0.12, state: "on", why: ["night", "tired"], problem: "" };
-  assert.equal(dimLine(dim), "现在调暗了 12%，因为天黑了，眼睛也有点累");
+  assert.equal(dimLine(dim), "现在调暗了 12%，因为晚上画面偏亮，眼睛也有点累");
   setLang("en");
-  assert.equal(dimLine(dim), "Dimmed by 12% as it is dark outside and your eyes are a little tired");
-  for (const other of [...[["night"], ["tired"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
+  assert.equal(dimLine(dim), "Dimmed by 12% as the screen is bright for the evening and your eyes are a little tired");
+  for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
+  assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
+  setLang("zh");
+});
+
+test("what is said about new versions", () => {
+  const info = { version: "2.0.0", installed: true, found: null }, more = { ...info, found: "2.1.0" };
+  assert.equal(updateLine({ info: more, step: "" }), "有新版本 2.1.0。更新时会重启，设置和统计都会保留");
+  setLang("en");
+  const lines = [["", info], ["", more], ["", { ...more, installed: false }], ...["checking", "latest", "silent", "download", "no-download", "no-verify", "no-install"].map((step) => [step, info])]
+    .map(([step, info]) => updateLine({ info, step, percent: 40 }));
+  lines.push(updateLine({ info, step: "download", percent: 100 }));
+  assert.equal(new Set(lines).size, lines.length, "each says something of its own");
+  assert.deepEqual([...lines, t("更新到 {v}", { v: "2.1.0" }), t("当前 {v}", { v: "2.0.0" })].filter((s) => HAN.test(s)), []);
   setLang("zh");
 });
 

@@ -1,11 +1,12 @@
 """Something covering one screen must not stop the look at the window in use on another."""
-from datetime import datetime
+from datetime import datetime, timedelta
 import sys
 import unittest
+from unittest.mock import MagicMock
 
-from eyecare.bridge import HeadlessController
+from eyecare.bridge import OWN_EXE, HeadlessController
 from eyecare.core.inputs import Summary
-from eyecare.platforms import Availability
+from eyecare.platforms import Availability, WindowInfo
 if sys.platform == "win32":
     from eyecare.platforms.windows.window import State
 
@@ -65,6 +66,37 @@ class FullScreen(unittest.TestCase):
         self.assertTrue(full(screen, 0x15ca0000))
         self.assertFalse(full((-8, -8, 3448, 1448), 0x15ca0000))  # maximised, with the task bar hidden
         self.assertFalse(full((0, 0, 3440, 1400), 0x14ca0000))
+
+
+class Clicks(unittest.TestCase):
+    """The desktop widget lets clicks through to a game, and to nothing else."""
+
+    def setUp(self):
+        self.c = HeadlessController(testing=True)
+        self.c.backend = MagicMock(BROWSERS={"chrome.exe"})
+        self.c.backlight = self.c.game_process = self.c.dimmer = None
+        self.c._allowed_shell = lambda: Availability.AVAILABLE
+        self.now = self.c.live.u.now = datetime(2026, 3, 2, 14)
+
+    def use(self, exe, n, full, before=None):
+        b = self.c.backend
+        b.foreground_id.return_value, b.foreground_exe.return_value = hash(exe), exe
+        b.snapshot.return_value = WindowInfo(hash(exe), full, full, 96, 109)
+        seen = []
+        for _ in range(n):
+            self.now += timedelta(seconds=1)
+            self.c.sample((self.now, before or exe, exe, Summary(releases=2, clicks=1, valid=1, session=1), -1, -1))
+            seen.append(self.c.state_snapshot()["live"]["playing"])
+        return seen
+
+    def test_only_while_a_game_is_in_front(self):
+        self.assertNotIn(True, self.use("code.exe", 5, False))
+        self.assertTrue(all(self.use("game.exe", 30, True)[3:]))
+        self.assertTrue(all(self.use("overlay.exe", 1, True, before="game.exe")))  # in the middle of a change
+        self.assertNotIn(True, self.use(OWN_EXE, 3, False)[1:])
+        self.assertTrue(self.use("game.exe", 5, True)[-1])
+        self.c.perform("start_rest")
+        self.assertNotIn(True, self.use("code.exe", 5, False)[1:])
 
 
 if __name__ == "__main__":

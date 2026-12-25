@@ -27,6 +27,9 @@ def _tick(
     mode="normal",
     scale=2.0,
     primary=True,
+    pointer_primary=True,
+    screen_beside="",
+    window_part=0.85,
     locked=False,
     locked_documented=False,
     locked_supplemental=False,
@@ -69,8 +72,11 @@ def _tick(
             "window_id": wid,
             "window_bounds": {"x": 0, "y": 33, "w": 1470, "h": 923},
             "window_mode": mode,
+            "window_part": window_part,
             "screen_primary": primary,
             "screen_scale": scale,
+            "pointer_primary": pointer_primary,
+            "screen_beside": screen_beside,
             "locked": locked,
             "locked_documented": locked_documented,
             "locked_supplemental": locked_supplemental,
@@ -291,9 +297,24 @@ class SummaryAndHelperTests(unittest.TestCase):
             services.Monitor({})
         self.assertIn("Mac", str(ctx.exception))
         self.assertIsNone(services.Backlight().level)
-        self.assertEqual(services.Dimmer().problem, "")
+        dim = services.Dimmer()
+        self.assertEqual(dim.problem, "")
+        self.assertIsNone(dim.set(0.2, pointer=False))
         self.assertFalse(services.capture_stopped())
         self.assertIsNone(services.count_game_keys(True))
+
+    def test_window_info_new_fields(self):
+        info = helper.parse_window_info(_tick(pointer_primary=False, screen_beside="left", window_part=0.42))
+        self.assertIsNotNone(info)
+        self.assertIs(info.pointer, False)
+        self.assertEqual(info.border, 0.5)
+        self.assertEqual(info.beside, "left")
+        self.assertAlmostEqual(info.part, 0.42)
+        # Missing / invalid fields fall back safely to WindowInfo defaults.
+        fallback = helper.parse_window_info(_tick(pointer_primary=None, screen_beside="up", window_part=1.5))
+        self.assertIsNone(fallback.pointer)
+        self.assertEqual(fallback.beside, "")
+        self.assertEqual(fallback.part, 1.0)
 
     def test_resolve_app_input(self):
         self.assertEqual(services.resolve_app_input("Visual Studio Code"), "code.exe")

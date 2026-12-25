@@ -4,7 +4,7 @@
 
 **Windows 桌面护眼助手。它会等你有空的时候，再提醒你休息。**
 
-### [在浏览器里试用](https://little-lull.maxcai.dev/zh/)
+### [在浏览器里试用](https://little-lull.maxcai.dev/zh/?ref=github)
 
 真实的界面，数字是示例，不用安装。也可以直接[下载 Windows 版](https://github.com/NYCXAM/little-lull/releases/latest)。
 
@@ -22,18 +22,18 @@
 
 ## 功能
 
-<img align="right" width="330" src="docs/images/zh/card.webp" alt="提醒卡片：室内远眺，70 秒，下面有开始休息、换一个、稍后和忽略">
+<img align="right" width="330" src="docs/images/zh/card.webp" alt="提醒卡片：室内远眺，70 秒，下面有开始休息、换一个和稍后">
 
 **挑时候提醒**
 - 多久提醒一次，跟着眼睛走。看小字、画面偏亮、操作密集时会早一些，轻松时会晚一些。设成 30 分钟，一轮大约是 20 到 35 分钟。
-- 提醒卡片出现在屏幕角落，不抢键盘，不理它就会自己消失。
+- 提醒卡片出现在屏幕角落，不抢键盘，不理它就会自己收起，2 分钟后再来，之后间隔越来越长。
 - 玩游戏时，等你停手 10 秒再提醒，最多等 3 分钟。
 - 锁屏离开 5 分钟以上算休息过；离开得短，回来时会问你一句。
 - 每个应用都可以单独设置：不提醒、不检测、不调亮度、关摄像头。
 
 **认得你在做什么**（可选）
 - 打开屏幕分析后，能分清写代码、聊天、填表格、读长文、看视频和玩游戏。认错了改一次，下次就记得。
-- 晚上或眼睛累时，可以慢慢调暗屏幕，不会超过你设的上限。
+- 晚上画面太亮时，可以慢慢调暗屏幕，不会超过你设的上限。开了摄像头，就看画面比房间亮多少。
 
 **看着舒服**
 - 11 个主题，各有自己的风景、小动物、声音和桌面摆件。景色的明暗跟着你那里的日出日落变化。
@@ -62,9 +62,9 @@
 
 ## 安装
 
-需要 **64 位的 Windows 11**。Windows 10 还没有测试过。Mac 版在计划中，还没有开始做。
+需要 **64 位的 Windows 11**。Windows 10 还没有测试过。Mac 版正在开发。
 
-1. 在[最新版本](https://github.com/NYCXAM/little-lull/releases/latest)页面下载文件名以 `-setup.exe` 结尾的安装包，约 16 MB。
+1. 在[最新版本](https://github.com/NYCXAM/little-lull/releases/latest)页面下载文件名以 `-setup.exe` 结尾的安装包，约 20 MB。
 2. 双击运行。安装包**没有代码签名**，Windows 很可能会提示“Windows 已保护你的电脑”。点**更多信息**，核对文件名，再点**仍要运行**。
 3. 按提示装完。它只装给当前用户，不需要管理员权限，也不用另外装 Python 之类的东西。
 
@@ -80,7 +80,7 @@ Get-FileHash .\*-setup.exe
 
 界面用的是 Windows 11 自带的 Microsoft Edge WebView2。如果电脑里没有，安装时会从微软下载。
 
-**更新：** 软件不会自己检查更新。下载新的安装包直接运行，设置和统计都会保留。
+**更新：** 在**设置 → 通用 → 版本与更新**里点**检查**，有新版本就点**更新并重启**。也可以打开“自动检查新版本”，默认是关的。下载的文件要通过签名验证才会安装，设置和统计都会保留。2.0.0 还没有这个功能，请下载新的安装包直接运行一次。
 
 **卸载：** 在 Windows 设置的“应用”里卸载。默认保留设置和统计，勾选“删除应用程序数据”才会一起删掉。
 
@@ -111,7 +111,7 @@ Get-FileHash .\*-setup.exe
 | 离开座位 | 一段时间没操作才算离开 | 座位空了约 20 秒就暂停计时，回来时会问你 |
 | 不碰键鼠，只是在看 | 可能被当成离开 | 看得到你，就接着计时 |
 | 看副屏 | 只分析正在操作的那块屏 | 打开屏幕分析后，会跟着你看的那块屏 |
-| 自动调暗屏幕 | 按时间、画面和用眼负担 | 再加上房间实际有多暗 |
+| 自动调暗屏幕 | 晚上才调，看画面和显示器有多亮 | 看画面比房间亮多少，白天房间暗也会调 |
 | 坐得太近、字太小、房间太暗 | 不能提醒 | 可以提醒 |
 
 ![设置里的摄像头页面，用动画说明每个读数](docs/images/zh/camera.webp)
@@ -120,13 +120,13 @@ Get-FileHash .\*-setup.exe
 
 ## 隐私
 
-- **不联网。** 软件不向外发送任何内容，没有账号、广告和使用统计。
+- **不上传。** 软件不向外发送你的任何内容，没有账号、广告和使用统计。它只为更新联网：你点了“检查”，或者打开了“自动检查新版本”（默认关闭），它才会问 GitHub 有没有新版本，点了更新才下载。和打开网页一样，GitHub 会看到你的 IP 地址。
 - **屏幕分析默认关闭。** 打开后，画面在内存里变成亮度、文字多少之类的数字，随即丢弃。不保存截图，不识别文字，不读窗口标题。
 - **摄像头默认关闭。** 画面在内存里分析后随即丢弃，距离和眨眼也不记录，只保存校准结果。如果你另外打开“哪个应用最费眼”，还会保存每个应用的累计数字，可以随时清除。
 - **键盘和鼠标**只统计次数和按键类别，不记录按了什么键。
 - **保存的内容**都在 `%LOCALAPPDATA%\AdaptiveEyeCare`：设置、待办、随手记和用眼统计。
 
-想自己核对的话：识别人脸用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。
+想自己核对的话：识别人脸和座位上有没有人，用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。检查更新的代码在 [`update.rs`](tauri-app/src-tauri/src/update.rs)。
 
 ## 已知限制
 
@@ -168,7 +168,7 @@ cd tauri-app
 npm test
 ```
 
-**安装包。** 成品在 `local/installer/release/out`。加上 `--test` 会做一个名字不同的测试版，可以和正式版同时装。
+**安装包。** 成品在 `local/installer/release/out`：安装包和 `latest.json`，发布时两个都要传，已经装好的软件靠后者知道有新版本。正式版要用更新私钥签名，私钥不在仓库里。加上 `--test` 会做一个名字不同的测试版，不需要私钥，可以和正式版同时装。
 
 ```powershell
 py -3.13 tools/installer/build.py
@@ -187,7 +187,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/en.js` | 英文。代码里照常写中文，显示时换成英文；漏掉的由 `test/words.test.mjs` 找出来 |
 | `tauri-app/src/brand.js` | 软件的名字和仓库地址 |
 | `tauri-app/src-tauri` | 窗口、托盘、启动后台 |
-| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开。每次推到 main 都会自动发布到 [little-lull.maxcai.dev](https://little-lull.maxcai.dev) |
+| `site` | 产品页。在 `tauri-app` 里用 `npm run site` 生成，`npm run site:view` 在本机打开。每次推到 main 都会自动发布到 [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
 | `tools/installer` | 制作安装包和第三方许可清单 |
 | `tools/readme` | 用示例数据拍这一页的截图 |
 | `tests`、`tauri-app/test` | 测试 |

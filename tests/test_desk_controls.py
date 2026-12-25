@@ -131,10 +131,15 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(m.c["fps"], 60)
         c.perform("save_config", {"config": {"fps": 30}})
         self.assertEqual(m.c["fps"], 30)
-        for wrong in ({"fps": 45}, {"home_layout": "sideways"}):
+        self.assertEqual(m.c["widget_fullscreen"], "show")
+        c.perform("save_config", {"config": {"widget_fullscreen": "hide"}})
+        self.assertEqual(m.c["widget_fullscreen"], "hide")
+        for wrong in ({"fps": 45}, {"home_layout": "sideways"}, {"widget_fullscreen": True}):
             with self.assertRaises(ValueError):
                 c.perform("save_config", {"config": wrong})
-        self.assertEqual(m.c["home_layout"], "view")
+        self.assertEqual((m.c["home_layout"], m.c["widget_fullscreen"]), ("view", "hide"))
+        c.perform("reset_config", {})
+        self.assertEqual(m.c["widget_fullscreen"], "show")
 
     def test_an_app_taken_off_the_list_has_nothing_of_its_own_left(self):
         c = self.c

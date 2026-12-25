@@ -21,8 +21,11 @@ struct WindowSnapshot: Codable {
     let window_id: UInt32?
     let window_bounds: RectBox?
     let window_mode: String
+    let window_part: Double
     let screen_primary: Bool
     let screen_scale: Double
+    let pointer_primary: Bool?
+    let screen_beside: String
     let locked: Bool
     let locked_documented: Bool
     let locked_supplemental: Bool
@@ -256,6 +259,9 @@ final class WindowProbe {
             layer0Windows: layer0Windows,
             frontWinID: frontWinID
         )
+        let windowPart = Self.coveragePart(front: frontBounds, screen: screenFrameCG)
+        let pointerPrimary = Self.pointerOnPrimaryScreen(screens: screens)
+        let screenBeside = Self.besideDirection(screens: screens)
 
         let flags = lockFlags(frontBundle: frontBundle)
         let openApps = openAppMap
@@ -269,8 +275,11 @@ final class WindowProbe {
             window_id: frontWinID,
             window_bounds: frontBounds,
             window_mode: mode,
+            window_part: windowPart,
             screen_primary: isPrimary,
             screen_scale: scale,
+            pointer_primary: pointerPrimary,
+            screen_beside: screenBeside,
             locked: flags.documented || flags.supplemental,
             locked_documented: flags.documented,
             locked_supplemental: flags.supplemental,
@@ -280,6 +289,48 @@ final class WindowProbe {
             on_console: flags.onConsole,
             open_apps: openApps
         )
+    }
+
+    private static func coveragePart(front: RectBox?, screen: RectBox?) -> Double {
+        guard let f = front, let s = screen else { return 1.0 }
+        let whole = s.w * s.h
+        guard whole > 0 else { return 1.0 }
+        let interW = max(0.0, min(f.x + f.w, s.x + s.w) - max(f.x, s.x))
+        let interH = max(0.0, min(f.y + f.h, s.y + s.h) - max(f.y, s.y))
+        return min(1.0, (interW * interH) / whole)
+    }
+
+    private static func pointerOnPrimaryScreen(screens: [NSScreen]) -> Bool? {
+        guard !screens.isEmpty else { return nil }
+        let pt = NSEvent.mouseLocation
+        for (idx, scr) in screens.enumerated() {
+            if scr.frame.contains(pt) {
+                return idx == 0
+            }
+        }
+        // Fallback: nearest screen, matching Windows MonitorFromPoint(..., MONITOR_DEFAULTTONEAREST).
+        var bestIdx = 0
+        var bestDist = Double.greatestFiniteMagnitude
+        for (idx, scr) in screens.enumerated() {
+            let f = scr.frame
+            let dx = pt.x < f.minX ? Double(f.minX - pt.x) : (pt.x > f.maxX ? Double(pt.x - f.maxX) : 0.0)
+            let dy = pt.y < f.minY ? Double(f.minY - pt.y) : (pt.y > f.maxY ? Double(pt.y - f.maxY) : 0.0)
+            let d = dx * dx + dy * dy
+            if d < bestDist {
+                bestDist = d
+                bestIdx = idx
+            }
+        }
+        return bestIdx == 0
+    }
+
+    private static func besideDirection(screens: [NSScreen]) -> String {
+        guard screens.count == 2 else { return "" }
+        let main = screens[0].frame
+        let other = screens[1].frame
+        if other.maxX <= main.minX { return "left" }
+        if other.minX >= main.maxX { return "right" }
+        return ""
     }
 
     private static func classifyWindowMode(

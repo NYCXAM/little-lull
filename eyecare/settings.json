@@ -3,7 +3,7 @@
   "adaptive_s": 1200,
   "minimum_s": 600,
   "cooldown_s": 900,
-  "snooze_s": 600,
+  "snooze_s": 300,
   "effective_break_s": 60,
   "away_reset_s": 300,
   "max_break_s": 120,

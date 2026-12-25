@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.beside import Beside, mix, mix_frames, share
-from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, for_lens
+from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming
@@ -53,6 +53,7 @@ SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
 THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute")  # default voice of each theme
 SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
+SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 # Why an activity was recognised
@@ -64,8 +65,8 @@ WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文�
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
-    "auto_dim", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
+    "auto_dim", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -143,6 +144,7 @@ class HeadlessController:
         self.capture_requested = False
         self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
         self.aside_monitor = None
+        self.border, self.beside = .5, ""  # see WindowInfo
         self.aside_part = 0.  # how much of the looking goes there: 0, .5 or 1
         self.aside_exe, self.aside_dpi = "", 96
         self.aside_left = 0  # seconds since the head turned back
@@ -156,6 +158,7 @@ class HeadlessController:
         self.probe_down = False
         self.game_kind = GameKind()
         self.play = PlayOrWatch()
+        self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
         self.dimming = Dimming()
@@ -180,8 +183,8 @@ class HeadlessController:
         self.last_save = 0
         self.pom_offer = 0
         self.cleared = []  # last batch of deleted to-dos, for undo
-        self.history_60 = []  # up to 60 entries of [effort, bright, text, change]
-        self.last_values = [None, None, None, None]
+        self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
+        self.last_values = [None, None, None, None, 0]
         self.last_scene_card = dict(title="等你切到其他应用", evidence="切换后就会开始监测", source="就绪", detail="")
         self.last_toast = None  # latest transient info/chime event {id, kind, title, body}
         self._event_seq = 0
@@ -365,15 +368,19 @@ class HeadlessController:
         self.aside.clear()
         self.aside_part, self.aside_exe = 0., ""
 
-    def _look_aside(self, now, ctx, state):
+    def _look_aside(self, now, ctx, state, s):
         """Read the other screen too while the camera sees the head turned to it. Without a camera nothing changes."""
         c, cam, part = self.live.c, self.camera, 0.
+        if state:
+            self.border, self.beside = state.border, state.beside
+        pointed = s.valid and (s.clicks or s.moving >= 2 or getattr(s, "scroll", 0) > 0) and state and state.pointer is not None
+        cam.handle(state.pointer if pointed else state.primary if state and s.valid and s.releases else None)
         allowed = (
             c["camera"] and "side" in c["camera_cal"] and self.capture_requested and not self.probe_down
             and not cam.testing and not self.live.rest and ctx in ELIGIBLE | {"video", "assistant"}
         )
         if allowed and cam.presence == "here":
-            part = share(cam.now.get("side", "main"), state.primary if state else True)
+            part = share(cam.side, state.primary if state else True)
         self.aside_left = 0 if part else self.aside_left + 1
         mono = time.monotonic()
         if self.aside_monitor and not self.aside_monitor.running():
@@ -476,8 +483,8 @@ class HeadlessController:
         level = self.backlight_level()
         return None if level is None else level * (1 - self.dimming.shown)
 
-    def _dim(self, now, ctx, exe, frame, shell_state):
-        """Darken the screen a little in the evening and when the eyes are tired."""
+    def _dim(self, now, ctx, exe, frame, shell_state, small=False):
+        """Darken the screen while it is too bright for the evening or, with a camera, for the room."""
         m, c = self.live, self.live.c
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
         if ctx == "missing" and not self.dimming.preview:
@@ -489,9 +496,9 @@ class HeadlessController:
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
-            self.dimmer.set(amount)
+            self.dimmer.set(amount, pointer=not full)
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""
@@ -544,7 +551,7 @@ class HeadlessController:
                         self.camera.clear()  # measured through the other lens
                     self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
-            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"])
+            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
 
     def persist(self):
         if self.testing:
@@ -777,10 +784,14 @@ class HeadlessController:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
             ctx = "immersive"
+        if ctx in GAMES:
+            self.playing = True
+        elif before == exe:  # not in the middle of a change of windows
+            self.playing = False
 
         frame = self.signals.frame
         night = (now.hour - m.c["night_start"]) % 24 < (m.c["night_end"] - m.c["night_start"]) % 24
-        self._look_aside(now, ctx, state)
+        self._look_aside(now, ctx, state, s)
         rates, exp_frame = self._in_view()
         aside = self.aside_part == 1  # only the other screen is being looked at
         if aside and own:  # our own window is open here, but nobody looks at it
@@ -887,7 +898,7 @@ class HeadlessController:
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
-        self._dim(now, ctx, exe, exp_frame if self.aside_part else frame, shell_state)
+        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state, bool(state and state.part < .15))
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -902,6 +913,7 @@ class HeadlessController:
             round(seen.bright, 3) if seen else None,
             round(seen.text, 3) if seen else None,
             round(seen.change, 3) if (seen and seen.change >= 0) else None,
+            round(self.dimming.shown, 3),
         ]
         self.last_values = vals
         self.history_60.append(vals)
@@ -1045,8 +1057,13 @@ class HeadlessController:
                 m.replace(p.get("name"))
                 self.persist()
                 return dict(ok=True, choice=m.choice())
-            elif action in ("snooze", "ignore", "fade"):
-                m.fade() if action == "fade" else m.action(action)
+            elif action == "fade":
+                m.fade()
+                self.persist()
+                return dict(ok=True)
+            elif action == "snooze":
+                minutes = p.get("minutes")
+                m.action("snooze", wait=60 * minutes if minutes in SNOOZE_MIN else None)
                 self.persist()
                 return dict(ok=True)
             elif action == "mark_rested":
@@ -1397,6 +1414,7 @@ class HeadlessController:
                     focus_left=m.focus_left,
                     paused=m.paused,
                     enabled=self.enabled(),
+                    playing=self.playing,
                     rest=rest_info,
                     prompt=prompt_info,
                     pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
@@ -1441,12 +1459,12 @@ class HeadlessController:
                     ),
                 ),
                 dim=dict(
-                    amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why,
+                    amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
-                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], aside=self._aside_card(),
+                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside, aside=self._aside_card(),
                     apps=self.app_eyes.table() if m.c["camera_apps"] else [],
                 ),
                 desk=dict(

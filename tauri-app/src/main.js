@@ -20,10 +20,10 @@ import {
 } from "./audio.js";
 import { mountPomodoroDial } from "./pomodoro.js";
 import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./worlds.js";
-import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
+import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, setHTML, themeId, dimLine } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -35,6 +35,7 @@ import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
+import { followUpdates, showUpdate, updateCard, updateClick } from "./update.js";
 
 const TASK_CHOICES = ["编程编辑", "阅读", "视频", "游戏", "其他"];
 const clockOf = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min) % 60).padStart(2, "0")}`;
@@ -163,6 +164,7 @@ function buildShell() {
       </nav>
 
       <div class="topbar-right">
+        <button class="pill-btn accent-soft" id="btn-update" hidden></button>
         <button class="pill-btn accent-soft" id="btn-launch-widget">桌面摆件</button>
         <button class="pill-btn" id="btn-sound-toggle" title="交互音效">🔊</button>
         <div class="win-controls" id="win-controls">
@@ -256,6 +258,7 @@ function buildShell() {
                 <div class="metric-box"><div class="metric-lbl">高亮面积</div><div class="metric-val" id="m-val-1">34%</div><div id="m-spark-1"></div></div>
                 <div class="metric-box"><div class="metric-lbl">文字多少</div><div class="metric-val" id="m-val-2">54%</div><div id="m-spark-2"></div></div>
                 <div class="metric-box"><div class="metric-lbl">画面变化</div><div class="metric-val" id="m-val-3">8%</div><div id="m-spark-3"></div></div>
+                <div class="metric-box" id="m-box-4"><div class="metric-lbl">屏幕调暗</div><div class="metric-val" id="m-val-4">0%</div><div id="m-spark-4"></div></div>
               </div>
               <div id="cam-strip"></div>
 
@@ -439,6 +442,10 @@ function wireStaticEvents() {
   });
 
   document.getElementById("btn-launch-widget").addEventListener("click", openWidgetWindow);
+  document.getElementById("btn-update").addEventListener("click", () => {
+    ui.setPage = "general";
+    document.querySelector('[data-nav="settings"]').click();
+  });
   document.getElementById("btn-sound-toggle").addEventListener("click", async () => {
     const res = await dispatch("desk_sound_toggle");
     const on = res?.sound ?? ui.state?.desk?.sound ?? true;
@@ -930,7 +937,10 @@ function updateMainBody(state) {
   capBtn.textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
-  document.getElementById("signals-grid").classList.toggle("hidden", !showCharts);
+  const grid = document.getElementById("signals-grid");
+  grid.classList.toggle("hidden", !showCharts);
+  grid.classList.toggle("no-dim", mac);
+  document.getElementById("m-box-4").classList.toggle("hidden", mac);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", mac || !sig.paused);
   if (!mac && sig.paused) {
@@ -947,8 +957,9 @@ function updateMainBody(state) {
     document.getElementById("m-val-1").textContent = pctStr(vals[1]);
     document.getElementById("m-val-2").textContent = pctStr(vals[2]);
     document.getElementById("m-val-3").textContent = pctStr(vals[3]);
+    if (!mac) document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
     const colors = sparkColors(theme);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (mac ? 4 : 5); i++) {
       setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
     }
   }
@@ -1169,15 +1180,7 @@ function updateDesk(state) {
   if (!ui.scaling) showScale(desk.scale ?? 1);
 
   const stage = document.getElementById("widget-preview-stage");
-  const wData = {
-    timeStr: fmtClock(state.live.estimate),
-    staminaPct: state.live.stamina.stamina_pct,
-    task: state.live.coarse_task,
-    scene: state.live.scene,
-    domDim: state.live.stamina.dominant_dim,
-    paused: state.live.paused,
-    resting: Boolean(state.live.rest),
-  };
+  const wData = artOf(state.live);
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
     stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
@@ -1693,6 +1696,13 @@ function renderSettingsView(state) {
             <select id="cfg-zone"><option value="">${state.sky?.local.here ? `自动（${state.sky.local.here}）` : "自动"}</option>${(state.zones || []).map((z) => `<option value="${z.id}" ${c.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>
           </div>
         </section>
+        <section class="desk-card">
+          <div class="desk-head"><h3>桌面摆件</h3></div>
+          <div class="form-row">
+            <div><div>有程序全屏时</div><div class="scene-sub">只管摆件所在的那块屏幕，提醒照常弹出</div></div>
+            <select id="cfg-widget_fullscreen">${[["show", "一直显示"], ["hide", "隐藏摆件"]].map(([v, n]) => `<option value="${v}" ${(c.widget_fullscreen || "show") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+          </div>
+        </section>
       </div>
       <div class="set-col">
         <section class="desk-card">
@@ -1737,7 +1747,8 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
             ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
@@ -1782,6 +1793,7 @@ function renderSettingsView(state) {
           ${checkField("startup", mac ? "登录时自动启动" : "开机时自动启动", startupChecked, startupSub)}
           ${mac && (macStartupExternalOff || macStatus === "requiresApproval") ? `<div class="form-row"><span></span><button type="button" class="btn-ghost" id="btn-open-login-items">打开登录项设置</button></div>` : ""}
         </section>
+        ${mac ? "" : updateCard(c, checkField)}
       </div>
       <div class="set-col">
         <section class="desk-card">
@@ -1801,6 +1813,7 @@ function renderSettingsView(state) {
   renderApps(c);
   showDimming(state);
   patchCamera(state);
+  showUpdate();
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
   });
@@ -1852,6 +1865,7 @@ function renderSettingsView(state) {
     const langBtn = ev.target.closest("[data-lang-pick]");
     if (langBtn) return chooseLang(langBtn.dataset.langPick);
     if (ev.target.closest("#btn-tour")) return startTour();
+    if (updateClick(ev)) return;
     const tab = ev.target.closest("[data-set-page]");
     if (tab) {
       if (tab.dataset.setPage === ui.setPage) return;
@@ -1985,14 +1999,14 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const out = {};
   for (const k of checks) {
     if (k === "startup" && isMac(ui.state)) continue;
     const f = el(k);
     if (f) out[k] = f.checked;
   }
-  for (const k of ["strategy", "pom_remind", "zone", "backlight"]) {
+  for (const k of ["strategy", "pom_remind", "zone", "backlight", "widget_fullscreen"]) {
     const f = el(k);
     if (f) out[k] = f.value;
   }
@@ -2091,7 +2105,12 @@ function renderApps(c) {
 /** One line on what the screen is doing, kept up to date while the settings are open. */
 function showDimming(state) {
   const line = document.getElementById("dim-now");
-  if (line && state.dim) line.textContent = dimLine(state.dim);
+  if (line && state.dim) {
+    line.textContent = dimLine(state.dim);
+    const guess = document.getElementById("dim-guess");
+    guess.textContent = dimGuess(state.dim);
+    guess.hidden = !guess.textContent;
+  }
 }
 
 const RESETS = {
@@ -2229,6 +2248,8 @@ async function boot() {
     const { listen } = await import("@tauri-apps/api/event");
     listen("widget-visible", (ev) => ui.state?.desk.widget_open !== ev.payload && dispatch("desk_widget_config", { widget_open: ev.payload }));
   }
+
+  followUpdates(() => ui.state?.config?.update_check === true);
 
   let view = params.get("view");
   let step = params.get("tour") ?? (state?.config?.toured === false ? 0 : "");

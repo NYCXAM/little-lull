@@ -1,9 +1,14 @@
+mod update;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -174,16 +179,20 @@ fn detect_login_launch_session_window() -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn configure_mac_widget(win: &WebviewWindow) {
+fn mac_widget_behavior(hide: bool) -> NSWindowCollectionBehavior {
+    if hide {
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenNone
+    } else {
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn configure_mac_widget(win: &WebviewWindow, hide: bool) {
     if let Ok(ptr) = win.ns_window() {
         unsafe {
             let ns_win = &*(ptr as *const NSWindow);
-            // Appear on all regular Desktop Spaces, and explicitly disallow joining native
-            // fullscreen Spaces so the desktop widget never covers fullscreen apps.
-            ns_win.setCollectionBehavior(
-                NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::FullScreenNone,
-            );
+            ns_win.setCollectionBehavior(mac_widget_behavior(hide));
             ns_win.setHidesOnDeactivate(false);
             ns_win.setHasShadow(false);
         }
@@ -230,10 +239,31 @@ struct BridgeInfo {
     ready: bool,
 }
 
+#[cfg(target_os = "macos")]
+struct MacPointerState {
+    on: bool,
+    told: bool,
+    last: (i32, i32),
+    still: u32,
+}
+
+#[cfg(target_os = "macos")]
+impl Default for MacPointerState {
+    fn default() -> Self {
+        Self { on: false, told: true, last: (i32::MIN, i32::MIN), still: 0 }
+    }
+}
+
 struct AppState {
     bridge: Arc<Mutex<BridgeInfo>>,
     child: Arc<Mutex<Option<Child>>>,
     widget_home: Mutex<Option<WidgetHome>>,
+    widget_through: AtomicBool, // clicks go to the game below, wherever they land
+    widget_solid: Mutex<Option<Solid>>,
+    widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
+    widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
+    #[cfg(target_os = "macos")]
+    widget_pointer: Mutex<MacPointerState>,
     #[cfg(target_os = "macos")]
     login_detect: Arc<Mutex<(bool, bool)>>,
 }
@@ -617,7 +647,8 @@ fn restore_place(win: &WebviewWindow) -> bool {
 #[tauri::command]
 fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
     if let Some(win) = app.get_webview_window("widget") {
-        let cur = win.is_visible().unwrap_or(false);
+        let tucked = app.state::<AppState>().widget_tucked.lock().unwrap().take().is_some();
+        let cur = tucked || win.is_visible().unwrap_or(false);
         let want = open.unwrap_or(!cur);
         if want {
             if !cur && !restore_place(&win) {
@@ -635,7 +666,8 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
                 let app_clone = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     if let Some(w) = app_clone.get_webview_window("widget") {
-                        configure_mac_widget(&w);
+                        let hide = app_clone.state::<AppState>().widget_hides.load(Ordering::Relaxed);
+                        configure_mac_widget(&w, hide);
                         if let Ok(ptr) = w.ns_window() {
                             unsafe {
                                 (&*(ptr as *const NSWindow)).orderFrontRegardless();
@@ -643,6 +675,7 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
                         } else {
                             let _ = w.show();
                         }
+                        let _ = step_mac_pointer(&app_clone);
                     }
                 });
             }
@@ -720,6 +753,358 @@ fn widget_start_drag(app: tauri::AppHandle) {
     }
 }
 
+/// Does the widget lie over the window in use? On another screen it is out of a game's way.
+#[cfg(target_os = "windows")]
+fn over_front_window(win: &WebviewWindow) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut std::ffi::c_void;
+        fn GetWindowRect(hwnd: *mut std::ffi::c_void, rect: *mut [i32; 4]) -> i32;
+    }
+    let (Ok(own), Ok(pos), Ok(size)) = (win.hwnd(), win.outer_position(), win.outer_size()) else { return false };
+    let mut r = [0; 4]; // left, top, right, bottom
+    let front = unsafe { GetForegroundWindow() };
+    if front.is_null() || front == own.0 || unsafe { GetWindowRect(front, &mut r) } == 0 {
+        return false;
+    }
+    pos.x < r[2] && r[0] < pos.x + size.width as i32 && pos.y < r[3] && r[1] < pos.y + size.height as i32
+}
+
+#[cfg(not(target_os = "windows"))]
+fn over_front_window(_win: &WebviewWindow) -> bool {
+    true
+}
+
+/// While a game is in front (`on`) and the widget lies over it, clicks go through to the game: one that
+/// landed on the widget would take the mouse and keyboard away from it. Returns whether they do now.
+#[tauri::command]
+fn widget_click_through(app: tauri::AppHandle, state: State<AppState>, on: bool) -> bool {
+    let Some(win) = app.get_webview_window("widget") else { return false };
+    let want = on && over_front_window(&win);
+    let _before = state.widget_through.swap(want, Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    if _before != want {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = step_mac_pointer(&app_clone);
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))] // there `watch_pointer` sees to it
+    if _before != want {
+        let _ = win.set_ignore_cursor_events(want);
+    }
+    want
+}
+
+/// Where the widget's window shows the widget and where only air, in square cells from its top left corner:
+/// '2' the widget, '0' air, '1' its buttons that appear on touching it, which count only coming from the widget.
+struct Solid {
+    cell: f64, // window pixels
+    cols: usize,
+    map: Vec<u8>,
+}
+
+impl Solid {
+    /// Is the pointer at `x`, `y` on the widget? `before`: it was a moment ago.
+    fn holds(&self, x: i32, y: i32, before: bool) -> bool {
+        if x < 0 || y < 0 {
+            return false;
+        }
+        let (col, row) = ((x as f64 / self.cell) as usize, (y as f64 / self.cell) as usize);
+        col < self.cols && matches!((self.map.get(row * self.cols + col), before), (Some(b'2'), _) | (Some(b'1'), true))
+    }
+}
+
+/// The page's map of the widget. Until the first one comes the whole window counts.
+#[tauri::command]
+fn widget_solid(app: tauri::AppHandle, state: State<AppState>, cell: f64, cols: usize, map: String) {
+    if cell.is_finite() && cell >= 1.0 && cols > 0 {
+        *state.widget_solid.lock().unwrap() = Some(Solid { cell, cols, map: map.into_bytes() });
+        #[cfg(target_os = "macos")]
+        {
+            let app_clone = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = step_mac_pointer(&app_clone);
+            });
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Evaluate widget mouse pass-through on the macOS main thread using `NSEvent.mouseLocation`,
+/// `NSEvent.pressedMouseButtons`, and the `widget_solid` map (no system permissions required).
+/// Unifies game click-through (`widget_through`) and transparent-air click-through into one
+/// `setIgnoresMouseEvents:` decision so neither overwrites the other. Returns the next poll delay (ms).
+#[cfg(target_os = "macos")]
+fn step_mac_pointer(app: &tauri::AppHandle) -> u64 {
+    const NEAR: i32 = 80;
+    let Some(win) = app.get_webview_window("widget") else { return 200 };
+    if !win.is_visible().unwrap_or(false) {
+        return 200;
+    }
+    let Ok(ptr) = win.ns_window() else { return 200 };
+    let state = app.state::<AppState>();
+    let (mouse, held, frame, scale, cur_ignore) = unsafe {
+        let ns_win = &*(ptr as *const NSWindow);
+        let mouse = NSEvent::mouseLocation();
+        let held = NSEvent::pressedMouseButtons() != 0;
+        let frame = ns_win.frame();
+        let scale = ns_win.backingScaleFactor().max(1.0);
+        let cur_ignore = ns_win.ignoresMouseEvents();
+        (mouse, held, frame, scale, cur_ignore)
+    };
+    // AppKit uses bottom-left origin (Y up); Solid map uses top-left origin in physical pixels.
+    let dx_pt = mouse.x - frame.origin.x;
+    let dy_pt = (frame.origin.y + frame.size.height) - mouse.y;
+    let away_pt = (frame.origin.x - mouse.x)
+        .max(mouse.x - (frame.origin.x + frame.size.width))
+        .max(frame.origin.y - mouse.y)
+        .max(mouse.y - (frame.origin.y + frame.size.height));
+    let x_px = (dx_pt * scale).floor() as i32;
+    let y_px = (dy_pt * scale).floor() as i32;
+    let away_px = (away_pt * scale).ceil() as i32;
+    let p_key = ((mouse.x * scale).round() as i32, (mouse.y * scale).round() as i32);
+
+    let (emit_touched, want_ignore, next_ms) = {
+        let mut ps = state.widget_pointer.lock().unwrap();
+        let mut want = None;
+        if !held {
+            let through = state.widget_through.load(Ordering::Relaxed);
+            let air = match &*state.widget_solid.lock().unwrap() {
+                Some(solid) => {
+                    ps.on = solid.holds(x_px, y_px, ps.on);
+                    !ps.on && away_px < NEAR
+                }
+                None => false,
+            };
+            want = Some(through || air);
+        }
+        let emit = if ps.on != ps.told {
+            ps.told = ps.on;
+            Some(ps.on)
+        } else {
+            None
+        };
+        ps.still = if p_key == ps.last { ps.still.saturating_add(1) } else { 0 };
+        ps.last = p_key;
+        let delay = if away_px > 400 {
+            60
+        } else if ps.still > 100 {
+            30
+        } else {
+            10
+        };
+        (emit, want, delay)
+    };
+
+    if let Some(want) = want_ignore {
+        if want != cur_ignore {
+            unsafe {
+                let ns_win = &*(ptr as *const NSWindow);
+                ns_win.setIgnoresMouseEvents(want);
+            }
+        }
+    }
+    if let Some(touched) = emit_touched {
+        let _ = app.emit_to("widget", "widget-touched", touched);
+    }
+    next_ms
+}
+
+#[cfg(target_os = "macos")]
+fn watch_pointer_mac(app: tauri::AppHandle) {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    loop {
+        let (tx, rx) = mpsc::sync_channel::<u64>(1);
+        let app_clone = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                let delay = step_mac_pointer(&app_clone);
+                let _ = tx.try_send(delay);
+            })
+            .is_err()
+        {
+            break;
+        }
+        let delay = rx.recv_timeout(Duration::from_millis(500)).unwrap_or(200);
+        std::thread::sleep(Duration::from_millis(delay));
+    }
+}
+
+/// Windows gives a click to the uppermost window, however transparent it is at that spot, unless the whole window is
+/// marked as not to be clicked. So mark it while the pointer is over the air of the widget, or a game lies below it.
+/// Nothing changes while a button is held: a drag that began on the widget stays with it, any other passes over it.
+#[cfg(target_os = "windows")]
+fn watch_pointer(app: tauri::AppHandle, hwnd: isize) {
+    use std::{ffi::c_void, thread::sleep, time::Duration};
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn GetAsyncKeyState(key: i32) -> i16;
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+    }
+    const EXSTYLE: i32 = -20;
+    const TRANSPARENT: isize = 0x20;
+    const LAYERED: isize = 0x80000; // without it the mark holds only for windows of our own
+    const NEAR: i32 = 80; // so close to the window a click may land on it before the next look
+    let hwnd = hwnd as *mut c_void;
+    let state = app.state::<AppState>();
+    let (mut on, mut told, mut last, mut still) = (false, true, [i32::MIN; 2], 0);
+    loop {
+        let (mut p, mut r) = ([0; 2], [0; 4]);
+        if unsafe { IsWindowVisible(hwnd) == 0 || GetCursorPos(&mut p) == 0 || GetWindowRect(hwnd, &mut r) == 0 } {
+            sleep(Duration::from_millis(200));
+            continue;
+        }
+        let away = (r[0] - p[0]).max(p[0] - r[2]).max(r[1] - p[1]).max(p[1] - r[3]);
+        let held = [1, 2, 4].iter().any(|&b| unsafe { GetAsyncKeyState(b) } < 0);
+        if !held {
+            let through = state.widget_through.load(Ordering::Relaxed);
+            let air = match &*state.widget_solid.lock().unwrap() {
+                Some(solid) => {
+                    on = solid.holds(p[0] - r[0], p[1] - r[1], on);
+                    !on && away < NEAR // farther away it is as ever, for a finger that comes without a pointer
+                }
+                None => false,
+            };
+            let style = unsafe { GetWindowLongPtrW(hwnd, EXSTYLE) };
+            let want = if through || air { style | TRANSPARENT | LAYERED } else { style & !TRANSPARENT };
+            if want != style {
+                unsafe { SetWindowLongPtrW(hwnd, EXSTYLE, want) };
+            }
+        }
+        if on != told {
+            told = on;
+            let _ = app.emit_to("widget", "widget-touched", on); // the page may not hear that the pointer has left
+        }
+        still = if p == last { still + 1 } else { 0 };
+        last = p;
+        sleep(Duration::from_millis(if away > 400 { 60 } else if still > 100 { 30 } else { 10 }));
+    }
+}
+
+/// Does a window cover its screen? The same rule as `State.full` in eyecare/platforms/windows/window.py: some
+/// games overshoot the screen by their hidden frame, and so does any maximised window, which is not full screen.
+#[cfg(target_os = "windows")]
+fn covers(window: [i32; 4], screen: [i32; 4], maximised: bool) -> bool {
+    window == screen
+        || !maximised && window[0] <= screen[0] && window[1] <= screen[1] && window[2] >= screen[2] && window[3] >= screen[3]
+}
+
+/// The window that has the widget's screen to itself. `before` is the one found last time: it still counts
+/// while the user works on another screen.
+#[cfg(target_os = "windows")]
+fn full_screen_window(win: &WebviewWindow, before: Option<isize>) -> Option<isize> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Info {
+        size: u32,
+        screen: [i32; 4],
+        work: [i32; 4],
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut c_void;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, process: *mut u32) -> u32;
+        fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, room: i32) -> i32;
+        fn MonitorFromWindow(hwnd: *mut c_void, otherwise: u32) -> *mut c_void;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut Info) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+    }
+    const NEAREST: u32 = 2;
+    let monitor = unsafe { MonitorFromWindow(win.hwnd().ok()?.0, NEAREST) };
+    let here = |hwnd: *mut c_void| unsafe { MonitorFromWindow(hwnd, 0) } == monitor;
+    let full = |hwnd: *mut c_void| unsafe {
+        let mut info = Info { size: std::mem::size_of::<Info>() as u32, screen: [0; 4], work: [0; 4], flags: 0 };
+        let (mut rect, mut process, mut name) = ([0; 4], 0, [0u16; 16]);
+        if !here(hwnd) || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut rect) == 0
+            || GetMonitorInfoW(monitor, &mut info) == 0
+        {
+            return false;
+        }
+        GetWindowThreadProcessId(hwnd, &mut process);
+        let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+        let desktop = matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW");
+        !desktop && process != std::process::id() && covers(rect, info.screen, IsZoomed(hwnd) != 0)
+    };
+    let front = unsafe { GetForegroundWindow() };
+    if !front.is_null() && full(front) {
+        return Some(front as isize);
+    }
+    before.filter(|&b| (front.is_null() || !here(front)) && full(b as *mut c_void))
+}
+
+/// Hide or show the widget as the choice for full screen and the window in front ask for. Main thread only.
+#[cfg(target_os = "windows")]
+fn tuck_widget(app: &tauri::AppHandle) {
+    let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
+    let before = *state.widget_tucked.lock().unwrap();
+    if before.is_none() && !win.is_visible().unwrap_or(false) {
+        return; // the user has put it away
+    }
+    let now = if state.widget_hides.load(Ordering::Relaxed) { full_screen_window(&win, before) } else { None };
+    *state.widget_tucked.lock().unwrap() = now;
+    if now.is_some() != before.is_some() {
+        show_quietly(&win, now.is_none());
+    }
+}
+
+/// Apply the setting `widget_fullscreen`: `hide` keeps the widget out of sight while a program has its screen to
+/// itself, otherwise it shows there as anywhere else. Called by the widget's page at the start and at each change.
+#[tauri::command]
+fn widget_full_screen(app: tauri::AppHandle, state: State<AppState>, hide: bool) {
+    let before = state.widget_hides.swap(hide, Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = before;
+        tuck_widget(&app);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if before == hide {
+            return;
+        }
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let Some(win) = app_clone.get_webview_window("widget") else { return };
+            let Ok(ptr) = win.ns_window() else { return };
+            let behavior = mac_widget_behavior(hide);
+            let open = win.is_visible().unwrap_or(false);
+            unsafe {
+                let ns_win = &*(ptr as *const NSWindow);
+                if !open {
+                    ns_win.setCollectionBehavior(behavior);
+                    return;
+                }
+                // Changing collectionBehavior alone does not move an already-ordered window across a
+                // fullscreen Space; re-ordering on the main thread makes the choice take effect at once
+                // without moving the window or activating our app.
+                if hide {
+                    ns_win.orderOut(None);
+                    ns_win.setCollectionBehavior(behavior);
+                    ns_win.orderFrontRegardless();
+                } else {
+                    ns_win.setCollectionBehavior(behavior);
+                    ns_win.orderFrontRegardless();
+                }
+            }
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (app, before);
+    }
+}
+
 #[tauri::command]
 fn win_start_drag(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -794,10 +1179,10 @@ fn place_cue(win: &WebviewWindow, width: f64, height: f64, ratio: f64) {
     }
 }
 
-/// Show or hide the reminder without activating it. The toolkit's own show() makes the window
+/// Show or hide the reminder or the widget without activating it. The toolkit's own show() makes the window
 /// active, which would take the keyboard away from whatever the user is doing.
 #[cfg(target_os = "windows")]
-fn set_cue_visible(win: &WebviewWindow, show: bool) {
+fn show_quietly(win: &WebviewWindow, show: bool) {
     #[link(name = "user32")]
     extern "system" {
         fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
@@ -817,24 +1202,40 @@ fn set_cue_visible(win: &WebviewWindow, show: bool) {
 }
 
 #[cfg(target_os = "macos")]
-fn set_cue_visible(app: &tauri::AppHandle, show: bool) {
-    let app_clone = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Ok(panel) = app_clone.get_webview_panel("cue") {
-            if show {
-                panel.set_level(PanelLevel::Status.value());
-                panel.order_front_regardless();
-            } else {
-                panel.hide();
+fn show_quietly(win: &WebviewWindow, show: bool) {
+    let app = win.app_handle().clone();
+    let label = win.label().to_string();
+    let _ = app.clone().run_on_main_thread(move || {
+        if label == "cue" {
+            if let Ok(panel) = app.get_webview_panel("cue") {
+                if show {
+                    panel.set_level(PanelLevel::Status.value());
+                    panel.order_front_regardless();
+                } else {
+                    panel.hide();
+                }
+                return;
             }
-        } else if let Some(win) = app_clone.get_webview_window("cue") {
-            let _ = if show { win.show() } else { win.hide() };
+        }
+        if let Some(w) = app.get_webview_window(&label) {
+            if let Ok(ptr) = w.ns_window() {
+                unsafe {
+                    let ns_win = &*(ptr as *const NSWindow);
+                    if show {
+                        ns_win.orderFrontRegardless();
+                    } else {
+                        ns_win.orderOut(None);
+                    }
+                }
+            } else {
+                let _ = if show { w.show() } else { w.hide() };
+            }
         }
     });
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn set_cue_visible(win: &WebviewWindow, show: bool) {
+fn show_quietly(win: &WebviewWindow, show: bool) {
     let _ = if show { win.show() } else { win.hide() };
 }
 
@@ -858,7 +1259,9 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
                 return;
             }
         }
-        set_cue_visible(&app, show);
+        if let Some(win) = app.get_webview_window("cue") {
+            show_quietly(&win, show);
+        }
         return;
     }
     #[cfg(not(target_os = "macos"))]
@@ -869,7 +1272,7 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
                 place_cue(&win, w, h, r);
             }
         }
-        set_cue_visible(&win, show);
+        show_quietly(&win, show);
     }
 }
 
@@ -978,6 +1381,38 @@ async fn cover_screens(app: tauri::AppHandle, open: bool) -> Result<usize, Strin
     Ok(screens.len())
 }
 
+/// The bridge has Windows draw the mouse pointer into the picture while the screen is dimmed (`Pointer` in
+/// eyecare/platforms/windows/dimmer.py). It is killed on quitting, so its pointer is given back here.
+#[cfg(target_os = "windows")]
+fn release_pointer() {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, n: u32, out: *mut c_void, save: u32) -> i32;
+    }
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(root: isize, key: *const u16, name: *const u16, kind: u32, was: *mut u32, out: *mut c_void, size: *mut u32) -> i32;
+    }
+    const GET: u32 = 0x5E; // SPI_GETMOUSETRAILS
+    const SET: u32 = 0x5D;
+    const OURS: i32 = -1;
+    const USER: isize = 0x8000_0001_u32 as i32 as isize;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let mut now = 0i32;
+    unsafe {
+        if SystemParametersInfoW(GET, 0, (&mut now as *mut i32).cast(), 0) == 0 || now != OURS {
+            return;
+        }
+        let (mut text, mut size) = ([0u16; 16], 32u32);
+        let found = RegGetValueW(USER, wide("Control Panel\\Mouse").as_ptr(), wide("MouseTrails").as_ptr(), 2, std::ptr::null_mut(), text.as_mut_ptr().cast(), &mut size) == 0;
+        let chosen = String::from_utf16_lossy(&text).trim_end_matches('\0').parse::<i32>().ok().filter(|_| found).unwrap_or(0);
+        if chosen != OURS {
+            SystemParametersInfoW(SET, chosen as u32, std::ptr::null_mut(), 0);
+        }
+    }
+}
+
 fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
     if let Some(mut c) = child_arc.lock().unwrap().take() {
         #[cfg(target_os = "windows")]
@@ -992,7 +1427,10 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
         }
         let _ = c.stdin.take();
         let _ = c.kill();
+        #[cfg(not(target_os = "windows"))]
         let _ = c.wait();
+        #[cfg(target_os = "windows")]
+        release_pointer();
     }
 }
 
@@ -1014,15 +1452,19 @@ pub fn run() {
     let child_for_setup = child.clone();
     let child_for_exit = child.clone();
 
+    // The check in tools/installer: this copy keeps its data apart, also when the installer starts it.
+    if option_env!("EYECARE_CHECK").is_some() {
+        std::env::set_var("LOCALAPPDATA", std::env::temp_dir().join("eyecare-installer-test"));
+    }
     // Started at sign-in: stay in the tray / menu bar until asked for.
-    let quiet = std::env::args().any(|a| a == "--tray");
+    let told = |word: &str| std::env::args().any(|a| a == word);
+    let quiet = told("--tray") && !told(update::AFTER);
     #[cfg(target_os = "macos")]
     let login_detect: Arc<Mutex<(bool, bool)>> = Arc::new(Mutex::new((false, false)));
     #[cfg(target_os = "macos")]
     let login_detect_for_setup = login_detect.clone();
     #[cfg(target_os = "macos")]
     let login_detect_for_run = login_detect.clone();
-
     let mut builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     {
@@ -1038,12 +1480,23 @@ pub fn run() {
             }
         }));
     }
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
     #[allow(unused_mut)]
     let mut app = builder
+        .manage(update::Found::default())
         .manage(AppState {
             bridge,
             child,
             widget_home: Mutex::new(None),
+            widget_through: AtomicBool::new(false),
+            widget_solid: Mutex::new(None),
+            widget_hides: AtomicBool::new(false),
+            widget_tucked: Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            widget_pointer: Mutex::new(MacPointerState::default()),
             #[cfg(target_os = "macos")]
             login_detect,
         })
@@ -1057,6 +1510,9 @@ pub fn run() {
             toggle_widget,
             resize_widget,
             widget_start_drag,
+            widget_click_through,
+            widget_solid,
+            widget_full_screen,
             win_start_drag,
             win_minimize,
             win_toggle_maximize,
@@ -1069,6 +1525,9 @@ pub fn run() {
             open_link,
             cover_screens,
             quit_app,
+            update::update_info,
+            update::check_update,
+            update::install_update,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -1172,7 +1631,16 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("widget") {
                 let _ = w.set_background_color(Some(Color(0, 0, 0, 0)));
                 #[cfg(target_os = "macos")]
-                configure_mac_widget(&w);
+                {
+                    configure_mac_widget(&w, app.state::<AppState>().widget_hides.load(Ordering::Relaxed));
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || watch_pointer_mac(handle));
+                }
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = w.hwnd() {
+                    let (app, hwnd) = (app.handle().clone(), hwnd.0 as isize);
+                    std::thread::spawn(move || watch_pointer(app, hwnd));
+                }
             }
             if let Some(c) = app.get_webview_window("cue") {
                 let _ = c.set_background_color(Some(Color(0, 0, 0, 0)));
@@ -1208,6 +1676,17 @@ pub fn run() {
                     let _ = main_win.show();
                     let _ = main_win.set_focus();
                 }
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if handle.state::<AppState>().widget_hides.load(Ordering::Relaxed) {
+                        let app = handle.clone();
+                        let _ = handle.run_on_main_thread(move || tuck_widget(&app));
+                    }
+                });
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || {

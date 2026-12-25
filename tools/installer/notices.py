@@ -58,6 +58,8 @@ def write(out, root, python):
     apache = next(t for t in texts(modules / "@mediapipe/tasks-vision") if "Apache License" in t)
     entries.append(("MediaPipe Face Landmarker model (face_landmarker.task)", "Apache-2.0",
                     "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker", [apache]))
+    entries.append(("EfficientDet-Lite0 model (efficientdet_lite0.tflite)", "Apache-2.0",
+                    "https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector", [apache]))
     entries.append(("Microsoft WebView2 SDK loader", "BSD-3-Clause", "https://www.nuget.org/packages/Microsoft.Web.WebView2",
                     [(own / "webview2.txt").read_text(encoding="utf-8").strip()]))
     entries.append(("NSIS (the installer itself)", "Zlib", "https://nsis.sourceforge.io", [(own / "nsis.txt").read_text(encoding="utf-8").strip()]))

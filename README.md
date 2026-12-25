@@ -4,7 +4,7 @@
 
 **An eye-care companion for the Windows desktop that waits for a good moment before it suggests a break.**
 
-### [Try it in your browser](https://little-lull.maxcai.dev/en/)
+### [Try it in your browser](https://little-lull.maxcai.dev/en/?ref=github)
 
 The real interface with sample numbers, nothing to install. Or [download it for Windows](https://github.com/NYCXAM/little-lull/releases/latest).
 
@@ -22,18 +22,18 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 
 ## Features
 
-<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another, Later and Ignore">
+<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another and Later">
 
 **Reminders that fit in**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
-- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it.
+- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
 **It can tell what you are doing** (optional)
 - With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
-- It can slowly dim the screen in the evening or when your eyes are tired, never beyond the limit you set.
+- It can slowly dim a screen that is too bright for the evening, never beyond the limit you set. With the camera on, it goes by how far the screen outshines the room.
 
 **A nice place to sit**
 - Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
@@ -62,9 +62,9 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 
 ## Install
 
-You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is planned; work on it has not started.
+You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is being worked on.
 
-1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 16 MB.
+1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 20 MB.
 2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
 3. Follow the installer. It installs for your user account only, needs no administrator rights, and needs no Python or other tools.
 
@@ -80,7 +80,7 @@ Get-FileHash .\*-setup.exe
 
 The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft.
 
-**Updating:** the app does not look for updates. Download the newer installer and run it; your settings and statistics stay.
+**Updating:** go to **Settings → General → Version and updates** and click **Check**, then **Update and restart** if there is a new version. "Look for new versions by itself" does the asking for you; it is off by default. A download is installed only if its signature is right, and your settings and statistics stay. Version 2.0.0 cannot do this yet: download the newer installer once and run it.
 
 **Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data.
 
@@ -111,7 +111,7 @@ Everything else works without it. With the camera on, the reminders have more to
 | Leaving your seat | Counts only after a while without input | The timer pauses after about 20 seconds, and it asks when you come back |
 | Reading without touching anything | May be taken for being away | It sees you and keeps timing |
 | A second screen | Only the screen you are working on is analysed | It follows the screen you are looking at, if screen analysis is on |
-| Automatic dimming | Goes by time, screen and eye strain | Also by how dark the room really is |
+| Automatic dimming | Only in the evening, by how bright the picture and the monitor are | By how far the screen outshines the room, by day too when the room is dark |
 | Too close, text too small, room too dark | Cannot tell | Can tell you |
 
 ![The camera page in the settings, with a drawing that explains each reading](docs/images/en/camera.webp)
@@ -120,13 +120,13 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 
 ## Privacy
 
-- **No connections.** The app sends nothing and has no account, no ads and no usage statistics.
+- **Nothing is uploaded.** The app sends nothing of yours and has no account, no ads and no usage statistics. It goes online for updates only: when you click **Check**, or have turned on "Look for new versions by itself" (off by default), it asks GitHub for the latest version, and it downloads only when you click update. GitHub sees your IP address, as it does when you open a web page.
 - **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
 - **The camera is off by default.** Pictures are analysed in memory and dropped. Distance and blinks are not recorded. Only the calibration is saved. If you separately turn on "Which app is hardest on your eyes", totals for each app are saved too, and you can clear them at any time.
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
 - **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
 
-For those who want to check: faces are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose model ships with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json).
+For those who want to check: faces, and whether somebody is in the seat, are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose models ship with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
 
 ## Known limits
 
@@ -168,7 +168,7 @@ cd tauri-app
 npm test
 ```
 
-**Installer.** The result is in `local/installer/release/out`. With `--test` it builds a copy with another name that can be installed next to the real one.
+**Installer.** The results are in `local/installer/release/out`: the installer and `latest.json`. Both go into the release, because installed copies learn about the new version from the second. A release build is signed with the private update key, which is not in the repository. With `--test` it builds a copy with another name that needs no such key and can be installed next to the real one.
 
 ```powershell
 py -3.13 tools/installer/build.py
@@ -187,7 +187,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/en.js` | The English texts. The code is written with Chinese texts, which are replaced when shown; `test/words.test.mjs` finds missing ones |
 | `tauri-app/src/brand.js` | The product's name and the address of this repository |
 | `tauri-app/src-tauri` | Windows, tray, starting the background process |
-| `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev) |
+| `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
 | `tools/installer` | Makes the installer and the list of third-party licences |
 | `tools/readme` | Takes the pictures on this page, with sample data |
 | `tests`, `tauri-app/test` | Tests |

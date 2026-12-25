@@ -20,6 +20,7 @@ from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_thr
 GAMES={"fight","fps","immersive"}
 UNSAFE_PROMPT={"locked","sleep","muted","missing"}
 LULL_S=10  # hands off for this long is a lull in a game
+PASSED_S=(120,300,600,900)  # a card nobody touched comes back after this long, later each time until there is a break
 CALM_S,REPEAT_S=10,300  # a reminder taken back returns after a calm moment, and once in five minutes at most
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
 ELIGIBLE={"desktop","code","pdf","other"}
@@ -38,12 +39,12 @@ def defaults():
     c=read(ROOT/"settings.json")
     c.update(startup=False,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
-             post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=3,
+             post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=4,
              presence="tray",sound=True,all_apps=True,app_off={},auto_dim=False,dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
-             camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},camera_cals={},
-             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,
-             lang="",toured=False)  # "": the interface follows the system's language
+             camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},camera_cals={},camera_edges=[],
+             checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,widget_fullscreen="show",
+             update_check=False,lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
         a["day"]=True
     return c
@@ -84,6 +85,10 @@ def upgrade(saved):
         if saved.get("max_break_s")==90:
             c["max_break_s"]=120
         c["preferences_version"]=3
+    if saved.get("preferences_version",1)<4:
+        if saved.get("snooze_s")==600:
+            c["snooze_s"]=300
+        c["preferences_version"]=4
     if saved.get("capture_scope")!="foreground":
         c.update(capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
@@ -171,6 +176,7 @@ class Live:
         self.turn=h.get("turn",1)
         self.block=max(0,int(h.get("block",0)-now.timestamp()))
         self.snooze=max(0,int(h.get("snooze",0)-now.timestamp()))
+        self.passed=int(h.get("passed",0))  # cards in a row that nobody touched, since the last break
         self.prompt=self.rest=self.feedback=None
         self.milestone=False
         self.recovery=bool(h.get("recovery",False))
@@ -187,7 +193,7 @@ class Live:
         self.offer_seconds=None
         self.rest_bonus=h.get("rest_bonus",0)
         if self.u.away_reset:
-            self.rest_bonus=self.snooze=0
+            self.rest_bonus=self.snooze=self.passed=0
             self.recovery=False
         self.still_wait=False
         self.pom_hold=False  # set by the host while a focus round keeps reminders back
@@ -290,7 +296,7 @@ class Live:
                     post_game_history=self.post_game_history.snapshot(),micro_breaks=self.micro_breaks,
                     debt_note=self.debt_note,
                     day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
-                    stats=self.stats,errors=self.errors,turn=self.turn,
+                    passed=self.passed,stats=self.stats,errors=self.errors,turn=self.turn,
                     recovery=self.recovery,last_break=self.last_break,rest_bonus=self.rest_bonus,
                     block=self.u.now.timestamp()+max(0,self.block-self.t),
                     snooze=self.u.now.timestamp()+max(0,self.snooze-self.t))
@@ -334,20 +340,36 @@ class Live:
         self.feedback=None
 
     def fade(self):
-        """The card went away unanswered. In a game that is no refusal: the break stays due, comes up again
-        after the usual pause if the game goes on, and at once when it ends."""
+        """The card went away untouched. Nobody may have seen it, so it is no refusal and nothing is learned from
+        it: it comes back soon, and later every time until there is a break. If a game goes on it keeps away for
+        the usual pause and comes at once when the game ends."""
         if not self.prompt:return
-        if self.feedback_context not in GAMES:return self.action("ignore")
         if self.prompt_trigger:
             self.timing.record(self.prompt_trigger,"withdrawn")
             self.archive.record_prompt(self.u.now,self.prompt_trigger,"withdrawn")
-        self.add(self.prompt,"faded")
-        p=self.p[self.active]
-        self.block,p.until,_=self.prompt_prior
-        p.due=self.t
-        self.cancel()
+        in_game=self.feedback_context in GAMES
+        self.add(self.prompt,"faded" if in_game else "ignore")
         self.feedback=None
-        self.faded_until=self.t+self.c["cooldown_s"]
+        if in_game:
+            p=self.p[self.active]
+            self.block,p.until,_=self.prompt_prior
+            p.due=self.t
+            self.cancel()
+            self.faded_until=self.t+self.c["cooldown_s"]
+            return
+        wait=PASSED_S[min(self.passed,len(PASSED_S)-1)]
+        self.passed+=1
+        self.timeline.add_event(self.u.now,"ignore","没有点提醒",f"{wait//60} 分钟后会再提醒。")
+        self._later(wait)
+
+    def _later(self,seconds):
+        """Put the card away and bring it back after this long, whatever pause would have followed it."""
+        p=self.p[self.active]
+        if self.prompt_prior:self.block,p.until,_=self.prompt_prior
+        self.cancel()
+        self.snooze=p.snoozed_until=self.t+seconds
+        p.due=self.snooze  # counted as late only from then on
+        p.user_pending=True
 
     def correct(self,actual,observed):
         key=f"{self.active}/{observed}"
@@ -387,9 +409,10 @@ class Live:
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         gone=presence=="away" and not self.rest  # the camera sees an empty chair
-        if presence=="here":still=0  # somebody is looking, however little moves: a page being read
+        present=presence in ("here","body")
+        if present:still=0  # somebody is looking, however little moves: a page being read, or something else on the desk
         # An outage cannot prove that an already idle viewer has returned.
-        hold=bool(limit and self.u.idle_paused and resumed is False and presence!="here" and ctx in ELIGIBLE|{"missing","unknown"})
+        hold=bool(limit and self.u.idle_paused and resumed is False and not present and ctx in ELIGIBLE|{"missing","unknown"})
         self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest) or gone
         if self.rest and (long_gap or ctx in ("sleep","locked")):
             self.action("interrupt",max(0,self.t-elapsed-self.rest[1]))
@@ -508,7 +531,7 @@ class Live:
             self.recovery=False
             self.selected=None
             self.cancel()
-            self.snooze=0
+            self.snooze=self.passed=0
             self.away_run_s=0
             self.timeline.add_event(now,"natural_rest","离开电脑","锁屏或息屏较久，用眼时间已重新计算。")
             self.timeline.start_new_round()
@@ -867,7 +890,7 @@ class Live:
         self.cancel()
         if effective:
             self.u.last=self.u.now.strftime("%m-%d %H:%M:%S")
-            self.snooze=0
+            self.snooze=self.passed=0
             self.block=max(self.block,self.t+self.c["minimum_s"])
             self.recovery=False
             if self.u.debt>=60:
@@ -902,7 +925,7 @@ class Live:
         self.last_natural_note="好的，用眼时间接着算。"
         return self.last_natural_note
 
-    def action(self,what,elapsed=None):
+    def action(self,what,elapsed=None,wait=None):
         if what=="start" and not self.rest and self.choice():
             self.milestone=False
             self.rest_was_post_game=bool(self.debrief or self.prompt_trigger=="post_game")
@@ -996,6 +1019,7 @@ class Live:
                 self._prune_micro_breaks()
                 self.micro_breaks.append([self.u.now.timestamp(),seconds])
             self.habits.record(a["name"],what)
+            if what=="complete":self.passed=0
             self.selected=None
             if what=="complete":self.feeling=key
             self.add("activity/"+a["name"],what)
@@ -1008,33 +1032,19 @@ class Live:
             self.milestone=False
             for p in self.p:
                 p.running=False
-        elif what in ("ignore","snooze") and self.prompt:
-            self.debrief=""
+        elif what=="snooze" and self.prompt:
+            wait=wait or self.c["snooze_s"]
             if self.prompt_accept_x:
-                self.ml.accept.observe(self.prompt_accept_x,0.0 if what=="ignore" else 0.25)
-                self.prompt_accept_x=None
-            if what=="snooze" and self.prompt_threshold_x:
+                self.ml.accept.observe(self.prompt_accept_x,0.25)
+            if self.prompt_threshold_x:
                 self.ml.threshold.observe(self.prompt_threshold_x,min(1.25,self.prompt_load_ratio+0.08),weight=0.5)
             if self.prompt_trigger:
                 self.timing.record(self.prompt_trigger,what)
                 self.archive.record_prompt(self.u.now,self.prompt_trigger,what)
-            self.timeline.add_event(self.u.now,what,"稍后提醒" if what=="snooze" else "忽略提醒",
-                                    f"触发时机：{TRIGGERS.get(self.prompt_trigger,'常规')}")
-            self.prompt_trigger=None
-            self.prompt_extended=False
+            self.timeline.add_event(self.u.now,what,"稍后提醒",f"{max(1,round(wait/60))} 分钟后会再提醒。")
             self.add(self.prompt,what)
-            if what=="snooze" or self.level=="high" or self.ctx in GAMES:
-                self.habits.inconvenience(self.ctx)
-            p=self.p[self.active]
-            p.shown=False
-            if what=="snooze":
-                p.due=self.t
-                p.user_pending=True
-                p.snoozed_until=self.t+self.c["snooze_s"]
-                self.snooze=p.snoozed_until
-            else:
-                self.block=max(self.block,self.t+self.c["cooldown_s"])
-            self.selected=self.prompt=self.offer_seconds=self.prompt_prior=None
+            self.habits.inconvenience(self.ctx)
+            self._later(wait)
         elif what=="replace" and not self.rest:
             self.replace()
 
@@ -1094,5 +1104,8 @@ class Live:
         return int(self.load_s()) if self.active else self.u.streak
 
     def estimate(self):
+        """Seconds until the next reminder can come; 0 while one is on the screen."""
+        if self.prompt:return 0
         left=self.comparison()[-1] if self.active else self.policy_config()["fixed_s"]-self.u.streak
+        if self.snooze and self.p[self.active].user_pending:left=0  # a card put off comes back when it said
         return max(0,left,self.block-self.t,self.snooze-self.t)

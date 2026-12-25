@@ -25,6 +25,10 @@ class WindowInfo:
     dpi: int = 96
     pitch: int = 0  # pixels per inch of the screen itself, 0 when it does not say
     primary: bool = True  # on the main screen
+    pointer: bool | None = None  # whether the mouse pointer is on the main screen, None when unknown
+    border: float = .5  # where between the middles of the main (0) and the other screen (1) the main one ends, in angles
+    beside: str = ""  # "left" or "right": where the only other screen stands, "" with one screen, three or one above
+    part: float = 1.  # how much of its screen the window covers
 
 
 class Capture(Protocol):

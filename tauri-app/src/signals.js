@@ -207,6 +207,14 @@ export class Pan {
   }
 }
 
+/**
+ * Is somebody sitting there, whether or not the face can be seen? `boxes` are the people found, `width` that of the picture.
+ * Tried with one photo of a bent head (2026-12-24), moved, darkened and made grainy 70 times: found 96 times in 100, with the
+ * face painted over 89 times, never in the same chair painted empty. Somebody further back in the room is not the one at the desk.
+ */
+export const SURE = 0.3;
+export const seated = (boxes, width) => boxes.some((b) => b.width >= width / 4);
+
 /** Has the person left? A face out of view is not enough: somebody typing is there, whatever the camera sees. */
 export class Presence {
   constructor(after = 20000) {
@@ -285,21 +293,25 @@ export class Screens {
     this.rules = { ...LOOK, ...rules };
     this.main = main;
     this.second = second;
+    this.border = 0.5; // where the main screen ends: 0 is its middle, 1 the middle of the second. Told by the app
+    this.slack = 0.2; // coming back, it begins this much earlier
     this.mode = "main";
     this.side = "main"; // where the head points
     this.turning = null;
     this.arrived = 0;
     this.leftSecond = -Infinity;
-    this.trail = []; // [time, side] over the last `stay`
+    this.trail = []; // [time, side, clearly over there] over the last `stay`
     this.changed = 0;
   }
 
   /** yaw in degrees, or null when the face is not visible */
   tick(now, yaw) {
     const { settle, glance, stay, most, forget } = this.rules;
+    let far = this.trail.at(-1)?.[2] ?? false;
     if (yaw !== null) {
       const at = (yaw - this.main) / (this.second - this.main); // 0 main, 1 second
-      const side = at > 0.5 ? "second" : at < 0.3 ? "main" : this.side;
+      const side = at > this.border ? "second" : at < this.border - this.slack ? "main" : this.side;
+      far = at > this.border;
       if (side === this.side) this.turning = null;
       else if (this.turning === null) this.turning = now;
       else if (now - this.turning >= settle) {
@@ -309,12 +321,13 @@ export class Screens {
         this.turning = null;
       }
     }
-    this.trail.push([now, this.side]);
+    this.trail.push([now, this.side, far]);
     while (now - this.trail[0][0] > stay) this.trail.shift();
     const share = this.trail.filter(([, side]) => side === "second").length / this.trail.length;
+    const clear = this.trail.filter((t) => t[2]).length / this.trail.length > 0.6; // not merely along the edge between them
     const here = now - this.arrived;
     let mode = this.mode;
-    if (this.side === "second" && now - this.trail[0][0] >= stay * 0.9 && share >= most) mode = "second";
+    if (this.side === "second" && now - this.trail[0][0] >= stay * 0.9 && share >= most && clear) mode = "second";
     else if (mode === "main" && this.side === "second" && here >= glance) mode = "both";
     else if (mode === "second" && share < most - 0.15) mode = "both";
     else if (mode === "both" && this.side === "main" && now - this.leftSecond >= forget) mode = "main";

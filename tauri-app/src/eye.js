@@ -4,10 +4,12 @@
  * sent to the app's own background process on this computer. Nothing is written down.
  */
 import { initBridge, onPeer, reportEyes, tellPeers } from "./api.js";
-import { WANTED, WIDTH, detector, draw, lensOf, paced, readFace, watch } from "./lens.js";
-import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Pan, Screens } from "./signals.js";
+import { WANTED, WIDTH, bodies, detector, draw, lensOf, paced, readFace, watch } from "./lens.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Pan, Screens, seated } from "./signals.js";
 
 const LIGHT = { every: 60000, soon: 5000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
+
+const BODY = { every: 2000, unblinking: 30000 }; // without a face, or with one that does not blink, somebody is looked for
 
 const canvas = new OffscreenCanvas(WIDTH, 480);
 const small = new OffscreenCanvas(32, 24).getContext("2d", { willReadFrequently: true });
@@ -22,6 +24,9 @@ const USUAL = distance.focal; // of a lens nobody measured
 
 let state = "starting";
 let face = null; // the detector, kept while the window lives
+let body = null; // finds people without a face; loaded when it is first needed
+let asked = 0;
+let blinkedAt = 0;
 let stream = null;
 let run = 0; // grows with every start and stop, so that an old loop ends itself
 let lens = null; // which camera it is, as a number
@@ -38,7 +43,7 @@ let before = null; // the small picture of a second ago
 let last = { face: 0, cm: null };
 
 function fresh() {
-  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, pan: false, luma: [], sum: new Float32Array(768) };
+  return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, pan: false, person: null, luma: [], sum: new Float32Array(768) };
 }
 
 /** One picture in, a few numbers out. */
@@ -63,6 +68,8 @@ function examine(source, now) {
   if (pan.tick(now, px)) second.pan = true;
   dark.tick(now, luma);
   const blinked = blinks.tick(now, closed);
+  if (blinked) blinkedAt = now;
+  if ((yaw === null || now - blinkedAt > BODY.unblinking) && now - asked >= BODY.every) findBody(now);
   if (yaw !== null) {
     second.faces++;
     const turned = Math.abs(yaw - screens.main);
@@ -74,6 +81,13 @@ function examine(source, now) {
   }
   screens.tick(now, yaw);
   if (screens.side === "main") distance.tick(iris, yaw === null ? 0 : yaw - screens.main);
+}
+
+/** Bent over a book or another computer the face is lost, or its lids read as shut: is there still somebody? */
+function findBody(now) {
+  asked = now;
+  body ??= bodies().then((d) => (body = d), (e) => console.warn("bodies:", e?.message));
+  if (body.detect) second.person = seated(body.detect(canvas).detections.map((d) => d.boundingBox), WIDTH);
 }
 
 const WRONG = { NotAllowedError: "denied", SecurityError: "denied", NotFoundError: "missing", OverconstrainedError: "missing", NotReadableError: "busy", AbortError: "busy" };
@@ -174,7 +188,7 @@ async function report() {
     Object.assign(told, {
       face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: slow ? 0 : s.blinks, eyes: slow ? 0 : round(s.eyes / s.n), slow: slow && s.n > 0,
       cm: last.face >= 0.3 ? round(last.cm, 10) : null, luma: s.n ? round(median(s.luma)) : null, room: round(room),
-      side: screens.mode, dark: dark.before !== null, pan: s.pan, lens,
+      side: screens.mode, dark: dark.before !== null, pan: s.pan, person: s.person, lens,
     });
     room = null;
     before = mean; // nothing to compare with after a pause: the exposure was another one
@@ -190,6 +204,7 @@ async function report() {
     screens.main = cal.yaw ?? 0;
     screens.second = cal.side ?? screens.main + 60; // not told of a second screen: turning the head is just that
   }
+  [screens.border, screens.slack] = said.border ?? [0.5, 0.2];
   const now = performance.now();
   if (!said.run) {
     if (state !== "starting" || stream) close("starting");

@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
-from eyecare.core.camera import valid_cal, valid_cals
+from eyecare.core.camera import valid_cal, valid_cals, valid_edges
 from eyecare.core.daylight import ZONES, options
 from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.focus import LABEL, classify
@@ -36,6 +36,7 @@ def validate(c):
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
+    if c.get("widget_fullscreen","show") not in ("show","hide"):raise ValueError("widget_fullscreen")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
     if c.get("fps",60) not in (30,60,120):raise ValueError("fps")
     if c.get("lang","") not in ("","zh","en"):raise ValueError("lang")
@@ -50,7 +51,7 @@ def validate(c):
     if not 10 <= c.get("dim_max", DIM_MAX) <= DIM_MAX or not all(type(c.get(k, False)) is bool for k in ("auto_dim", "dim_games")):
         raise ValueError("dim")
     if not all(type(c.get(k, False)) is bool for k in ("camera", "camera_auto", "camera_tips", "camera_scene", "camera_apps")) \
-            or not 30 <= c.get("near_cm", 45) <= 110 or not valid_cal(c.get("camera_cal", {})) or not valid_cals(c.get("camera_cals", {})):
+            or not 30 <= c.get("near_cm", 45) <= 110 or not valid_cal(c.get("camera_cal", {})) or not valid_cals(c.get("camera_cals", {})) or not valid_edges(c.get("camera_edges", [])):
         raise ValueError("camera")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):

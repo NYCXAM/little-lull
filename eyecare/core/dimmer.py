@@ -2,63 +2,114 @@
 from eyecare.core.vision import unit
 
 DIM_MAX=50  # percent; the most the user may choose, 30 until then
-DARKER,LIGHTER,RETURN=.004,.01,.03  # change per second: unnoticed, a little quicker, back from an app that is left alone
-LAMP=.02  # and when a lamp has just gone out
+# One curve for everything, like the slow start of a network connection: the speed begins far below what can be seen,
+# doubles again and again, and stays the same from MOST_SPEED on. 0 to 40 % takes about 25 s, the first 10 s of it under 3 %.
+FIRST_SPEED=.0005  # share of light per second
+MOST_SPEED=.03
+DARKER_S,LIGHTER_S=2.5,2.  # until the speed has doubled
+SUDDEN_S=1.25  # the same after a lamp was switched, or back from an app that is left alone
+EASE_S=1.  # the last bit of the way slows down over about this long
+SETTLE_S=3  # the first pictures of another app may still show the one before
+BLIND_S=20  # without a picture for this long the last one says nothing any more
+AVERAGE,RESTLESS=.12,.015  # weight of a new second in the average brightness of an app: about 8 s, or a minute in a film
+JUMP,JUMPS=.12,1  # a change of the picture this large, and more than this many within about a minute, make it a film
+PAGE,MONITOR=.5,.55  # what an unknown picture and an unknown monitor count as: little rather than too much
 PREVIEW_S=4
 
 
 def wanted(*,night,dark,load,page=None,monitor=None,room=None,eyes=None):
-    """0-1. `load` is relative to the target, `page` the mean brightness of the undimmed picture, `monitor` its
-    own setting. A camera can add how light the room is (`room`, 0-1) and how strained the eyes look (`eyes`, 0-1):
-    without a lamp on everything is wanted, whatever the hour and the page; in a lit room the clock counts for little.
+    """0-1. `page` is the mean brightness of the undimmed picture, `monitor` its own setting, both 0-1. With a camera
+    (`room`: 0 dark to 1 as light as usual) it is how far the screen outshines the room, at any hour. Without one the
+    clock stands for the room: nothing by day, and in the evening a bright picture on a bright monitor. `load`, relative
+    to the target, and `eyes` (0-1, how strained they look) add a little to that and are never a reason by themselves.
     Also returns what speaks for it: room, night, tired."""
-    evening=1. if night else .5 if dark else 0.
-    gloom=0.
-    if room is not None:
-        gloom=1-unit((room-.2)/.6)  # below .2 the camera calls the room dark
-        evening*=.3
+    evening=1. if night else .7 if dark else 0.
+    page=PAGE if page is None else page
+    if room is None:
+        need=evening*unit((page-.3)/.45)*unit(((MONITOR if monitor is None else monitor)-.3)/.45)
+    else:
+        need=unit((page*(MONITOR if monitor is None else monitor)-(.12+.75*room-.08*evening))/.5)
     tired=unit((load-.6)/.6)
     if eyes is not None:tired=.6*tired+.4*unit((eyes-.4)/.5)
-    need=unit(.7*evening+.6*tired)
-    need*=.35+.65*unit(page/.6) if page is not None else .8  # a dark page has little to take away
-    need=1-(1-need)*(1-gloom)
-    if monitor is not None:need*=.4+.6*unit((monitor-.1)/.5)  # as has a monitor that is already turned down
-    return need,dict(room=gloom if gloom>=.5 else 0,night=evening if gloom<.5 else 0,tired=tired)
+    causes=dict(room=need if room is not None else 0,night=need if room is None else 0,tired=tired if need else 0)
+    return min(1.,need*(1+.25*tired)),causes
+
+
+class Glide:
+    """The curve. A goal that moves on in the same direction keeps the speed, one the other way starts from the slowest
+    again: so quick changes back and forth hardly move anything, and nothing ever jumps."""
+    def __init__(self):
+        self.at=self.speed=0.
+        self.sudden=False
+
+    def step(self,goal,seconds=1.,parts=20):
+        dt=seconds/parts
+        for _ in range(parts):
+            gap=goal-self.at
+            if abs(gap)<.0003:
+                self.at,self.speed,self.sudden=goal,0.,False
+                break
+            if gap*self.speed<=0:speed=FIRST_SPEED
+            else:speed=min(MOST_SPEED,abs(self.speed)*2**(dt/(SUDDEN_S if self.sudden else DARKER_S if gap>0 else LIGHTER_S)))
+            speed=min(speed,max(FIRST_SPEED,abs(gap)/EASE_S))
+            self.speed=speed if gap>0 else -speed
+            self.at+=max(-abs(gap),min(abs(gap),self.speed*dt))
+        return self.at
 
 
 class Dimming:
     """Follows what is wanted slowly enough not to be seen. `shown` is the share of light taken away (0-0.5)."""
     def __init__(self):
-        self.level=self.target=self.shown=0.
-        self.page=None
-        self.state="off"  # off, paused, app, full, idle, on
-        self.why=[]
-        self.preview=0
+        self.glide=Glide()
+        self.target=self.shown=0.
+        self.page=None  # average brightness of what is in front
+        self.app=None
+        self.settle=0
+        self.last,self.jumps=None,0.  # the picture a second ago, and how often it changed a lot lately
+        self.blind=0
         self.room=None
-        self.hurry=0  # seconds left of catching up with a lamp that was switched on or off
+        self.state="off"  # off, paused, app, full, idle, soon, on
+        self.why=[]
+        self.unknown=[]  # what had to be guessed: page, monitor
+        self.preview=0
 
-    def tick(self,c,*,hold="",page=None,**seen):
-        """Once a second. `hold` names what forbids dimming at the moment; the level waits for it to pass."""
-        most=min(DIM_MAX,c["dim_max"])/100
+    def _look(self,page,app):
+        """The average brightness of the app in front. A new page is followed soon, a picture that keeps changing, such as
+        a film, only by the average of a whole minute. Another app starts anew."""
+        if app and app!=self.app:
+            self.app,self.settle,self.jumps=app,SETTLE_S,0.
+        if page is None:
+            self.blind+=1
+            if self.blind>=BLIND_S:self.page=None
+            return
+        self.blind=0
+        if self.page is None or self.settle==SETTLE_S:self.page=page
+        else:self.page+=(.7 if self.settle else RESTLESS if self.jumps>JUMPS else AVERAGE)*(page-self.page)
+        self.jumps=self.jumps*(1-1/60)+(self.last is not None and not self.settle and abs(page-self.last)>JUMP)
+        self.last=page
+        self.settle=max(0,self.settle-1)
+
+    def tick(self,c,*,hold="",page=None,app=None,small=False,**seen):
+        """Once a second. `app` is what `page` was read from; a `small` window, such as our own widget, says little about
+        the light of the screen, and what was there before it still counts. `hold` names what forbids dimming at the
+        moment; afterwards the light goes down again from full."""
+        glide,most=self.glide,min(DIM_MAX,c["dim_max"])/100
         room=seen.get("room")
-        self.hurry=30 if room is not None and self.room is not None and abs(room-self.room)>.3 else max(0,self.hurry-1)
+        if room is not None and self.room is not None and abs(room-self.room)>.25:glide.sudden=True
         self.room=room
-        if page is not None:
-            self.page=page if self.page is None else self.page+.08*(page-self.page)
-        if hold!="off":
-            need,causes=wanted(page=self.page,**seen)
-            if need<=0 or need>=1 or abs(need*most-self.target)>.02:self.target=need*most
-            self.why=[k for k,v in causes.items() if v>0]
-            self.target=min(self.target,most)
-        else:
-            self.level=self.target=0.
-            self.why=[]
-        if not hold:
-            self.level=min(self.target,self.level+(LAMP if self.hurry else DARKER)) if self.level<self.target else max(self.target,self.level-(RETURN if self.hurry else LIGHTER))
-        if self.preview:
-            self.preview-=1
-            self.shown=most
-        else:
-            self.shown=0. if hold else min(self.level,self.shown+RETURN)
-        self.state=hold or ("on" if self.shown>=.005 else "idle")
+        if not small:self._look(page,app)
+        self.unknown=[k for k,v in (("page",self.page),("monitor",seen.get("monitor"))) if v is None]
+        need,causes=wanted(page=self.page,**seen)
+        if hold=="off":need,causes=0.,{}
+        if need<=0 or need>=1 or abs(need*most-self.target)>.02:self.target=need*most
+        self.target=min(self.target,most)
+        self.why=[k for k,v in causes.items() if v>0]
+        glide.at=min(glide.at,most)  # the user turned it down
+        if hold:
+            glide.at=glide.speed=0.
+            glide.sudden=hold!="off"
+        else:glide.step(self.target)
+        self.shown=most if self.preview else glide.at
+        self.preview=max(0,self.preview-1)
+        self.state=hold or ("on" if self.shown>=.005 else "soon" if self.target>=.005 else "idle")
         return self.shown

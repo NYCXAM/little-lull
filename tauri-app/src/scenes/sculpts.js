@@ -23,7 +23,7 @@ const time = (d, x, y, fill, size = 47, font = "Segoe UI, sans-serif", weight = 
   `<text data-slot="time" x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-size="${size}" font-weight="${weight}" font-family="${font}" letter-spacing="-1.5">${d.timeStr}</text>`;
 const meta = (d, x, y, fill, bg = "") =>
   (bg ? `<rect class="w-meta" x="${x - 78}" y="${y - 16}" width="156" height="23" rx="11.500" fill="${bg}"/>` : "") +
-  `<text class="w-meta" data-slot="meta" x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-size="13.500" font-weight="600">${d.metaText}</text>`;
+  `<text class="w-meta" data-slot="meta" x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-size="13.500" font-weight="600">${d.meta}</text>`;
 const bar = (d, x, y, w, track, fill, h = 7) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${track}"/><rect data-slot="bar" data-max="${w}" x="${x}" y="${y}" width="${((w * d.pct) / 100).toFixed(1)}" height="${h}" rx="${h / 2}" fill="${fill}"/>`;
 const restBtn = (d, x, y, w, fill, stroke, ink = "#fff", rx = 10) => `
@@ -259,7 +259,7 @@ function lakeTowers(id, d) {
  ${tower(66,135,.52)}${tower(272,141,.62)}${tower(206,161,1.14)}
  <g text-anchor="middle" fill="#fff9df" font-family="Segoe UI,sans-serif" font-weight="650">
  <text data-slot="time" x="163" y="210" font-size="46" letter-spacing="-2">${d.timeStr}</text>
- <text class="w-meta" data-slot="meta" x="163" y="230" font-size="13">${d.metaText}</text>
+ <text class="w-meta" data-slot="meta" x="163" y="230" font-size="13">${d.meta}</text>
  ${bar(d, 105, 237, 116, "#ffffff44", "#ffe0a1", 4)}
  <g class="widget-action" data-wact="start_rest"><title>开始休息</title><rect x="109" y="249" width="106" height="30" rx="15" stroke="#9fd6cb" fill="#163d45"/><text data-slot="rest" x="162" y="269" font-size="14">${d.resting ? "休息中" : "开始休息"}</text></g>
  </g>

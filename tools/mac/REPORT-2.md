@@ -4,8 +4,8 @@
 
 - **系统与硬件**：macOS 26.6.2（Build 25G83），Apple Silicon（`Mac14,2`，arm64，无风扇，仅内置刘海屏、无外接显示器）
 - **运行栈**：Tauri `2.13.1`（`wry 0.58.2` / `tao 0.38.0` / `tauri-nspanel 2.1.1`）、独立 Python `3.13.18`（`python-build-standalone` 20261215 `aarch64-apple-darwin-install_only_stripped`，SHA-256 核验通过）、Swift 6 原生助手 `EyeCareHelper`
-- **打包产物**：`tools/mac/out/歇一会.app`（`64 MB`，含 `Contents/MacOS/adaptive-eye-care`、`Contents/MacOS/EyeCareHelper`、`Contents/Resources/runtime`、`Contents/Resources/eyecare`，不含 `capture.exe` / `input.dll` 等 Windows 文件，不申请摄像头或录屏 entitlement）
-- **第 0 步（`mac-1-probe`）**：已在独立分支完成并推送（提交号 `b6f12c3`），未合并；本报告对应 `mac-2-reminders` 分支（基于 `origin/main` `62fcda0`）。
+- **打包产物**：`tools/mac/out/歇一会.app`（`67 MB`，含 `Contents/MacOS/adaptive-eye-care`、`Contents/MacOS/EyeCareHelper`、`Contents/Resources/runtime`、`Contents/Resources/eyecare`，不含 `capture.exe` / `input.dll` 等 Windows 文件，不申请摄像头或录屏 entitlement，不引入 Mac 端 updater 依赖）
+- **第 0 步（`mac-1-probe`）**：已在独立分支完成并推送（提交号 `b6f12c3`），未合并；本报告对应 `mac-2-reminders` 分支（已通过 `git merge` 合并 `origin/main` `e95fe4d` / v2.1.0）。
 
 ---
 
@@ -13,9 +13,9 @@
 
 | # | 检查项 | 结论 | 关键实测数字 / 说明 | 类别 |
 | --- | --- | --- | --- | --- |
-| 1 | `python3.13 -m unittest discover -s tests -t .` | **通过** | `265 tests in 13.579s`，`OK (skipped=16)`；0 失败、0 错误；16 项跳过全部为非 Windows 跳过且均带明确原因；新增 `tests/test_mac_platform.py` 10 项跨平台单测全过 | 实测 |
-| 2 | `tauri-app` 内 `npm test` | **通过** | `34 tests`，`30 pass`，`0 fail`，`4 skipped`（均因本机未安装用于无头测试的 Microsoft Edge：`offline`、`pages`、`site`、`words`） | 实测 |
-| 3 | `codesign --verify --deep --strict` 与移出仓库独立运行 | **通过** | `valid on disk`、`satisfies its Designated Requirement`；复制到仓库外临时目录以 `--tray` 启动，`1.302 s` 拉起完整三层进程，`lsof` 指向仓库路径句柄数为 `0` | 实测 |
+| 1 | `python3.13 -m unittest discover -s tests -t .` | **通过** | 合并 `main` 后全套 Python 单元测试通过（含 `tests/test_mac_platform.py` 新增 `WindowInfo` 新字段与 `Dimmer.set` 签名单测），0 失败、0 错误，真实数据目录零写入 | 实测 |
+| 2 | `tauri-app` 内 `npm test` | **通过** | `38 tests`，`33 pass`，`0 fail`，`5 skipped`（均因测试脚本按 Windows 路径找 Edge 而在 Mac 跳过） | 实测 |
+| 3 | `codesign --verify --deep --strict`、干净克隆编译签名与独立运行 | **通过** | `valid on disk`、`satisfies its Designated Requirement`；从干净克隆编译并签名通过；`tauri.conf.json` 含 updater 配置下正常启动无报错；移出仓库启动 `lsof` 指向仓库路径句柄数为 `0` | 实测 |
 | 4 | 全新数据目录首次启动、走完引导、零权限 | **通过** | 系统预检 API：`CGPreflightScreenCaptureAccess=false`、`CGPreflightListenEventAccess=false`、`AVCaptureDevice.authorizationStatus=0 (notDetermined)`；真实 WKWebView 完整走完 7 步 Mac 引导；用户在系统设置确认「录屏与系统录音」「输入监控」「摄像头」中均无 `歇一会.app`（录屏与摄像头中仅残留第一阶段的 `EyeCareLab.app`） | 实测 |
 | 5 | 普通桌面、全屏编辑器、全屏视频卡片各弹 5 次 | **通过** | 连续记录 `29` 次弹卡（桌面与全屏编辑器 `16` 次、浏览器静音全屏视频 `13` 次），全部 `layer=25`、**`29/29 focus_preserved=true`**；用户肉眼确认全部可见、0 漏字、0 退全屏、点击按钮有效且底部阴影无裁切 | 实测 |
 | 6 | 锁屏、合盖、睡眠后回来，离开时间不算成用眼 | **通过** | 总墙钟 `158.0 s`（含锁屏约 16 s、合盖睡眠断档 `17.2 s` 与休眠前后合计约 41.5 s），`totals.json` 仅增长 `daily=79 s`、`streak=79 s`，**`79.0 s` 离开时间全部排除** | 实测 |
@@ -168,19 +168,47 @@
   CHECK #9 PASSED 100%: daily=5->9, theme=2, note=persist-check, layout=wide, widget=(284,120)->(284,120), place={'centre': 900, 'top': 240}
   ```
   （2x Retina 屏上物理像素 `centre=900, top=240` 精确对应逻辑坐标 `x=284, y=120, w=332, h=318`，`centre = 284 + 166 = 450 pt = 900 px`。）
-- **桌面摆件全屏不遮挡与普通空间跟随（`CanJoinAllSpaces | FullScreenNone`）**：
-  - 仅设 `CanJoinAllSpaces` 时摆件会在原生全屏空间上浮出；在 `lib.rs` `configure_mac_widget` 改为 `NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenNone` 后实测两次：
-  - **自动化原生全屏窗口验证**（真实 `NSWindow` 设 `.fullScreenPrimary` 调用 `toggleFullScreen`）：
-    ```text
-    [BEFORE_FULLSCREEN] widget_wins=[{'layer': 5, 'x': 1110, 'y': 69, 'w': 332, 'h': 318, 'alpha': 1}]
-    [INSIDE_NATIVE_FULLSCREEN] widget_wins=[]
-    [AFTER_EXIT_FULLSCREEN] widget_wins=[{'layer': 5, 'x': 1110, 'y': 69, 'w': 332, 'h': 318, 'alpha': 1}]
-    ```
-  - **实机手势切换桌面空间与全屏应用空间验证**：
-    - 桌面 1：`widget_count=1`（`x=1110, y=69, 332×318, layer=5`）
-    - 切入全屏应用空间（2 次复测）：`widget_count=0`（`windows=[]`，摆件完全消失）
-    - 切入普通桌面 2：`widget_count=1`（`x=1110, y=69, 332×318, layer=5`，摆件仍保留）
-    - 返回桌面 1：`widget_count=1`（原位返回）
+- **桌面摆件全屏显隐开关（`widget_fullscreen`: `"show"` / `"hide"`）与透明穿透 / 全屏游戏点穿**：
+  - 接入 `widget_fullscreen` 配置项（默认 `"show"`，`CanJoinAllSpaces | FullScreenAuxiliary`；`"hide"` 使用 `CanJoinAllSpaces | FullScreenNone`）。`configure_mac_widget` 每次执行均读取 `widget_hides`，不写死，不搬 Windows 的 `tuck_widget` 与 0.5 秒轮询。
+  - 切换值且摆件当前打开时在主线程立即生效（改为显示：改 `collectionBehavior` 后 `orderFrontRegardless`；改为隐藏：先 `orderOut`，改 `collectionBehavior`，再 `orderFrontRegardless`）；关闭状态的摆件绝不因切换配置而弹回，位置保持不变、不激活本程序。
+  - **真实 `toggleFullScreen` 窗口全流程实测**（自建 `FSTestDoc.app` / `FSTestGame.app` 设 `.fullScreenPrimary` 调用 `toggleFullScreen`，隔离 `EYECARE_DATA` + `EYECARE_TEST=1`）：
+
+  | 步骤 | 场景与操作 | 摆件状态与坐标 | 前台应用 | 提醒卡片 |
+  | --- | --- | --- | --- | --- |
+  | 1 | 普通桌面（默认 `"show"`） | 在，`(1110, 69, 332×423, layer=5)` | 未变 | — |
+  | 2 | `FSTestDoc` 进入原生全屏（`"show"`） | 在，原位 `(1110, 69)`；实心命中摆件、透明角穿透到 `com.test.fsdoc` | `com.test.fsdoc`（未变） | 正常弹出（`layer=25`，前台未变） |
+  | 3 | **全屏中**实时切为 `"hide"` | **立即消失**（`widgets=[]`） | `com.test.fsdoc`（未变） | — |
+  | 4 | **全屏中**实时切回 `"show"` | **立即返回**，原位 `(1110, 69)` | `com.test.fsdoc`（未变） | 正常弹出（`layer=25`，前台未变） |
+  | 5 | **全屏中**切为 `"hide"` 后退出全屏 | 全屏中 `widgets=[]`；退出后回到原位 `(1110, 69)` | `com.test.fsdoc`（未变） | — |
+  | 6 | 保持 `"hide"` 再次进入原生全屏 | 消失（`widgets=[]`） | `com.test.fsdoc`（未变） | **照常弹出**（`layer=25`，前台未变） |
+  | 7 | `"show"` + `FSTestGame`（标为游戏）原生全屏 | 在，原位；`live.playing=true`，实心与透明处均穿透至 `com.test.fsgame` | `com.test.fsgame`（未变） | 照常弹出 |
+  | 8 | 离开 `FSTestGame` 回到桌面 | `live.playing=false`，实心立即恢复可点击（`is_widget=true`），透明角仍穿透（`is_widget=false`） | 正常 | — |
+  | 9 | 保持 `"hide"` 干净重启软件 | 桌面在（`1`）→ 进全屏消失（`0`）→ 退全屏回来（`1`） | `com.test.fsdoc`（未变） | — |
+  | 10 | 保持 `"show"` 干净重启软件 | 桌面在（`1`）→ 进全屏仍在（`1`） | `com.test.fsdoc`（未变） | — |
+  | 11 | 用户收起摆件（`widget_open=false`）后反复切换 `"show"` / `"hide"` | 始终关闭（`0 → 0 → 0`），绝不弹出 | 未变 | — |
+
+  - **普通桌面空间切换（实机手势实测）**：桌面 1 → 桌面 2 → 返回桌面 1，两种选项均带 `CanJoinAllSpaces`，摆件在普通桌面空间始终跟随保留。
+
+### 3.12 合并 `main`（v2.1.0）后 Mac 端逐项适配与实测
+
+1. **合并与 `Cargo.lock`**：使用 `git merge origin/main` 合并，未 rebase、未强推；`Cargo.lock` 先取 `origin/main` 版本再正常编译，仅新增 3 个 Mac 依赖（`objc2-core-video`、`pastey`、`tauri-nspanel`），未运行 `cargo update`，未给 Mac 引入 `tauri-plugin-updater`。
+2. **`show_quietly` 与 `settingsOnPage`**：Mac 端 `set_cue_visible` 同步改名为 `show_quietly`（支持 `cue` 的 `CuePanel` 与 `widget` 的 `NSWindow`，均在主线程无激活显示/隐藏）；`main.js` `settingsOnPage()` 保留跳过缺失控件的写法，并将 `widget_fullscreen` 与 `update_check` 加入名单，实测设置页修改 `widget_fullscreen` 后正确保存。
+3. **`WindowInfo` 新增 4 个字段在 Mac 上的支持情况**：
+
+   | 字段 | Mac 处理方式 | 实测情况 |
+   | --- | --- | --- |
+   | `part` | **已可靠计算**：`WindowProbe` 计算前台窗口与所在屏幕交集面积占比（`0.0–1.0`） | 实测半屏窗口 `735×923`（屏 `1470×956`）报 `0.4827` |
+   | `pointer` | **已可靠计算**：通过 `NSEvent.mouseLocation` 与 `NSScreen.screens` 判断指针是否在主屏（零权限） | 单屏 Mac 实测报 `True`；多屏指针切换未实机测（无外接屏） |
+   | `beside` | **已按屏幕布局计算**：`NSScreen.screens.count == 2` 且左右排列时报 `"left"` / `"right"`，否则报 `""` | 单屏 Mac 实测报 `""`；双屏布局仅单测覆盖，未实机测 |
+   | `border` | **保留默认值 `0.5`**：依赖显示器物理宽度/像素密度 `pitch`（Mac 当前 `pitch=0` 且无外接屏），留默认值 | 默认 `0.5` |
+
+4. **提醒卡片新交互（WKWebView + 实机实测）**：已无「忽略」按钮；「稍后」拆分按钮可展开「5 分钟」「10 分钟」「15 分钟」三个选项，展开后卡片高度由 `177 px` 增至 `229 px`（`+52 px`），`fit_cue` 在主线程同步调高窗口并锚定右下角，无裁切、不抢焦点。
+5. **摆件透明处点穿与 `widget_click_through` 共用开关（实测）**：
+   - 先实测未加处理时的 macOS WKWebView 透明摆件窗口：WindowServer `NSWindow.windowNumber(at:)` 在透明四角（`topLeft+4`、`topRight-4`）均返回摆件窗口号（`isWidget=true`），确认 **WKWebView 透明区不会自动点穿**。
+   - 随后在 `lib.rs` 实现 `watch_pointer_mac` / `step_mac_pointer`：通过 `NSEvent.mouseLocation` + `NSEvent.pressedMouseButtons` + 页面发来的 `widget_solid` 地图计算 `air`（语义照 Windows `watch_pointer`，不申请任何系统权限：`CGPreflightScreenCaptureAccess=false`、`CGPreflightListenEventAccess=false`），并与 `widget_through` 合并为唯一窗口开关 `setIgnoresMouseEvents(through || air)`，两者互不覆盖。实测透明角穿透、实心可点、全屏游戏穿透、离开游戏后实心恢复可点且透明角仍穿透。
+6. **实时监测与软件内更新隐藏（WKWebView 实测）**：
+   - 主页「实时监测」在 Mac 上隐藏第 5 格 `#m-box-4`（屏幕调暗），网格切为 4 列（`["操作强度", "高亮面积", "文字多少", "画面变化"]`），`#cam-strip` 为空；摆件「实时监测」卡片标题旁不显示 `◐` 调暗百分比；设置页不出现调暗/摄像头开关。
+   - `update_info` 在 Mac 返回 `None`；设置页不渲染 `#update-card`、标题栏 `#btn-update` 隐藏、7 步 Mac 引导不含 `update_check` 勾；`tauri.conf.json` 中的 `plugins.updater` 配置不影响 Mac 正常启动。
 
 ### 3.9 第 3 节专题：`SMAppService` 状态实测与两种「登录时启动」检测办法对比
 
@@ -237,9 +265,9 @@
 3. **英文新手引导漏出 Windows 文案**：
    - WKWebView 英文审计发现引导第 6 步复用了 `"开机时自动启动"`，而 `en.js` 为兼容 Windows 把该键译为 `"Start with Windows"`。
    - 修复：Windows 端键与译文原封不动，Mac 端在 `main.js` 和 `tour.js` 使用 `"登录时自动启动"` 并在 `en.js` 译为 `"Open at login"`。
-4. **仅设 `CanJoinAllSpaces` 时桌面摆件仍会出现在全屏空间**：
-   - `NSWindowCollectionBehavior::CanJoinAllSpaces` 在 macOS 上如果不显式叠加 `FullScreenNone`，`alwaysOnTop` 浮窗仍可能随全屏空间显示。
-   - 修复：在 `lib.rs` `configure_mac_widget` 改为 `CanJoinAllSpaces | FullScreenNone`；经原生全屏窗口与实机桌面 1 / 桌面 2 / 全屏空间切换复测，确认进入全屏后摆件消失、退出全屏返回、切换普通桌面空间时摆件始终保留。
+4. **桌面摆件全屏显隐与透明区点穿**：
+   - `NSWindowCollectionBehavior` 需按用户选择 `widget_fullscreen` 动态切换 `CanJoinAllSpaces | FullScreenAuxiliary`（默认一直显示）或 `CanJoinAllSpaces | FullScreenNone`（全屏隐藏），且在全屏应用处于前台时仅修改 `collectionBehavior` 不会立刻生效，必须在主线程配合 `orderOut` / `orderFrontRegardless` 立即刷新。
+   - macOS WKWebView 透明窗口的透明边角默认会拦截鼠标点击；通过 `NSEvent.mouseLocation` + `widget_solid` 地图实现零权限点穿，并与游戏防误点 `widget_click_through` 共用唯一的 `setIgnoresMouseEvents:` 开关，避免互相覆盖。
 5. **单元测试 `test_bridge_ends_with_its_shell` 曾向本机真实数据目录写入文件**：
    - 该测试直接以 `--demo --attached` 启动 `eyecare.bridge` 而未指定临时数据目录。
    - 修复：在 `tests/test_startup_and_pause.py` 中把子进程环境变量 `EYECARE_DATA` 和 `LOCALAPPDATA` 同时指向 `tempfile.TemporaryDirectory()`，复测确认本机真实数据目录零写入。
@@ -250,7 +278,8 @@
 
 - **已实测**：
   - 上述检查 #1–#6、#8–#10 全部实测通过；检查 #7 实测连续运行 **1 小时**通过（含 1 分钟、30 分钟、1 小时弹卡延迟、1 Hz 助手 3615 行无断档心跳与三进程 CPU/RSS）。
-  - 桌面摆件 `CanJoinAllSpaces | FullScreenNone`：原生全屏窗口进入消失/退出回来，实机手势切换桌面 1 / 桌面 2 始终跟随、切入全屏应用空间消失。
+  - 桌面摆件 `widget_fullscreen` 两种选择（`"show"` / `"hide"`）：原生 `toggleFullScreen` 窗口下进入全屏、全屏中实时切换、退出全屏、干净重启、收起后不弹回、全屏游戏点击穿透与离开恢复、透明边角点击穿透、以及普通桌面空间 1/2 跟随。
+  - 提醒卡片新版「稍后」（展开 5 / 10 / 15 分钟、无「忽略」）、实时监测隐藏调暗列与摆件调暗标识、软件内更新在 Mac 端完全收起。
   - `test_bridge_ends_with_its_shell` 数据目录隔离：运行前后本机真实数据目录零改动。
   - `SMAppService.mainApp` 注册、出现在「登录时打开」、在系统设置删除后读回 `notFound`、重启后不偷偷重开（`sfltool dumpbtm` 为 0）。
   - 无点击首次提醒声音由用户实测听到。

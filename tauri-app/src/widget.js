@@ -8,13 +8,14 @@ import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, o
 import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
-import { fmtClock, isMac, themeId } from "./format.js";
+import { isMac, themeId } from "./format.js";
 import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
 import { shadeLike } from "./shade.js";
 import { makeSortable } from "./sortable.js";
+import { CELL, solidMap } from "./solid.js";
 import { WORLDS } from "./worlds.js";
-import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
+import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 
 const MIN_PCT = 42; // half of the old small size; the same range as SCALE_RANGE in workspace.py
 const MAX_PCT = 116; // the old large size
@@ -29,6 +30,7 @@ const st = {
   theme: -1,
   cardSig: "",
   lastDims: "",
+  sizedAt: 0,
   maxHeight: Infinity,
   editing: false,
   scale: null, // while the slider is moving, ahead of the saved value
@@ -36,6 +38,9 @@ const st = {
   sorter: null,
   undo: null,
   lastPomTick: -1,
+  through: false, // clicks go to the game underneath
+  solid: { sig: "", at: 0, map: "" }, // the map of the widget and the air around it that the shell was last told
+  full: "", // the choice for full screen that the shell was last told
 };
 const $ = (id) => document.getElementById(id);
 const cardZoom = (scale) => 0.5 + 0.5 * scale; // text shrinks more slowly than the drawing
@@ -57,14 +62,45 @@ async function syncWindowSize() {
   // Windows text size enlarges the page but not the window, so the page reports its real scale.
   const ratio = window.devicePixelRatio || 1;
   const key = `${width}x${height}@${ratio}`;
-  if (key === st.lastDims) return;
+  // A resize can get lost, which would leave the lower part cut off, so a window of another size is asked again.
+  const off = Math.max(Math.abs(window.innerWidth - width), Math.abs(window.innerHeight - Math.min(height, st.maxHeight)));
+  if (key === st.lastDims && (off < 6 || Date.now() - st.sizedAt < 500)) return;
   st.lastDims = key;
+  st.sizedAt = Date.now();
   const limit = await tauriCall("resize_widget", { width, height, ratio });
   const max = limit ? limit / ratio : Infinity;
   if (Math.abs(max - st.maxHeight) > 1) {
     st.maxHeight = max;
     syncWindowSize();
   }
+}
+
+/** Over a game in front the widget is only to be looked at: a click that lands on it belongs to the game. */
+async function stepAside(playing) {
+  if (st.inTauri && (playing || st.through)) st.through = Boolean(await tauriCall("widget_click_through", { on: playing }));
+}
+
+/** Tell the shell where the widget is and where only air, for the clicks that belong to what lies below. */
+async function traceShape() {
+  if (!st.inTauri) return;
+  const seen = st.solid;
+  const { live, desk } = st.state;
+  const boxes = [...document.querySelectorAll(".w-art, #w-pet, .attach-card, .w-edit, .widget-hover-bar")].map((e) => [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight]);
+  const sig = [st.theme, st.editing, live.paused, Boolean(live.rest), desk.widget_open, innerWidth, innerHeight, devicePixelRatio, boxes].join();
+  if (sig === seen.sig && Date.now() - seen.at < 30000) return;
+  Object.assign(seen, { sig, at: Date.now() });
+  await new Promise((r) => setTimeout(r, 120)); // what has just changed may still be moving
+  const found = seen.sig === sig && await solidMap($("widget-root"), () => new Promise((r) => setTimeout(() => r(seen.sig === sig))));
+  if (!found || seen.sig !== sig || found.map === seen.map) return;
+  seen.map = found.map;
+  tauriCall("widget_solid", { cell: CELL * devicePixelRatio, ...found });
+}
+
+/** Shown or hidden over a full-screen program: the shell is told once at the start and at each change, and sees to it. */
+function followFullScreen(choice = "show") {
+  if (!st.inTauri || choice === st.full) return;
+  st.full = choice;
+  tauriCall("widget_full_screen", { hide: choice === "hide" });
 }
 
 async function dispatch(action, payload = {}) {
@@ -94,6 +130,7 @@ function buildStage() {
   new ResizeObserver(() => {
     drawTies();
     syncWindowSize();
+    if (st.state) traceShape();
   }).observe($("widget-stage"));
   st.sorter = makeSortable($("w-attachments"), {
     item: ".attach-card",
@@ -161,9 +198,10 @@ function buildCards(theme, keys, desk) {
     const noteEl = card.querySelector(".att-note");
     st.patches[key] = mountModule(key, card.querySelector(".att-body"), layoutOf(desk, key).id, {
       dispatch,
-      note: (text) => {
+      note: (text, title = "") => {
         const said = t(text);
         if (noteEl.textContent !== said) noteEl.textContent = said;
+        if (noteEl.title !== t(title)) noteEl.title = t(title);
       },
     });
   }
@@ -249,15 +287,7 @@ function render(state) {
   setAudioEnabled(desk.sound !== false);
   $("widget-stage").classList.toggle("paused", live.paused);
 
-  const art = {
-    timeStr: fmtClock(live.estimate),
-    staminaPct: live.stamina.stamina_pct,
-    task: live.coarse_task,
-    scene: live.scene,
-    domDim: live.stamina.dominant_dim,
-    paused: live.paused,
-    resting: Boolean(live.rest),
-  };
+  const art = artOf(live);
   if (st.theme !== theme) {
     st.theme = theme;
     $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
@@ -281,6 +311,9 @@ function render(state) {
     st.lastPomTick = desk.left;
   } else st.lastPomTick = -1;
   syncWindowSize();
+  traceShape();
+  stepAside(Boolean(live.playing));
+  followFullScreen(state.config?.widget_fullscreen);
 }
 
 const setModules = (widget_modules) => {
@@ -408,8 +441,15 @@ async function boot() {
       refresh();
     }
   });
-  window.addEventListener("resize", syncWindowSize);
+  window.addEventListener("resize", () => {
+    syncWindowSize();
+    traceShape();
+  });
   startTicker(refresh, 1000, isMac(initial));
+  if (st.inTauri) {
+    const { listen } = await import("@tauri-apps/api/event");
+    listen("widget-touched", (ev) => $("widget-root").classList.toggle("is-left", !ev.payload));
+  }
 }
 
 boot();

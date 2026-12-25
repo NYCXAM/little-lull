@@ -1,6 +1,7 @@
 // The real main page and widget window, clicked like a person would.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 
 const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -60,6 +61,70 @@ test("pages", opts, async (t) => {
     }
   });
 
+  // The window ends 8px around the drawing and its cards: a shadow that reaches further shows as a hard edge on the desktop.
+  const edges = t.test("nothing of the widget reaches the edge of its window", async () => {
+    const page = await browser.page(420, 520);
+    await page.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}&scale=1.16&camera&attach=charts,camera`);
+      const [w, h] = await page.run(`(() => { const s = document.getElementById("widget-stage"); return [s.offsetWidth + 16, s.offsetHeight + 16]; })()`);
+      await page.size(w, h);
+      await sleep(100);
+      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+      const most = await page.run(`(async () => {
+        const img = await createImageBitmap(await (await fetch("data:image/png;base64,${data}")).blob());
+        const pen = new OffscreenCanvas(img.width, img.height).getContext("2d");
+        pen.drawImage(img, 0, 0);
+        const alpha = (...box) => pen.getImageData(...box).data.reduce((m, v, i) => (i % 4 === 3 ? Math.max(m, v) : m), 0);
+        return [alpha(0, 0, img.width, 1), alpha(img.width - 1, 0, 1, img.height), alpha(0, img.height - 1, img.width, 1), alpha(0, 0, 1, img.height), alpha(0, 0, img.width, img.height)];
+      })()`);
+      assert.equal(most.pop(), 255, `${theme}: the widget is in the picture`);
+      assert.ok(Math.max(...most) <= 3, `${theme}: top, right, bottom, left ${most}`);
+    }
+  });
+
+  // The shell lets clicks through where this map says that there is only air.
+  const shape = t.test("the map of the widget agrees with its picture", async () => {
+    const page = await browser.page(420, 700);
+    await page.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+    const source = `data:text/javascript;base64,${readFileSync(new URL("../src/solid.js", import.meta.url)).toString("base64")}`;
+    for (const theme of THEMES) {
+      for (const [scale, attach, edit] of [[1, "charts,today", ""], [0.42, "charts", ""], [1.16, "camera", "&edit=1"]]) {
+        await page.size(420, 900);
+        await page.open(`widget.html?theme=${theme}&scale=${scale}&camera&attach=${attach}${edit}`);
+        const [w, h] = await page.run(`(() => { const s = document.getElementById("widget-stage"); return [s.offsetWidth + 16, s.offsetHeight + 16]; })()`);
+        await page.size(w, h);
+        await sleep(150);
+        const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+        const r = await page.run(`(async () => {
+          const { solidMap, CELL } = await import(${JSON.stringify(source)});
+          const { cols, map } = await solidMap(document.getElementById("widget-root"));
+          const img = await createImageBitmap(await (await fetch("data:image/png;base64,${data}")).blob());
+          const pen = new OffscreenCanvas(img.width, img.height).getContext("2d");
+          pen.drawImage(img, 0, 0);
+          const { data } = pen.getImageData(0, 0, img.width, img.height);
+          const at = (x, y) => map[Math.floor(y / CELL) * cols + Math.floor(x / CELL)];
+          const n = { shown: 0, lost: 0, empty: 0, blocked: 0 };
+          for (let y = 2; y < img.height; y += CELL) for (let x = 2; x < img.width; x += CELL) {
+            const alpha = data[(y * img.width + x) * 4 + 3] / 255;
+            if (alpha > 0.9) { n.shown++; if (at(x, y) !== "2") n.lost++; }
+            if (alpha < 0.1) { n.empty++; if (at(x, y) === "2") n.blocked++; }
+          }
+          const missed = [...document.querySelectorAll("[data-wact], [data-hact], .att-tool, .chip-toggle, input")].filter((e) => e.getBoundingClientRect().width).filter((e) => {
+            const b = e.getBoundingClientRect();
+            return at(b.x + b.width / 2, b.y + b.height / 2) !== (e.closest(".widget-hover-bar") ? "1" : "2") && !(e.closest(".widget-hover-bar") && at(b.x + b.width / 2, b.y + b.height / 2) === "2");
+          }).map((e) => e.outerHTML.slice(0, 80));
+          return { ...n, missed };
+        })()`);
+        const name = `${theme} at ${scale}${edit}: ${JSON.stringify(r)}`;
+        assert.deepEqual(r.missed, [], name);
+        assert.ok(r.lost < 0.03 * r.shown, name);
+        assert.ok(r.blocked < 0.12 * r.empty, name);
+      }
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
   const mains = [THEMES.slice(0, 6), THEMES.slice(6)].map((themes) => t.test(`main page, themes ${themes[0]} to ${themes.at(-1)}`, async () => {
     const page = await browser.page(1280, 860);
     for (const theme of themes) {
@@ -107,7 +172,7 @@ test("pages", opts, async (t) => {
       assert.deepEqual(await page.run(`[document.querySelectorAll(".vista-view").length, document.activeElement.id]`), [0, "hero-vista"]);
     }
   }));
-  await Promise.all([widgets, ...mains]);
+  await Promise.all([widgets, edges, shape, ...mains]);
 
   await t.test("frame rate and the sample countdown", async () => {
     const page = await browser.page(1240, 760);
@@ -301,13 +366,16 @@ test("pages", opts, async (t) => {
     // Nothing to press: a switch, and a run of clicks on a stepper both last.
     await page.run(`(() => {
       document.getElementById("cfg-pet").click();
+      const full = document.getElementById("cfg-widget_fullscreen");
+      full.value = "hide";
+      full.dispatchEvent(new Event("change", { bubbles: true }));
       for (let i = 0; i < 3; i++) document.querySelector('[data-step="adaptive_min"][data-delta="5"]').click();
     })()`);
     await sleep(600);
     await nav("main");
     await nav("settings");
     await sleep(150);
-    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value]`), [false, "45"]);
+    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value, document.getElementById("cfg-widget_fullscreen").value]`), [false, "45", "hide"]);
     // One app's own switches: starts with nothing off, each switch by itself, adding it twice changes nothing
     const offs = `[...document.querySelectorAll("[data-off-of]")].map((e) => [e.dataset.offOf, ...[...e.querySelectorAll("[aria-pressed=true]")].map((b) => b.dataset.offSwitch)])`;
     const add = (name) => page.run(`(() => { document.getElementById("off-app").value = "${name}"; document.getElementById("btn-off-add").click(); })()`);
@@ -402,6 +470,11 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await page.run(tour), { grey: false, on: "on" });
     await page.run(`document.querySelector('.tour [data-cam-scene="3"]').click()`); // a click shows that part of the picture at once
     assert.ok((await page.run(`document.querySelector(".tour .cam-show").getAnimations({ subtree: true }).find((a) => a.animationName === "camSit").currentTime`)) >= 12000);
+    await widget.open("widget.html?attach=charts");
+    const live = `[document.querySelector(".att-note").textContent, document.querySelectorAll(".wm-cell").length]`;
+    assert.deepEqual(await widget.run(live), ["", 4]);
+    await widget.open("widget.html?attach=charts&dim=9");
+    assert.deepEqual(await widget.run(live), ["◐ 9%", 4], "how much the screen is dimmed stands beside the title");
     await widget.open("widget.html?camera");
     assert.match(await widget.run(`document.body.textContent`), /离屏幕62 厘米/);
     assert.deepEqual([page.errors, widget.errors], [[], []]);
@@ -422,6 +495,50 @@ test("pages", opts, async (t) => {
     assert.deepEqual(now, { page: true, title: "先记住你平时的位置" });
   });
 
+  await t.test("the edge of the main screen can be added to a calibration", async () => {
+    const page = await browser.page(1180, 900);
+    await page.open("index.html?view=settings&camera");
+    const look = `({ title: document.querySelector(".cam-cal h2")?.textContent, problem: document.querySelector(".cam-cal .cam-problem")?.textContent, dots: document.querySelectorAll(".cam-cal .tour-dots i").length, add: Boolean(document.querySelector("[data-cam=edge]")) })`;
+    // Stands in for the camera window: how far the head is turned
+    await page.run(`(() => { window.yaw = 30; window.dots = []; const bus = new BroadcastChannel("eyecare"); bus.onmessage = ({ data }) => { if (data.type === "cover") dots.push(data.dot); if (data.type === "eye-ask") bus.postMessage({ type: "eye-told", id: data.id, seen: 1, yaw, iris: 12 }); }; })()`);
+    const go = async (yaw) => {
+      await page.run(`yaw = ${yaw}; document.querySelector(".cam-cal [data-do=run]").click()`);
+      await sleep(4200);
+      return page.run(look);
+    };
+    assert.equal((await page.run(look)).add, true);
+    await page.run(`document.querySelector("[data-cam=edge]").click()`);
+    assert.deepEqual(await page.run(look), { title: "主屏到哪里为止？", problem: "", dots: 1, add: true });
+    assert.match((await go(30)).problem, /几乎一样/);
+    assert.match((await go(-15)).problem, /另一边/);
+    assert.equal((await go(17)).title, "校准好了");
+    await page.run(`document.querySelector(".cam-cal [data-do=close]").click()`);
+    await sleep(200);
+    assert.deepEqual(await page.run(look), { dots: 0, add: false });
+    assert.deepEqual(await page.run("dots"), ["left", "left", "left"]);
+    await page.run(`document.querySelector("#set-camera [data-cam=cal]").click()`);
+    assert.equal((await page.run(look)).dots, 4); // in the whole calibration it is one of the steps
+    assert.deepEqual(page.errors, []);
+  });
+
+  await t.test("a reminder can be put off for longer", async () => {
+    for (const lang of ["zh", "en"]) {
+      const card = await browser.page(424, 300);
+      await card.open(`cue.html?due&lang=${lang}`);
+      const box = `(() => { const c = document.getElementById("cue-card"); return { height: c.offsetHeight, wide: [...c.querySelectorAll("*")].some((n) => n.getBoundingClientRect().right > c.getBoundingClientRect().right), shown: [...c.querySelectorAll("button")].filter((b) => b.offsetHeight).map((b) => b.textContent.trim()) }; })()`;
+      const shut = await card.run(box);
+      await card.run(`document.querySelector("[data-cact=later]").click()`);
+      const open = await card.run(box);
+      assert.deepEqual([shut.wide, open.wide, shut.shown.length, open.shown.length], [false, false, 4, 7], lang);
+      assert.ok(open.height > shut.height);
+      if (lang === "zh") assert.deepEqual(open.shown, ["开始休息", "换一个", "稍后", "", "5 分钟", "10 分钟", "15 分钟"]);
+      await card.run(`document.querySelector("[data-minutes='15']").click()`);
+      await sleep(1300);
+      assert.equal(await card.run(`document.getElementById("cue-card")`), null);
+      assert.deepEqual(card.errors, []);
+    }
+  });
+
   await t.test("the way from the widget to the main window", async () => {
     const page = await browser.page(420, 520); // its own turn: a tab behind the others is slow to notice the pointer
     const home = `(() => {
@@ -434,6 +551,24 @@ test("pages", opts, async (t) => {
       await page.hover("[data-slot=time]");
       assert.deepEqual(await page.run(home), ["1", true, true], `${theme}: the button shows as soon as the pointer is over the widget`);
     }
+  });
+
+  await t.test("during a break the widget counts the break", async () => {
+    const page = await browser.page(420, 520);
+    const shown = `[...document.querySelectorAll("[data-slot=time], [data-slot=meta]")].map((n) => n.textContent)`;
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}`);
+      const before = await page.run(shown);
+      await page.run(`document.querySelector("[data-wact=start_rest]").dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await sleep(150);
+      const [time, meta] = await page.run(shown);
+      assert.match(time, /^0[0-2]:[0-5]\d$/, `${theme}: ${before} became ${time}`);
+      assert.equal(meta, "正在休息", String(theme));
+      if (theme) continue;
+      await sleep(2100);
+      assert.notEqual((await page.run(shown))[0], time, "it runs");
+    }
+    assert.deepEqual(page.errors, []);
   });
 
   await t.test("a break brings its countdown into view from anywhere", async () => {

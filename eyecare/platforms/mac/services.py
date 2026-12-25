@@ -48,7 +48,7 @@ class Dimmer:
 
     problem: str = ""
 
-    def set(self, amount: float) -> None:
+    def set(self, amount: float, pointer: bool = True) -> None:
         return None
 
     def close(self) -> None:

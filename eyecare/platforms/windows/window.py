@@ -2,6 +2,8 @@
 import ctypes as c
 from ctypes import wintypes as w
 from dataclasses import dataclass
+from math import atan
+import time
 
 user=c.WinDLL("user32",use_last_error=True)
 def api(name,result,*args):
@@ -29,6 +31,10 @@ mini=api("IsIconic",w.BOOL,w.HWND)
 monitor=api("MonitorFromWindow",w.HANDLE,w.HWND,w.DWORD)
 info=api("GetMonitorInfoW",w.BOOL,w.HANDLE,c.POINTER(Monitor))
 mode=api("EnumDisplaySettingsW",w.BOOL,w.LPCWSTR,w.DWORD,c.POINTER(Mode))
+where=api("GetCursorPos",w.BOOL,c.POINTER(w.POINT))
+under=api("MonitorFromPoint",w.HANDLE,w.POINT,w.DWORD)
+each=c.WINFUNCTYPE(w.BOOL,w.HANDLE,w.HDC,c.POINTER(w.RECT),w.LPARAM)
+every=api("EnumDisplayMonitors",w.BOOL,w.HDC,c.POINTER(w.RECT),each,w.LPARAM)
 shcore=c.WinDLL("shcore")
 style=api("GetWindowLongPtrW",c.c_ssize_t,w.HWND,c.c_int)
 
@@ -45,6 +51,14 @@ class State:
     dpi:int=0
     pitch:int=0  # pixels per inch of the screen itself, from what the monitor says about its size
     primary:bool=True
+
+    @property
+    def part(self):
+        """How much of its screen it covers, 0-1."""
+        l,t,r,b=self.bounds
+        x,y,right,bottom=self.monitor_bounds or self.bounds
+        whole=(right-x)*(bottom-y)
+        return min(1.,max(0,min(r,right)-max(l,x))*max(0,min(b,bottom)-max(t,y))/whole) if whole>0 else 1.
 
     @property
     def full(self):
@@ -75,6 +89,50 @@ def pitch_of(screen):
     x,y=w.UINT(),w.UINT()
     ok=shcore.GetDpiForMonitor(w.HANDLE(screen),2,c.byref(x),c.byref(y))==0  # MDT_RAW_DPI
     return y.value if ok and 40<=y.value<=600 else 0
+
+
+def pointer_on_main():
+    at=w.POINT()
+    if not where(c.byref(at)):return None
+    m=Monitor()
+    m.size=c.sizeof(m)
+    return bool(m.flags&1) if info(under(at,2),c.byref(m)) else None
+
+
+def edge(main,other,cm=70):
+    """Where the main screen ends on the way to the other one: 0 in the middle of the main screen, 1 in the middle of
+    the other, measured in the angles a head turns through. Each screen is (left, right, pixels per inch). A wide main
+    screen reaches far: halfway to the other one is still on it. At most .7, as the head turns a little less than the
+    eyes: a look at the other screen often stops at .75. .5 when they are not side by side."""
+    (l,r,pitch),(l2,r2,pitch2)=main,other
+    if min(r,r2)>max(l,l2) or not pitch or not pitch2:return .5
+    half,half2=(r-l)/pitch*1.27,(r2-l2)/pitch2*1.27
+    return round(min(.7,max(.5,atan(half/cm)/atan((half+half2)/cm))),3)
+
+
+def _screens():
+    found=[]
+    @each
+    def add(screen,*_):
+        m=Monitor()
+        m.size=c.sizeof(m)
+        if info(screen,c.byref(m)):found.append((not m.flags&1,m.monitor.left,m.monitor.right,pitch_of(screen) or 96))
+        return True
+    every(None,None,add,0)
+    return [s[1:] for s in sorted(found)]  # the main one first
+
+
+def beside(main,other):
+    return "left" if other[1]<=main[0] else "right" if other[0]>=main[1] else ""
+
+
+_border=[-60.,(.5,"")]
+def border():
+    """`edge` and `beside` for the screens as they stand, looked up every ten seconds."""
+    if time.monotonic()-_border[0]>=10:
+        screens=_screens()
+        _border[:]=time.monotonic(),(edge(*screens),beside(*screens)) if len(screens)==2 else (.5,"")
+    return _border[1]
 
 
 def snapshot():
