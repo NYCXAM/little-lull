@@ -282,6 +282,7 @@ function buildDemoState() {
       backlight: 0.95,
       backlight_read: 0.95,
       capture_requested: true,
+      permission_denied: false,
       values: [0.46, 0.34, 0.54, 0.08, 0],
       history: hist,
       input_text: "键盘 3 次 · 点击 1 次 · 移动 150 ms",
