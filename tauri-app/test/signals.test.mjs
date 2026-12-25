@@ -87,6 +87,18 @@ test("two screens", () => {
   assert.ok(share(run("副屏看视频，偶尔回头 1 秒"), "second") > 0.8);
 });
 
+test("the whole of a wide main screen is the main screen, up to its edge", () => {
+  const look = (yaws, border = 0.7) => {
+    const s = new Screens(-4.6, 25.8);
+    s.border = border;
+    return yaws.flatMap(([yaw, seconds]) => Array.from({ length: seconds * 10 }, (_, i) => yaw + 2 * Math.sin(i))).map((yaw, i) => s.tick(i * 100, yaw));
+  };
+  assert.deepEqual([...new Set(look([[-4, 10], [12, 60]]))], ["main"]); // the edge next to the other screen
+  assert.ok(look([[-4, 10], [12, 60]], 0.5).includes("second"));
+  assert.equal(look([[-4, 10], [20, 30]]).at(-1), "second"); // really over there, turned less than while calibrating
+  assert.equal(look([[-4, 10], [20, 2], [15.5, 60]]).at(-1), "both"); // between them: never the other one alone
+});
+
 test("losing the face changes nothing", () => {
   const s = new Screens();
   for (let t = 0; t < 60000; t += 100) assert.equal(s.tick(t, null), "main");

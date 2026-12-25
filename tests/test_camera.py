@@ -391,36 +391,61 @@ class InTheApp(unittest.TestCase):
     def test_the_screen_that_is_looked_at_is_the_one_that_counts(self):
         dark, bright = page(.1), page(.9)
         self.two_screens(dark, bright)
-        self.seconds(20, rep=dict(side="main"))
+        self.seconds(20, hands=False, rep=dict(side="main"))
         self.assertEqual(self.opened, [False])
         low = self.c.signals.rates["bright"]
         self.assertAlmostEqual(self.c._in_view()[1].bright, .1)
-        self.seconds(20, rep=dict(side="both"))
+        self.seconds(20, hands=False, rep=dict(side="both"))
         self.assertEqual(self.opened, [False, True])
         self.assertAlmostEqual(self.c._in_view()[1].bright, .5)
         middle = self.c._in_view()[0]["bright"]
         self.assertEqual(self.c.last_app, "code.exe")  # the named activity stays with the window in use
-        self.seconds(20, rep=dict(side="second"))
+        self.seconds(20, hands=False, rep=dict(side="second"))
         high = self.c._in_view()[0]["bright"]
         self.assertAlmostEqual(middle, (low + high) / 2, delta=.01)
         self.assertGreater(high, 3 * low)
         self.assertEqual((self.c.last_app, self.c.last_scene_card["source"]), ("player.exe", "副屏"))
         self.assertEqual(self.c.live.scenes.key, (9, "player.exe"))
-        self.seconds(30, rep=dict(side="main"))
+        self.seconds(30, hands=False, rep=dict(side="main"))
         self.assertIsNone(self.c.aside_monitor)
         self.assertAlmostEqual(self.c._in_view()[1].bright, .1)
 
+    def test_the_screen_the_hands_are_at_work_on_is_the_one_that_counts(self):
+        """Looking at the edge of a wide main screen turns the head as far as the screen beside it does."""
+        self.two_screens(page(.95), page(.01))
+        at = lambda primary, pointer: setattr(self.c.backend.snapshot, "return_value", WindowInfo(7, False, False, 96, 109, primary, pointer, .7))
+        bright = lambda: self.c._in_view()[1].bright
+        at(True, True)
+        self.seconds(30, rep=dict(side="second"))  # typing
+        self.assertEqual((bright(), self.c.camera.side, self.opened), (.95, "main", [False]))
+        self.assertEqual(self.c.camera_report(look())["border"], .7)
+        self.seconds(9, hands=False, rep=dict(side="second"))
+        self.assertEqual(bright(), .95)
+        self.seconds(5, hands=False, rep=dict(side="second"))  # hands off, eyes over there
+        self.assertEqual(bright(), .01)
+        self.seconds(2, rep=dict(side="second"))
+        self.assertEqual(bright(), .95)
+        self.seconds(5, rep=dict(side="both"))
+        self.assertAlmostEqual(bright(), .48)
+        self.use = Summary(0, 0, 20, 1, 1)  # the mouse moves on the other screen, the window in front stays
+        at(True, False)
+        for _ in range(5):
+            self.now += timedelta(seconds=1)
+            self.c.camera_report(look(side="main"))
+            self.c.sample((self.now, "code.exe", "code.exe", self.use, -1, -1))
+        self.assertEqual((bright(), self.c.camera.side), (.01, "second"))
+
     def test_the_window_in_use_may_be_on_the_second_screen(self):
         self.two_screens(page(.1), page(.9), primary=False)
-        self.seconds(20, rep=dict(side="second"))
+        self.seconds(20, hands=False, rep=dict(side="second"))
         self.assertEqual(self.opened, [False])
-        self.seconds(20, rep=dict(side="main"))
+        self.seconds(20, hands=False, rep=dict(side="main"))
         self.assertAlmostEqual(self.c._in_view()[1].bright, .9)
 
     def test_an_app_that_is_not_to_be_watched_is_not_on_the_other_screen_either(self):
         self.two_screens(page(.1), page(.9))
         self.c.perform("set_app_off", dict(app="player.exe", off=["watch"]))
-        self.seconds(20, rep=dict(side="second"))
+        self.seconds(20, hands=False, rep=dict(side="second"))
         self.assertEqual(self.c._in_view(), ({}, None))
         self.assertEqual(self.c.last_scene_card["title"], "在看副屏")
         self.assertFalse(self.c.last_scene_card["can_correct"])
@@ -431,11 +456,11 @@ class InTheApp(unittest.TestCase):
             self.setUp()
             self.two_screens(page(.1), page(.9))
             change()
-            self.seconds(20, rep=dict(side="second"))
+            self.seconds(20, hands=False, rep=dict(side="second"))
             self.assertNotIn(True, self.opened)
         self.setUp()
         self.two_screens(page(.1), page(.9))
-        self.seconds(5, rep=dict(side="second"))
+        self.seconds(5, hands=False, rep=dict(side="second"))
         self.assertIsNotNone(self.c.aside_monitor)
         self.c.perform("start_rest")
         self.seconds(2)
@@ -454,9 +479,9 @@ class InTheApp(unittest.TestCase):
 
     def test_the_last_look_at_the_other_screen_can_be_read_afterwards(self):
         self.two_screens(page(.1), page(.9))
-        self.seconds(30, exe=OWN_EXE, rep=dict(side="second"))
+        self.seconds(30, exe=OWN_EXE, hands=False, rep=dict(side="second"))
         self.assertAlmostEqual(self.c._in_view()[1].bright, .9)
-        self.seconds(5, exe=OWN_EXE, rep=dict(side="main"))
+        self.seconds(5, exe=OWN_EXE, hands=False, rep=dict(side="main"))
         seen = self.c._aside_card()
         self.assertFalse(seen["now"])
         self.assertGreater(seen["seconds"], 20)

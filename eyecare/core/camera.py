@@ -22,6 +22,7 @@ WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the h
 SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
 SMALL_TEXT = 22  # minutes of arc from the top to the bottom of a line. Below it capitals are under 16, the usual minimum
 SIDES = ("main", "both", "second")
+HANDS_S = 10  # the screen the hands were last at work on counts for this long, whatever the turn of the head says
 STATES = ("off", "starting", "on", "denied", "busy", "missing", "failed")
 CAL = dict(yaw=(-90, 90), side=(-90, 90), k=(50, 5000), cm=(30, 120), black=(0, 255), white=(0, 255), level=(0, 1), lens=(1, 2**32), asked=(0, 1))
 CAMERAS = 6  # calibrations kept for cameras that are not in use, such as the one at the desk
@@ -86,6 +87,7 @@ class Camera:
         self.panned = 10**6  # seconds since the whole picture shifted
         self.tilted = False  # the face was lost while it did, so an empty picture says nothing about the chair
         self.away_s = 0  # how long the chair has been empty
+        self.hands = ("", 0)  # the screen the hands are at work on, and for how many seconds that still counts
         self.gap = None  # the last absence and what was made of it, so that the user can check it. Never saved
         self.lids = deque(maxlen=240)  # (blinks, share of the second the lids were readable)
         self.cm = None
@@ -136,9 +138,19 @@ class Camera:
         start = median(self.first)
         return (start - median(self.last)) / start
 
+    def handle(self, main):
+        """Once a second: whether the hands were just at work on the main screen (True), the other one or nowhere (None)."""
+        at, left = self.hands
+        self.hands = (at, max(0, left - 1)) if main is None else ("main" if main else "second", HANDS_S)
+
     @property
     def side(self):
-        return self.now.get("side", "main") if self.presence == "here" else "main"
+        """The screen that is looked at. The head cannot tell a glance at the near edge of a wide screen from one at the
+        screen beside it; the hands can. Going back and forth stays "both"."""
+        if self.presence != "here":
+            return "main"
+        seen, (at, left) = self.now.get("side", "main"), self.hands
+        return at if left and seen != "both" else seen
 
     @property
     def dark(self):

@@ -1678,7 +1678,7 @@ function renderSettingsView(state) {
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
           ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上连续看了一阵亮的画面才会调，白天不调。开了摄像头，就看画面比房间亮多少。所有显示器一起变，有些截图和录屏也会跟着变暗")}
-          <div class="scene-sub" id="dim-guess" hidden></div>
+          <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
             ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}

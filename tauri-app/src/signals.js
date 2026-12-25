@@ -293,21 +293,24 @@ export class Screens {
     this.rules = { ...LOOK, ...rules };
     this.main = main;
     this.second = second;
+    this.border = 0.5; // where the main screen ends: 0 is its middle, 1 the middle of the second. Told by the app
     this.mode = "main";
     this.side = "main"; // where the head points
     this.turning = null;
     this.arrived = 0;
     this.leftSecond = -Infinity;
-    this.trail = []; // [time, side] over the last `stay`
+    this.trail = []; // [time, side, clearly over there] over the last `stay`
     this.changed = 0;
   }
 
   /** yaw in degrees, or null when the face is not visible */
   tick(now, yaw) {
     const { settle, glance, stay, most, forget } = this.rules;
+    let far = this.trail.at(-1)?.[2] ?? false;
     if (yaw !== null) {
       const at = (yaw - this.main) / (this.second - this.main); // 0 main, 1 second
-      const side = at > 0.5 ? "second" : at < 0.3 ? "main" : this.side;
+      const side = at > this.border ? "second" : at < this.border - (this.border > 0.5 ? 0.12 : 0.2) ? "main" : this.side;
+      far = at > this.border;
       if (side === this.side) this.turning = null;
       else if (this.turning === null) this.turning = now;
       else if (now - this.turning >= settle) {
@@ -317,12 +320,13 @@ export class Screens {
         this.turning = null;
       }
     }
-    this.trail.push([now, this.side]);
+    this.trail.push([now, this.side, far]);
     while (now - this.trail[0][0] > stay) this.trail.shift();
     const share = this.trail.filter(([, side]) => side === "second").length / this.trail.length;
+    const clear = this.trail.filter((t) => t[2]).length / this.trail.length > 0.6; // not merely along the edge between them
     const here = now - this.arrived;
     let mode = this.mode;
-    if (this.side === "second" && now - this.trail[0][0] >= stay * 0.9 && share >= most) mode = "second";
+    if (this.side === "second" && now - this.trail[0][0] >= stay * 0.9 && share >= most && clear) mode = "second";
     else if (mode === "main" && this.side === "second" && here >= glance) mode = "both";
     else if (mode === "second" && share < most - 0.15) mode = "both";
     else if (mode === "both" && this.side === "main" && now - this.leftSecond >= forget) mode = "main";

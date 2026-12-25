@@ -139,6 +139,7 @@ class HeadlessController:
         self.capture_requested = False
         self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
         self.aside_monitor = None
+        self.border = .5  # see WindowInfo
         self.aside_part = 0.  # how much of the looking goes there: 0, .5 or 1
         self.aside_exe, self.aside_dpi = "", 96
         self.aside_left = 0  # seconds since the head turned back
@@ -362,15 +363,19 @@ class HeadlessController:
         self.aside.clear()
         self.aside_part, self.aside_exe = 0., ""
 
-    def _look_aside(self, now, ctx, state):
+    def _look_aside(self, now, ctx, state, s):
         """Read the other screen too while the camera sees the head turned to it. Without a camera nothing changes."""
         c, cam, part = self.live.c, self.camera, 0.
+        if state:
+            self.border = state.border
+        pointed = s.valid and (s.clicks or s.moving >= 2 or getattr(s, "scroll", 0) > 0) and state and state.pointer is not None
+        cam.handle(state.pointer if pointed else state.primary if state and s.valid and s.releases else None)
         allowed = (
             c["camera"] and "side" in c["camera_cal"] and self.capture_requested and not self.probe_down
             and not cam.testing and not self.live.rest and ctx in ELIGIBLE | {"video", "assistant"}
         )
         if allowed and cam.presence == "here":
-            part = share(cam.now.get("side", "main"), state.primary if state else True)
+            part = share(cam.side, state.primary if state else True)
         self.aside_left = 0 if part else self.aside_left + 1
         mono = time.monotonic()
         if self.aside_monitor and not self.aside_monitor.running():
@@ -541,7 +546,7 @@ class HeadlessController:
                         self.camera.clear()  # measured through the other lens
                     self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
-            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"])
+            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=self.border)
 
     def persist(self):
         if self.testing:
@@ -781,7 +786,7 @@ class HeadlessController:
 
         frame = self.signals.frame
         night = (now.hour - m.c["night_start"]) % 24 < (m.c["night_end"] - m.c["night_start"]) % 24
-        self._look_aside(now, ctx, state)
+        self._look_aside(now, ctx, state, s)
         rates, exp_frame = self._in_view()
         aside = self.aside_part == 1  # only the other screen is being looked at
         if aside and own:  # our own window is open here, but nobody looks at it
