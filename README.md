@@ -22,18 +22,18 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 
 ## Features
 
-<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another, Later and Ignore">
+<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another and Later">
 
 **Reminders that fit in**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
-- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it.
+- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
 **It can tell what you are doing** (optional)
 - With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
-- It can slowly dim the screen in the evening or when your eyes are tired, never beyond the limit you set.
+- It can slowly dim a screen that is too bright for the evening, never beyond the limit you set. With the camera on, it goes by how far the screen outshines the room.
 
 **A nice place to sit**
 - Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
@@ -62,9 +62,9 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 
 ## Install
 
-You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is planned; work on it has not started.
+You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is being worked on.
 
-1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 16 MB.
+1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 20 MB.
 2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
 3. Follow the installer. It installs for your user account only, needs no administrator rights, and needs no Python or other tools.
 
@@ -111,7 +111,7 @@ Everything else works without it. With the camera on, the reminders have more to
 | Leaving your seat | Counts only after a while without input | The timer pauses after about 20 seconds, and it asks when you come back |
 | Reading without touching anything | May be taken for being away | It sees you and keeps timing |
 | A second screen | Only the screen you are working on is analysed | It follows the screen you are looking at, if screen analysis is on |
-| Automatic dimming | Goes by time, screen and eye strain | Also by how dark the room really is |
+| Automatic dimming | Only in the evening, by how bright the picture and the monitor are | By how far the screen outshines the room, by day too when the room is dark |
 | Too close, text too small, room too dark | Cannot tell | Can tell you |
 
 ![The camera page in the settings, with a drawing that explains each reading](docs/images/en/camera.webp)
