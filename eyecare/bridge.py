@@ -581,7 +581,8 @@ class HeadlessController:
         blocked = (
             not safe_shell
             or game_block
-            or ctx in {"locked", "missing", "muted", "unknown"}
+            or ctx in {"locked", "missing", "muted"}
+            or (ctx == "unknown" and not self.monitor)
             or self._off(exe, "watch")
         )
         if self.monitor and (blocked or not self.monitor.running()):
