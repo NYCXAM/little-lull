@@ -336,6 +336,20 @@ test("pages", opts, async (t) => {
     await healthy(page, "grounds");
   });
 
+  await t.test("the edges of the cards are not cut off at the top of a page", async () => {
+    const page = await browser.page(1280, 860);
+    for (const [view, first] of [["main", "#main-card"], ["analytics", "#view-analytics .desk-card"], ["settings", ".set-nav button"]]) {
+      await page.open(`index.html?theme=8&view=${view}`);
+      await page.run(`document.querySelector('[data-nav="${view}"]').click()`);
+      await sleep(700);
+      const [above, before] = await page.run(`(() => {
+        const s = document.querySelector(".view-scroll").getBoundingClientRect(), e = document.querySelector("${first}").getBoundingClientRect();
+        return [e.top - s.top, e.left - s.left];
+      })()`);
+      assert.ok(above >= 3 && before >= 3, `${view}: ${above} ${before}`); // the ring around a focused button
+    }
+  });
+
   await t.test("the parts of the settings", async () => {
     const page = await browser.page(1240, 800);
     await page.open("index.html?theme=4&view=settings");

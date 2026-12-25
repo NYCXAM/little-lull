@@ -298,13 +298,15 @@ button:disabled { opacity: 0.45; cursor: default; transform: none; }
 .win-btn:hover { background: var(--wash); color: var(--ink); transform: none; }
 .win-btn.close:hover { background: #d64c3e; color: #fff; }
 
-/* Scrollable body slot inside frameless shell */
+/* Scrollable body slot inside frameless shell. It cuts off what leaves it, so it reaches 4px further than the cards:
+   room for their edges, the ring around a focused button and the lift of a button under the pointer. */
 .view-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-bottom: 4px;
+  margin: -4px -4px 0;
+  padding: 4px;
 }
 
 /* ---- Main Workspace Grid ----
@@ -1963,7 +1965,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 #view-main[data-layout="immerse"] .rest-sanctuary.is-dimmed { background: rgba(8, 18, 22, 0.76); }
 #view-main[data-layout="immerse"] .rest-sanctuary :is(.rest-clock, .scene-sub, p, h2, h3) { color: inherit; }
 #view-main[data-layout="immerse"] .rest-sanctuary button { text-shadow: none; }
-body.immersed .view-scroll { position: fixed; inset: 0; padding: 0; overflow: hidden; }
+body.immersed .view-scroll { position: fixed; inset: 0; margin: 0; padding: 0; overflow: hidden; }
 body.immersed #main-card { border: 0; border-radius: 0; box-shadow: none; }
 body.immersed .hero-map { border-radius: 0; }
 body.immersed .topbar { position: relative; z-index: 5; grid-template-columns: 1fr auto; }
