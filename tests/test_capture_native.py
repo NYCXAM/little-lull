@@ -1,6 +1,5 @@
 """Synthetic textures only. Never opens a duplication session."""
 import ctypes as ct
-import os
 import struct
 import statistics
 import subprocess
@@ -37,7 +36,8 @@ def resources(child):
         if not ct.windll.psapi.GetProcessMemoryInfo(process,ct.byref(counts),counts.size):raise ct.WinError()
         return handles.value,round(counts.private/1048576,2)
     rss_kb=int(subprocess.check_output(["ps","-o","rss=","-p",str(child.pid)],text=True).strip() or "0")
-    fds=len(os.listdir(f"/dev/fd")) if hasattr(os,"listdir") and Path("/dev/fd").exists() else 0
+    out=subprocess.check_output(["lsof","-n","-P","-p",str(child.pid),"-Fn"],text=True,stderr=subprocess.DEVNULL)
+    fds=sum(1 for line in out.splitlines() if len(line)>1 and line[0]=="f" and line[1:].isdigit())
     return fds,round(rss_kb/1024,2)
 
 
