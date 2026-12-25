@@ -178,9 +178,12 @@ fn configure_mac_widget(win: &WebviewWindow) {
     if let Ok(ptr) = win.ns_window() {
         unsafe {
             let ns_win = &*(ptr as *const NSWindow);
-            // Appear on all regular Desktop Spaces, intentionally WITHOUT FullScreenAuxiliary
-            // so the desktop widget never covers fullscreen apps.
-            ns_win.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces);
+            // Appear on all regular Desktop Spaces, and explicitly disallow joining native
+            // fullscreen Spaces so the desktop widget never covers fullscreen apps.
+            ns_win.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::FullScreenNone,
+            );
             ns_win.setHidesOnDeactivate(false);
             ns_win.setHasShadow(false);
         }
