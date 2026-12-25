@@ -114,12 +114,16 @@ def _screens():
     return [s[1:] for s in sorted(found)]  # the main one first
 
 
-_border=[-60.,.5]
+def beside(main,other):
+    return "left" if other[1]<=main[0] else "right" if other[0]>=main[1] else ""
+
+
+_border=[-60.,(.5,"")]
 def border():
-    """`edge` for the screens as they stand, looked up once a minute."""
-    if time.monotonic()-_border[0]>=60:
+    """`edge` and `beside` for the screens as they stand, looked up every ten seconds."""
+    if time.monotonic()-_border[0]>=10:
         screens=_screens()
-        _border[:]=time.monotonic(),edge(*screens) if len(screens)==2 else .5
+        _border[:]=time.monotonic(),(edge(*screens),beside(*screens)) if len(screens)==2 else (.5,"")
     return _border[1]
 
 

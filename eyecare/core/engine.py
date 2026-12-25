@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import math
-from eyecare.core.camera import valid_cal, valid_cals
+from eyecare.core.camera import valid_cal, valid_cals, valid_edges
 from eyecare.core.daylight import ZONES, options
 from eyecare.core.dimmer import DIM_MAX
 from eyecare.core.focus import LABEL, classify
@@ -51,7 +51,7 @@ def validate(c):
     if not 10 <= c.get("dim_max", DIM_MAX) <= DIM_MAX or not all(type(c.get(k, False)) is bool for k in ("auto_dim", "dim_games")):
         raise ValueError("dim")
     if not all(type(c.get(k, False)) is bool for k in ("camera", "camera_auto", "camera_tips", "camera_scene", "camera_apps")) \
-            or not 30 <= c.get("near_cm", 45) <= 110 or not valid_cal(c.get("camera_cal", {})) or not valid_cals(c.get("camera_cals", {})):
+            or not 30 <= c.get("near_cm", 45) <= 110 or not valid_cal(c.get("camera_cal", {})) or not valid_cals(c.get("camera_cals", {})) or not valid_edges(c.get("camera_edges", [])):
         raise ValueError("camera")
     names = [n.casefold() for group in c["apps"].values() for n in group]
     if len(names) != len(set(names)) or set(c["apps"]) - (SAFE | {"fight","fps"}):

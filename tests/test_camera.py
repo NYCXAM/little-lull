@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import MagicMock
 
 from eyecare.bridge import OWN_EXE, HeadlessController
-from eyecare.core.camera import AWAY_S, AppEyes, Camera, arc_minutes
+from eyecare.core.camera import AWAY_S, AppEyes, Camera, arc_minutes, border
 from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults
@@ -418,7 +418,7 @@ class InTheApp(unittest.TestCase):
         at(True, True)
         self.seconds(30, rep=dict(side="second"))  # typing
         self.assertEqual((bright(), self.c.camera.side, self.opened), (.95, "main", [False]))
-        self.assertEqual(self.c.camera_report(look())["border"], .7)
+        self.assertEqual(self.c.camera_report(look())["border"], (.7, .12))
         self.seconds(9, hands=False, rep=dict(side="second"))
         self.assertEqual(bright(), .95)
         self.seconds(5, hands=False, rep=dict(side="second"))  # hands off, eyes over there
@@ -523,8 +523,21 @@ class InTheApp(unittest.TestCase):
             self.c.camera_report(look(lens=bad))
         self.assertEqual(self.c.live.c["camera_cal"]["lens"], 9)
 
+    def test_the_edge_of_the_main_screen_can_be_calibrated(self):
+        cal = CAL | dict(yaw=-4.6, side=25.8)
+        self.assertEqual(border(cal, []), (.5, .2))
+        self.assertEqual(border(cal, [], .7), (.7, .12))
+        at, slack = border(cal, [[0, 32, 9], [-4.6, 25.8, 12.2]], .7)
+        edge = (12.2 + 4.6) / 30.4
+        self.assertTrue(edge < at - slack < at < .75)
+        self.assertEqual(border(cal | dict(side=30), [[-4.6, 25.8, 12.2]], .7), (.7, .12))  # calibrated anew since
+        self.assertEqual(border(dict(k=800), [[-4.6, 25.8, 12.2]], .7), (.7, .12))
+        self.set(camera_cal=cal, camera_edges=[[-4.6, 25.8, 12.2]])
+        self.assertEqual(self.c.camera_report(look())["border"], (at, slack))
+        self.assertEqual(self.c.state_snapshot()["camera"]["beside"], "")
+
     def test_bad_settings_are_refused(self):
-        for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x")), dict(camera_cals=dict(a=CAL)), dict(camera_cals={"7": dict(k=-1)})):
+        for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x")), dict(camera_cals=dict(a=CAL)), dict(camera_cals={"7": dict(k=-1)}), dict(camera_edges=[[1, 2]]), dict(camera_edges=[[0, 30, 200]])):
             with self.assertRaises(ValueError, msg=bad):
                 self.c.perform("save_config", dict(config=bad))
 

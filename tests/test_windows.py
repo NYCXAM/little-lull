@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import MagicMock,patch
 from eyecare.core.retry import Backoff
 from eyecare.platforms.windows.integration import NAME, hold_data, set_startup, startup_command
-from eyecare.platforms.windows.window import edge
+from eyecare.platforms.windows.window import beside, edge
 from eyecare.core.live import defaults, upgrade
 
 class Integration(unittest.TestCase):
@@ -23,6 +23,7 @@ class Integration(unittest.TestCase):
         self.assertTrue(.5<edge((0,1920,92),(1920,3840,92))<.7)
         self.assertEqual(edge(wide,(0,3440,109)),.5)  # one above the other
         self.assertEqual(edge(wide,(500,2420,0)),.5)
+        self.assertEqual([beside(wide,upright),beside(upright,wide),beside(wide,(0,3440,109))],["left","right",""])
 
     def test_startup_entry(self):
         exe=r"D:\A B\adaptive-eye-care.exe"

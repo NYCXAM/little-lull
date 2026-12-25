@@ -18,7 +18,7 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.beside import Beside, mix, mix_frames, share
-from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, for_lens
+from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming
@@ -139,7 +139,7 @@ class HeadlessController:
         self.capture_requested = False
         self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
         self.aside_monitor = None
-        self.border = .5  # see WindowInfo
+        self.border, self.beside = .5, ""  # see WindowInfo
         self.aside_part = 0.  # how much of the looking goes there: 0, .5 or 1
         self.aside_exe, self.aside_dpi = "", 96
         self.aside_left = 0  # seconds since the head turned back
@@ -367,7 +367,7 @@ class HeadlessController:
         """Read the other screen too while the camera sees the head turned to it. Without a camera nothing changes."""
         c, cam, part = self.live.c, self.camera, 0.
         if state:
-            self.border = state.border
+            self.border, self.beside = state.border, state.beside
         pointed = s.valid and (s.clicks or s.moving >= 2 or getattr(s, "scroll", 0) > 0) and state and state.pointer is not None
         cam.handle(state.pointer if pointed else state.primary if state and s.valid and s.releases else None)
         allowed = (
@@ -546,7 +546,7 @@ class HeadlessController:
                         self.camera.clear()  # measured through the other lens
                     self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
-            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=self.border)
+            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
 
     def persist(self):
         if self.testing:
@@ -1442,7 +1442,7 @@ class HeadlessController:
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
-                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], aside=self._aside_card(),
+                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside, aside=self._aside_card(),
                     apps=self.app_eyes.table() if m.c["camera_apps"] else [],
                 ),
                 desk=dict(

@@ -294,6 +294,7 @@ export class Screens {
     this.main = main;
     this.second = second;
     this.border = 0.5; // where the main screen ends: 0 is its middle, 1 the middle of the second. Told by the app
+    this.slack = 0.2; // coming back, it begins this much earlier
     this.mode = "main";
     this.side = "main"; // where the head points
     this.turning = null;
@@ -309,7 +310,7 @@ export class Screens {
     let far = this.trail.at(-1)?.[2] ?? false;
     if (yaw !== null) {
       const at = (yaw - this.main) / (this.second - this.main); // 0 main, 1 second
-      const side = at > this.border ? "second" : at < this.border - (this.border > 0.5 ? 0.12 : 0.2) ? "main" : this.side;
+      const side = at > this.border ? "second" : at < this.border - this.slack ? "main" : this.side;
       far = at > this.border;
       if (side === this.side) this.turning = null;
       else if (this.turning === null) this.turning = now;

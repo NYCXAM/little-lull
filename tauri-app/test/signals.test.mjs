@@ -90,7 +90,7 @@ test("two screens", () => {
 test("the whole of a wide main screen is the main screen, up to its edge", () => {
   const look = (yaws, border = 0.7) => {
     const s = new Screens(-4.6, 25.8);
-    s.border = border;
+    [s.border, s.slack] = [border, 0.12];
     return yaws.flatMap(([yaw, seconds]) => Array.from({ length: seconds * 10 }, (_, i) => yaw + 2 * Math.sin(i))).map((yaw, i) => s.tick(i * 100, yaw));
   };
   assert.deepEqual([...new Set(look([[-4, 10], [12, 60]]))], ["main"]); // the edge next to the other screen

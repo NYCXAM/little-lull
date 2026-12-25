@@ -447,6 +447,32 @@ test("pages", opts, async (t) => {
     assert.deepEqual(now, { page: true, title: "先记住你平时的位置" });
   });
 
+  await t.test("the edge of the main screen can be added to a calibration", async () => {
+    const page = await browser.page(1180, 900);
+    await page.open("index.html?view=settings&camera");
+    const look = `({ title: document.querySelector(".cam-cal h2")?.textContent, problem: document.querySelector(".cam-cal .cam-problem")?.textContent, dots: document.querySelectorAll(".cam-cal .tour-dots i").length, add: Boolean(document.querySelector("[data-cam=edge]")) })`;
+    // Stands in for the camera window: how far the head is turned
+    await page.run(`(() => { window.yaw = 30; window.dots = []; const bus = new BroadcastChannel("eyecare"); bus.onmessage = ({ data }) => { if (data.type === "cover") dots.push(data.dot); if (data.type === "eye-ask") bus.postMessage({ type: "eye-told", id: data.id, seen: 1, yaw, iris: 12 }); }; })()`);
+    const go = async (yaw) => {
+      await page.run(`yaw = ${yaw}; document.querySelector(".cam-cal [data-do=run]").click()`);
+      await sleep(4200);
+      return page.run(look);
+    };
+    assert.equal((await page.run(look)).add, true);
+    await page.run(`document.querySelector("[data-cam=edge]").click()`);
+    assert.deepEqual(await page.run(look), { title: "主屏到哪里为止？", problem: "", dots: 1, add: true });
+    assert.match((await go(30)).problem, /几乎一样/);
+    assert.match((await go(-15)).problem, /另一边/);
+    assert.equal((await go(17)).title, "校准好了");
+    await page.run(`document.querySelector(".cam-cal [data-do=close]").click()`);
+    await sleep(200);
+    assert.deepEqual(await page.run(look), { dots: 0, add: false });
+    assert.deepEqual(await page.run("dots"), ["left", "left", "left"]);
+    await page.run(`document.querySelector("#set-camera [data-cam=cal]").click()`);
+    assert.equal((await page.run(look)).dots, 4); // in the whole calibration it is one of the steps
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("a reminder can be put off for longer", async () => {
     for (const lang of ["zh", "en"]) {
       const card = await browser.page(424, 300);

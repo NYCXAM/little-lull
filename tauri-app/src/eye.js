@@ -204,7 +204,7 @@ async function report() {
     screens.main = cal.yaw ?? 0;
     screens.second = cal.side ?? screens.main + 60; // not told of a second screen: turning the head is just that
   }
-  screens.border = said.border ?? 0.5;
+  [screens.border, screens.slack] = said.border ?? [0.5, 0.2];
   const now = performance.now();
   if (!said.run) {
     if (state !== "starting" || stream) close("starting");

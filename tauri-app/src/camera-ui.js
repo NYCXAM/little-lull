@@ -191,7 +191,7 @@ export function cameraCard(state, { stepField, checkField }) {
       <div class="cam-top">${PICTURE}<div>
         <div class="desk-head"><h3>现在的读数</h3>${cam.on ? "" : `<small>${"未启用"}</small>`}</div>
         <div id="cam-now"></div>
-        <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}<span class="scene-sub">${cal.cm ? (cal.side != null ? `校准过，你平时离屏幕约 ${cal.cm} 厘米，记住了副屏` : `校准过，你平时离屏幕约 ${cal.cm} 厘米，没有记副屏`) : "校准后，距离、副屏和房间亮度才准"}</span></div>
+        <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}${cal.side != null && cam.beside && edgeOf(cal, c.camera_edges) == null ? `<button type="button" class="btn-primary" data-cam="edge">补记主屏的边</button>` : ""}<span class="scene-sub">${cal.cm ? (cal.side != null ? `校准过，你平时离屏幕约 ${cal.cm} 厘米，记住了副屏` : `校准过，你平时离屏幕约 ${cal.cm} 厘米，没有记副屏`) : "校准后，距离、副屏和房间亮度才准"}</span></div>
       </div></div>
     </section>
     <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
@@ -275,6 +275,7 @@ export async function cameraClick(ev, app, redraw) {
   else if (what === "off") await app.dispatch("save_config", { config: { camera: false } });
   else if (what === "open") await app.dispatch("camera_answer", { open: true });
   else if (what === "cal") return calibrate(app, redraw), true;
+  else if (what === "edge") return calibrate(app, redraw, EDGE), true;
   else {
     button.disabled = true;
     const wrong = await permission();
@@ -306,6 +307,37 @@ function ask(what, ms) {
 
 const NO_FACE = "没有看清你的脸。坐到摄像头前面，光线亮一点，再试一次。";
 
+/** What was measured at the edge belongs to this very calibration; see `border` in core/camera.py. */
+const edgeOf = (cal, edges = []) => edges.find(([yaw, side]) => yaw === cal.yaw && side === cal.side)?.[2];
+
+const EDGE = {
+  title: "主屏到哪里为止？",
+  text: "接下来屏幕会变暗，主屏靠近副屏的那条边上有一个亮点。像平时那样转头看着它，约 5 秒。这样看主屏边上时，就不会当成在看副屏。",
+  go: "开始，看着亮点", busy: "看着主屏边上的亮点，约 5 秒…", skip: "跳过",
+  async run(cal, _card, app) {
+    let stopped = false;
+    const off = onPeer((msg) => msg.type === "cover-stop" && (stopped = true));
+    try {
+      await app.dispatch("camera_testing", { seconds: 60 });
+      await tauriCall("cover_screens", { open: true });
+      await wait(1200);
+      tellPeers({ type: "cover", shade: 96, dot: app.state().camera.beside, says: t("看着这个点") }); // light enough to see the face by
+      await wait(2200);
+      const r = stopped ? null : await ask("look", 2500);
+      if (stopped) return "已停下。准备好了可以再来一次。";
+      if (!r || !(r.seen > 0.4) || r.yaw === null) return NO_FACE;
+      const at = (r.yaw - cal.yaw) / (cal.side - cal.yaw);
+      if (at < -0.2) return "头转到另一边去了。看着屏幕边上的亮点，再试一次。";
+      if (at > 0.8) return "和看副屏中间时几乎一样，分不清。像平时那样看着亮点再试一次，还是不行就重新校准，或者跳过这一步。";
+      return { edge: +r.yaw.toFixed(1) };
+    } finally {
+      off();
+      tauriCall("cover_screens", { open: false });
+      app.dispatch("camera_testing", { seconds: 120 });
+    }
+  },
+};
+
 const CAL = [
   {
     title: "先记住你平时的位置",
@@ -334,6 +366,7 @@ const CAL = [
     },
     skipped: (cal) => delete cal.side,
   },
+  EDGE, // only with one other screen, to the left or right
   {
     title: "记住房间的亮度",
     text: "把灯开成平时的样子。接下来所有屏幕会先变黑，慢慢变白，再变黑，约 20 秒。看着屏幕别动，按任意键可以停下。",
@@ -370,22 +403,24 @@ const CAL = [
   },
 ];
 
-/** Three short steps over the page. What was measured is kept after each, so leaving half-way loses nothing. */
-export function calibrate(app, done = () => {}) {
+/** A few short steps over the page, or `only` one of them. What was measured is kept after each, so leaving half-way loses nothing. */
+export function calibrate(app, done = () => {}, only = null) {
   document.querySelector(".cam-cal")?.remove();
   const host = document.createElement("div");
   host.className = "tour is-middle cam-cal";
   host.innerHTML = `<div class="tour-shade"></div><div class="tour-card" role="dialog" aria-modal="true" tabindex="-1"></div>`;
   const card = host.lastElementChild;
   const cal = { ...(app.state().config.camera_cal || {}) };
+  let edges = app.state().config.camera_edges || [];
+  const steps = only ? [only] : CAL.filter((s) => s !== EDGE || app.state().camera?.beside);
   let step = 0;
   let busy = false;
 
   function draw(problem = "") {
-    const s = CAL[step];
+    const s = steps[step];
     card.innerHTML = say(s
       ? `<h2>${s.title}</h2><p>${s.text}</p><div class="tour-body">${s.body?.(cal) || ""}<div class="scene-sub cam-problem" role="alert">${problem}</div></div>
-        <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${CAL.length} 步">${CAL.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
+        <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${steps.length} 步">${steps.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
         <button type="button" class="link-btn" data-do="close">以后再说</button>${s.skip ? `<button type="button" class="btn-ghost" data-do="skip">${s.skip}</button>` : ""}
         <button type="button" class="btn-primary" data-do="run">${s.go}</button></footer>`
       : `<h2>校准好了</h2><p>挪了屏幕或者换了房间，再校准一次就行。每个摄像头的校准会分开记住。</p><div class="tour-body"><div class="scene-sub" data-cam-line>${cameraLine(app.state().camera)}</div></div>
@@ -402,7 +437,7 @@ export function calibrate(app, done = () => {}) {
     const what = ev.target.closest("[data-do]")?.dataset.do;
     if (!what || busy) return;
     if (what === "close") return close();
-    const s = CAL[step];
+    const s = steps[step];
     if (what === "skip") s.skipped?.(cal);
     else {
       busy = true;
@@ -410,10 +445,12 @@ export function calibrate(app, done = () => {}) {
       card.querySelector(".cam-problem").textContent = t(s.busy);
       const wrong = await s.run(cal, card, app).catch(() => "没有量出来，请再试一次。");
       busy = false;
-      if (wrong) return draw(wrong);
+      if (typeof wrong === "string") return draw(wrong);
+      if (wrong) edges = [...edges.filter(([yaw, side]) => yaw !== cal.yaw || side !== cal.side), [cal.yaw, cal.side, wrong.edge]].slice(-7);
     }
-    await app.dispatch("save_config", { config: { camera_cal: cal } });
+    await app.dispatch("save_config", { config: { camera_cal: cal, camera_edges: edges } });
     step++;
+    if (steps[step] === EDGE && cal.side == null) step++;
     draw();
     card.focus({ preventScroll: true });
   });

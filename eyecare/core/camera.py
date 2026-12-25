@@ -43,6 +43,23 @@ def valid_cals(cals):
     return type(cals) is dict and len(cals) <= CAMERAS and all(type(k) is str and k.isdigit() and valid_cal(v) for k, v in cals.items())
 
 
+def valid_edges(edges):
+    return type(edges) is list and len(edges) <= CAMERAS + 1 and all(
+        type(e) is list and len(e) == 3 and all(type(v) in (int, float) and -90 <= v <= 90 for v in e) for e in edges)
+
+
+def border(cal, edges, guess=.5):
+    """Where looking at the other screen begins (0: the middle of the main one, 1: of the other), and how far back
+    towards the main one it ends. Between the edge of the main screen and the middle of the other when that edge was
+    calibrated, `guess` from the sizes of the screens otherwise. An edge, [yaw, side, edge], belongs to the calibration
+    with the same yaw and side: after a new one it means nothing."""
+    mine = next((e[2] for e in edges if e[:2] == [cal.get("yaw"), cal.get("side")]), None)
+    if mine is None or cal["side"] == cal["yaw"]:
+        return guess, .12 if guess > .5 else .2
+    at = min(.8, max(.2, (mine - cal["yaw"]) / (cal["side"] - cal["yaw"])))
+    return round(at + .3 * (1 - at), 3), round(.2 * (1 - at), 3)
+
+
 def for_lens(cal, others, lens):
     """(calibration, the ones put aside) once this camera is the one in use, or None when nothing changes. A calibration
     from before cameras were told apart is taken for this camera's."""

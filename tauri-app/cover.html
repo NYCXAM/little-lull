@@ -2,7 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" /><title>歇一会 · 校准</title>
-  <style>html, body { margin: 0; height: 100%; background: #000; cursor: none; } body { transition: background 1.4s linear; }</style>
+  <style>html, body { margin: 0; height: 100%; background: #000; cursor: none; } body { transition: background 1.4s linear; }
+  #dot { position: fixed; top: 50%; display: flex; align-items: center; gap: 18px; translate: 0 -50%; color: #fff; font: 600 20px system-ui; }
+  #dot.left { left: 6px; } #dot.right { right: 6px; flex-direction: row-reverse; }
+  #dot i { width: 34px; height: 34px; border-radius: 50%; background: #ffd166; box-shadow: 0 0 0 8px rgba(255, 209, 102, .35); animation: beat 1s ease-in-out infinite alternate; } @keyframes beat { to { scale: .72; } }</style>
 </head>
 <body><script type="module" src="/src/cover.js"></script></body>
 </html>
