@@ -29,6 +29,7 @@ const st = {
   theme: -1,
   cardSig: "",
   lastDims: "",
+  sizedAt: 0,
   maxHeight: Infinity,
   editing: false,
   scale: null, // while the slider is moving, ahead of the saved value
@@ -59,8 +60,11 @@ async function syncWindowSize() {
   // Windows text size enlarges the page but not the window, so the page reports its real scale.
   const ratio = window.devicePixelRatio || 1;
   const key = `${width}x${height}@${ratio}`;
-  if (key === st.lastDims) return;
+  // A resize can get lost, which would leave the lower part cut off, so a window of another size is asked again.
+  const off = Math.max(Math.abs(window.innerWidth - width), Math.abs(window.innerHeight - Math.min(height, st.maxHeight)));
+  if (key === st.lastDims && (off < 6 || Date.now() - st.sizedAt < 500)) return;
   st.lastDims = key;
+  st.sizedAt = Date.now();
   const limit = await tauriCall("resize_widget", { width, height, ratio });
   const max = limit ? limit / ratio : Infinity;
   if (Math.abs(max - st.maxHeight) > 1) {

@@ -165,7 +165,9 @@ function mountCamera(body, kind, { note }) {
     const cells = cameraCells(camera);
     const seen = cells?.[3][2];
     note(seen || "");
-    if (!cells) return setHTML(body, `<div class="wm-sub">${camera?.on ? cameraLine(camera) : "摄像头功能没有启用，可以在设置里打开"}</div>`);
+    if (!cells) return setHTML(body, camera?.on
+      ? `<div class="wm-sub wm-wait is-${kind}">${cameraLine(camera)}</div>` // as tall as the readings: the widget keeps its size over a break
+      : `<div class="wm-sub">摄像头功能没有启用，可以在设置里打开</div>`);
     setHTML(body, kind === "stack"
       ? cells.map(([k, v, , loud]) => `<div class="wm-row ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")
       : `<div class="wm-cells is-fit">${cells.map(([k, v, , loud]) => `<div class="wm-cell ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);

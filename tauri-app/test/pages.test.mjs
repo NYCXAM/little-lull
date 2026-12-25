@@ -60,6 +60,28 @@ test("pages", opts, async (t) => {
     }
   });
 
+  // The window ends 8px around the drawing and its cards: a shadow that reaches further shows as a hard edge on the desktop.
+  const edges = t.test("nothing of the widget reaches the edge of its window", async () => {
+    const page = await browser.page(420, 520);
+    await page.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}&scale=1.16&camera&attach=charts,camera`);
+      const [w, h] = await page.run(`(() => { const s = document.getElementById("widget-stage"); return [s.offsetWidth + 16, s.offsetHeight + 16]; })()`);
+      await page.size(w, h);
+      await sleep(100);
+      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+      const most = await page.run(`(async () => {
+        const img = await createImageBitmap(await (await fetch("data:image/png;base64,${data}")).blob());
+        const pen = new OffscreenCanvas(img.width, img.height).getContext("2d");
+        pen.drawImage(img, 0, 0);
+        const alpha = (...box) => pen.getImageData(...box).data.reduce((m, v, i) => (i % 4 === 3 ? Math.max(m, v) : m), 0);
+        return [alpha(0, 0, img.width, 1), alpha(img.width - 1, 0, 1, img.height), alpha(0, img.height - 1, img.width, 1), alpha(0, 0, 1, img.height), alpha(0, 0, img.width, img.height)];
+      })()`);
+      assert.equal(most.pop(), 255, `${theme}: the widget is in the picture`);
+      assert.ok(Math.max(...most) <= 3, `${theme}: top, right, bottom, left ${most}`);
+    }
+  });
+
   const mains = [THEMES.slice(0, 6), THEMES.slice(6)].map((themes) => t.test(`main page, themes ${themes[0]} to ${themes.at(-1)}`, async () => {
     const page = await browser.page(1280, 860);
     for (const theme of themes) {
@@ -107,7 +129,7 @@ test("pages", opts, async (t) => {
       assert.deepEqual(await page.run(`[document.querySelectorAll(".vista-view").length, document.activeElement.id]`), [0, "hero-vista"]);
     }
   }));
-  await Promise.all([widgets, ...mains]);
+  await Promise.all([widgets, edges, ...mains]);
 
   await t.test("frame rate and the sample countdown", async () => {
     const page = await browser.page(1240, 760);
