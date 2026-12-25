@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -526,7 +526,15 @@ function wireStaticEvents() {
     dispatch("set_focus", { minutes: Number(btn.dataset.focusMin) });
   });
 
-  document.getElementById("btn-toggle-capture").addEventListener("click", () => dispatch("toggle_capture"));
+  document.getElementById("btn-toggle-capture").addEventListener("click", async () => {
+    if (isMac(ui.state) && !ui.state?.signals?.capture_requested) {
+      await requestMacScreenPermission();
+    }
+    dispatch("toggle_capture");
+  });
+  document.getElementById("blind-note").addEventListener("click", (ev) => {
+    if (ev.target.closest("#btn-open-screen-perm")) tauriCall("open_screen_recording_settings");
+  });
   document.getElementById("btn-toggle-charts").addEventListener("click", () => {
     const cur = ui.state?.desk?.show_charts ?? true;
     playSnap(ui.state?.desk?.theme || 0);
@@ -933,7 +941,7 @@ function updateMainBody(state) {
   const closeBtn = document.querySelector('#win-controls [data-win="close"]');
   if (closeBtn) closeBtn.title = t(mac ? "隐藏到菜单栏" : "隐藏到托盘");
   const capBtn = document.getElementById("btn-toggle-capture");
-  capBtn.classList.toggle("hidden", mac);
+  capBtn.classList.remove("hidden");
   capBtn.textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
@@ -941,10 +949,16 @@ function updateMainBody(state) {
   grid.classList.toggle("hidden", !showCharts);
   grid.classList.toggle("no-dim", mac);
   document.getElementById("m-box-4").classList.toggle("hidden", mac);
+  const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
-  blind.classList.toggle("hidden", mac || !sig.paused);
-  if (!mac && sig.paused) {
-    blind.textContent = t("没有在分析画面：{a}", { a: t(sig.paused) });
+  blind.classList.toggle("hidden", !permDenied && !sig.paused);
+  if (permDenied) {
+    setHTML(
+      blind,
+      `<span>没有录屏权限，其他功能照常。打开权限后需退出并重新打开软件生效。</span> <button type="button" class="btn-ghost" id="btn-open-screen-perm" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开录屏权限设置</button>`
+    );
+  } else if (sig.paused) {
+    blind.textContent = t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) });
     capBtn.textContent = t("屏幕分析暂停中");
   }
 
@@ -1716,19 +1730,7 @@ function renderSettingsView(state) {
           ${checkField("dim_rest", "闭眼休息时调暗界面", c.dim_rest !== false)}
         </section>
       </div>`)}
-    ${page("screen", mac ? `
-      <div class="set-col">
-        <section class="desk-card">
-          <div class="desk-head"><h3>画面分析</h3><small>Mac 版还不支持</small></div>
-          <div class="scene-sub">Mac 版还不支持。当前只根据用眼时间和键鼠操作估算，屏幕亮度记为未知。</div>
-        </section>
-      </div>
-      <div class="set-col">
-        <section class="desk-card">
-          <div class="desk-head"><h3>自动调暗屏幕</h3><small>Mac 版还不支持</small></div>
-          <div class="scene-sub">Mac 版还不支持。</div>
-        </section>
-      </div>` : `
+    ${page("screen", `
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>画面分析</h3></div>
@@ -1737,14 +1739,19 @@ function renderSettingsView(state) {
             ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
           </div>
           <div class="form-row">
-            <div><div>屏幕亮度</div><div class="scene-sub">${state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
-            <select id="cfg-backlight">${[["auto", "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+            <div><div>屏幕亮度</div><div class="scene-sub">${mac ? "Mac 版读不到屏幕亮度，保持未知，可以自己选一档" : state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
+            <select id="cfg-backlight">${[[ "auto", mac ? "保持未知" : "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>
           ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
           ${checkField("game_kind", "猜游戏类型（测试）", c.game_kind !== false, "只统计按键属于哪一类，不记录按了什么；目前不影响提醒")}
         </section>
       </div>
       <div class="set-col">
+        ${mac ? `
+        <section class="desk-card">
+          <div class="desk-head"><h3>自动调暗屏幕</h3><small>Mac 版还不支持</small></div>
+          <div class="scene-sub">Mac 版还不支持。</div>
+        </section>` : `
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
           ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
@@ -1757,7 +1764,7 @@ function renderSettingsView(state) {
             <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
             <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
           </div>
-        </section>
+        </section>`}
       </div>`)}
     ${page("camera", mac ? `
       <section class="desk-card wide-card">
@@ -1782,7 +1789,7 @@ function renderSettingsView(state) {
             : ""
         }
         <details class="set-more"><summary>这些开关是什么意思</summary>
-          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。画面分析、自动调暗与摄像头在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
+          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。自动调暗与摄像头在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
           <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         </details>
       </section>`)}
@@ -1972,6 +1979,11 @@ async function chooseLang(lang, tourStep = "") {
   switchLang(lang);
 }
 
+async function requestMacScreenPermission() {
+  if (!isMac(ui.state) || !ui.inTauri) return true;
+  return Boolean(await tauriCall("request_screen_permission"));
+}
+
 /** The parts it points at are on the home page, so go there and open up 沉浸 for as long as it runs. */
 function startTour(step = 0) {
   document.querySelector('[data-nav="main"]').click();
@@ -1982,6 +1994,7 @@ function startTour(step = 0) {
     dispatch,
     lang: chooseLang,
     setStartup: setMacStartup,
+    requestScreenPermission: requestMacScreenPermission,
     widget: async (open) => {
       if (ui.inTauri) await tauriCall("toggle_widget", { open });
       await dispatch("desk_widget_config", { widget_open: open });
@@ -2083,7 +2096,7 @@ function renderApps(c) {
   const off = c?.app_off || {};
   const mac = isMac(ui.state);
   const names = knownAppNames(ui.state);
-  const switches = mac ? OFF.filter(([k]) => k === "remind") : OFF;
+  const switches = mac ? OFF.filter(([k]) => k === "remind" || k === "watch") : OFF;
   document.getElementById("off-list").innerHTML = say([...new Set([...Object.keys(kinds), ...Object.keys(off)])]
     .sort((a, b) => (mac ? appLabel(a, names).localeCompare(appLabel(b, names)) : a.localeCompare(b)))
     .map((app) => {
