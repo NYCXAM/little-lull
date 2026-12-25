@@ -30,7 +30,7 @@
 
 ### 3.1 检查 #1：Python 单元测试与跨平台适配层测试
 
-- **做法**：在 7 个仅适用于 Windows 的旧测试文件加入 `@unittest.skipUnless(sys.platform == "win32", ...)` 与明确跳过原因；新增 `tests/test_mac_platform.py`（10 项测试，使用伪造助手 JSON 输出，包含 AST 静态导入检查确保导入 `eyecare.platforms.mac` 时不启动助手、不顶层导入 `fcntl` 等 Unix 专用模块，Windows 也可运行）。
+- **做法**：在 7 个仅适用于 Windows 的旧测试文件加入 `@unittest.skipUnless(sys.platform == "win32", ...)` 与明确跳过原因；修正 `tests/test_startup_and_pause.py` 中 `test_bridge_ends_with_its_shell` 未隔离数据目录的问题（在子进程 `env` 中将 `EYECARE_DATA` 与 `LOCALAPPDATA` 均指向 `tempfile.TemporaryDirectory()`，实测运行前后本机真实数据目录文件时间戳完全未变）；新增 `tests/test_mac_platform.py`（10 项测试，使用伪造助手 JSON 输出，包含 AST 静态导入检查确保导入 `eyecare.platforms.mac` 时不启动助手、不顶层导入 `fcntl` 等 Unix 专用模块，Windows 也可运行）。
 - **原始输出**：
   ```text
   Ran 265 tests in 13.579s
@@ -161,12 +161,26 @@
 - **摆件走字**：`widget.html` 实测按秒递减（`29:56 → 29:54`）。
 - **无点击首次提醒声音**：`open -g -n -a ... --args --tray` 静默启动（`sound=true, volume=80, sound_preset="bell"`），用户全程未点击任何窗口；第 10 秒卡片弹出时 `sounds.log` 记录 `main: melody start`，**用户耳朵确认清晰听到提示音**（归功于 `wry 0.58.2` 默认启用 `autoplay: true` / `WKAudiovisualMediaTypes::None`）。
 
-### 3.8 检查 #9：重启持久化（实测）
+### 3.8 检查 #9：重启持久化与桌面摆件跨空间 / 全屏显隐（实测）
 
-```text
-CHECK #9 PASSED 100%: daily=5->9, theme=2, note=persist-check, layout=wide, widget=(284,120)->(284,120), place={'centre': 900, 'top': 240}
-```
-（2x Retina 屏上物理像素 `centre=900, top=240` 精确对应逻辑坐标 `x=284, y=120, w=332, h=318`，`centre = 284 + 166 = 450 pt = 900 px`。）
+- **重启持久化**：
+  ```text
+  CHECK #9 PASSED 100%: daily=5->9, theme=2, note=persist-check, layout=wide, widget=(284,120)->(284,120), place={'centre': 900, 'top': 240}
+  ```
+  （2x Retina 屏上物理像素 `centre=900, top=240` 精确对应逻辑坐标 `x=284, y=120, w=332, h=318`，`centre = 284 + 166 = 450 pt = 900 px`。）
+- **桌面摆件全屏不遮挡与普通空间跟随（`CanJoinAllSpaces | FullScreenNone`）**：
+  - 仅设 `CanJoinAllSpaces` 时摆件会在原生全屏空间上浮出；在 `lib.rs` `configure_mac_widget` 改为 `NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenNone` 后实测两次：
+  - **自动化原生全屏窗口验证**（真实 `NSWindow` 设 `.fullScreenPrimary` 调用 `toggleFullScreen`）：
+    ```text
+    [BEFORE_FULLSCREEN] widget_wins=[{'layer': 5, 'x': 1110, 'y': 69, 'w': 332, 'h': 318, 'alpha': 1}]
+    [INSIDE_NATIVE_FULLSCREEN] widget_wins=[]
+    [AFTER_EXIT_FULLSCREEN] widget_wins=[{'layer': 5, 'x': 1110, 'y': 69, 'w': 332, 'h': 318, 'alpha': 1}]
+    ```
+  - **实机手势切换桌面空间与全屏应用空间验证**：
+    - 桌面 1：`widget_count=1`（`x=1110, y=69, 332×318, layer=5`）
+    - 切入全屏应用空间（2 次复测）：`widget_count=0`（`windows=[]`，摆件完全消失）
+    - 切入普通桌面 2：`widget_count=1`（`x=1110, y=69, 332×318, layer=5`，摆件仍保留）
+    - 返回桌面 1：`widget_count=1`（原位返回）
 
 ### 3.9 第 3 节专题：`SMAppService` 状态实测与两种「登录时启动」检测办法对比
 
@@ -223,6 +237,12 @@ CHECK #9 PASSED 100%: daily=5->9, theme=2, note=persist-check, layout=wide, widg
 3. **英文新手引导漏出 Windows 文案**：
    - WKWebView 英文审计发现引导第 6 步复用了 `"开机时自动启动"`，而 `en.js` 为兼容 Windows 把该键译为 `"Start with Windows"`。
    - 修复：Windows 端键与译文原封不动，Mac 端在 `main.js` 和 `tour.js` 使用 `"登录时自动启动"` 并在 `en.js` 译为 `"Open at login"`。
+4. **仅设 `CanJoinAllSpaces` 时桌面摆件仍会出现在全屏空间**：
+   - `NSWindowCollectionBehavior::CanJoinAllSpaces` 在 macOS 上如果不显式叠加 `FullScreenNone`，`alwaysOnTop` 浮窗仍可能随全屏空间显示。
+   - 修复：在 `lib.rs` `configure_mac_widget` 改为 `CanJoinAllSpaces | FullScreenNone`；经原生全屏窗口与实机桌面 1 / 桌面 2 / 全屏空间切换复测，确认进入全屏后摆件消失、退出全屏返回、切换普通桌面空间时摆件始终保留。
+5. **单元测试 `test_bridge_ends_with_its_shell` 曾向本机真实数据目录写入文件**：
+   - 该测试直接以 `--demo --attached` 启动 `eyecare.bridge` 而未指定临时数据目录。
+   - 修复：在 `tests/test_startup_and_pause.py` 中把子进程环境变量 `EYECARE_DATA` 和 `LOCALAPPDATA` 同时指向 `tempfile.TemporaryDirectory()`，复测确认本机真实数据目录零写入。
 
 ---
 
@@ -230,6 +250,8 @@ CHECK #9 PASSED 100%: daily=5->9, theme=2, note=persist-check, layout=wide, widg
 
 - **已实测**：
   - 上述检查 #1–#6、#8–#10 全部实测通过；检查 #7 实测连续运行 **1 小时**通过（含 1 分钟、30 分钟、1 小时弹卡延迟、1 Hz 助手 3615 行无断档心跳与三进程 CPU/RSS）。
+  - 桌面摆件 `CanJoinAllSpaces | FullScreenNone`：原生全屏窗口进入消失/退出回来，实机手势切换桌面 1 / 桌面 2 始终跟随、切入全屏应用空间消失。
+  - `test_bridge_ends_with_its_shell` 数据目录隔离：运行前后本机真实数据目录零改动。
   - `SMAppService.mainApp` 注册、出现在「登录时打开」、在系统设置删除后读回 `notFound`、重启后不偷偷重开（`sfltool dumpbtm` 为 0）。
   - 无点击首次提醒声音由用户实测听到。
   - 真实 WKWebView 下 5 布局、11 主题、中英文、7 步引导、毛玻璃与阴影。
