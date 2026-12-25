@@ -2,11 +2,13 @@
 from eyecare.core.vision import unit
 
 DIM_MAX=50  # percent; the most the user may choose, 30 until then
-# One curve for everything, like the slow start of a network connection: the speed begins far below what can be seen,
-# doubles again and again, and stays the same from MOST_SPEED on. 0 to 40 % takes about 25 s, the first 10 s of it under 3 %.
-FIRST_SPEED=.0005  # share of light per second
+# One curve for everything, like the slow start of a network connection: the speed begins low, but high enough to see that
+# something is happening, doubles again and again, and stays the same from MOST_SPEED on, which it reaches after about 5 s.
+# By then 8 % are gone; 0 to 40 % takes about 18 s.
+FIRST_SPEED=.006  # share of light per second
 MOST_SPEED=.03
-DARKER_S,LIGHTER_S=2.5,2.  # until the speed has doubled
+LAST_SPEED=.001  # the slowest it gets when it lands
+DARKER_S,LIGHTER_S=2.,1.6  # until the speed has doubled
 SUDDEN_S=1.25  # the same after a lamp was switched, or back from an app that is left alone
 EASE_S=1.  # the last bit of the way slows down over about this long
 SETTLE_S=3  # the first pictures of another app may still show the one before
@@ -37,7 +39,7 @@ def wanted(*,night,dark,load,page=None,monitor=None,room=None,eyes=None):
 
 class Glide:
     """The curve. A goal that moves on in the same direction keeps the speed, one the other way starts from the slowest
-    again: so quick changes back and forth hardly move anything, and nothing ever jumps."""
+    again: so nothing ever jumps, and changes back and forth every few seconds move it only a little."""
     def __init__(self):
         self.at=self.speed=0.
         self.sudden=False
@@ -51,7 +53,7 @@ class Glide:
                 break
             if gap*self.speed<=0:speed=FIRST_SPEED
             else:speed=min(MOST_SPEED,abs(self.speed)*2**(dt/(SUDDEN_S if self.sudden else DARKER_S if gap>0 else LIGHTER_S)))
-            speed=min(speed,max(FIRST_SPEED,abs(gap)/EASE_S))
+            speed=min(speed,max(LAST_SPEED,abs(gap)/EASE_S))
             self.speed=speed if gap>0 else -speed
             self.at+=max(-abs(gap),min(abs(gap),self.speed*dt))
         return self.at

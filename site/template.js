@@ -3,6 +3,10 @@ import { NAME, REPO } from "../tauri-app/src/brand.js";
 import { WORDS } from "./words.js";
 
 const HOME = "https://little-lull.maxcai.dev";
+// The app's own icon. The files are in public/; the demo has no link of its own and is served /favicon.ico.
+const ICONS = `<link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />`;
 const KEYS = [12, 11, 10, 7];
 const cue = ({ badge, what, why }, buttons = "") => `<div class="cue-card"><small>${badge}</small><strong>${what}</strong><p>${why}</p>${buttons}</div>`;
 const lines = (n) => "<i></i>".repeat(n);
@@ -24,6 +28,7 @@ export function page(lang) {
   <meta name="description" content="${w.about}" />
   <meta property="og:title" content="${name}" />
   <meta property="og:description" content="${w.about}" />
+  ${ICONS}
   <link rel="canonical" href="${HOME}/${lang}/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
@@ -203,6 +208,7 @@ export const door = () => `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${NAME.zh} · ${NAME.en}</title>
   <meta name="description" content="${WORDS.zh.about} ${WORDS.en.about}" />
+  ${ICONS}
   <script>
     var kept = null;
     try { kept = localStorage.getItem("site-lang"); } catch (e) {}

@@ -248,8 +248,13 @@ class PerApp(unittest.TestCase):
             eyes.add("chat.exe", int(i % 4 == 0), 1, 62)
         eyes.add("once.exe", 0, 1, 60)
         table = AppEyes(json.loads(json.dumps(eyes.rows))).table()
-        self.assertEqual([r["app"] for r in table], ["code.exe", "chat.exe"])
-        self.assertEqual((table[0]["rate"], table[0]["cm"], table[0]["minutes"]), (5, 50, 12))
+        code, chat = table["rows"]
+        self.assertEqual((code["app"], chat["app"]), ("code.exe", "chat.exe"))
+        self.assertEqual((code["rate"], code["cm"], code["minutes"]), (5, 50, 12))
+        self.assertEqual((table["rate"], table["cm"]), (10, 56))
+        self.assertTrue(.4 < code["less"] < .6 and .1 < code["near"] < .12)
+        self.assertTrue(-.6 < chat["less"] < -.4 and -.12 < chat["near"] < -.1)
+        self.assertEqual(AppEyes().table(), dict(rows=[], rate=None, cm=None))
         self.assertEqual(AppEyes(dict(a=[1, 2], b="x")).rows, {})
 
 
@@ -365,6 +370,7 @@ class InTheApp(unittest.TestCase):
         self.seconds(20, rep=dict(blinks=1))
         self.seconds(5, exe=OWN_EXE, rep=dict(blinks=1))
         self.assertEqual({k: v[0] for k, v in self.c.app_eyes.rows.items()}, {"code.exe": 20})
+        self.assertEqual(self.c.state_snapshot()["camera"]["apps"], dict(rows=[], rate=None, cm=None))
         self.c.perform("camera_apps_clear")
         self.assertEqual(self.c.app_eyes.rows, {})
         self.seconds(5, rep={})

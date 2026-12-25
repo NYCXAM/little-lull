@@ -359,15 +359,16 @@ class AppEyes:
             del self.rows[min(self.rows, key=lambda k: self.rows[k][0] if k != app else 1e9)]
 
     def table(self):
-        """The apps used for ten minutes or more, hardest first, each next to the average of all."""
+        """The apps used for ten minutes or more, hardest first, and the average of them all. `less` is how far the
+        blinks lie below that average, `near` how far the distance does, both as a share of it."""
         rows = {k: v for k, v in self.rows.items() if v[0] >= self.READY_S and v[1] >= self.READY_S / 3}
         if not rows:
-            return []
+            return dict(rows=[], rate=None, cm=None)
         rate = sum(v[2] for v in rows.values()) * 60 / sum(v[1] for v in rows.values())
         far = sum(v[4] for v in rows.values()) / max(1, sum(v[3] for v in rows.values()))
         out = []
         for app, (seconds, eyes, blinks, n, total) in rows.items():
             mine, cm = blinks * 60 / eyes, total / n if n else None
-            cost = (1 - mine / rate if rate else 0) + (1 - cm / far if cm and far else 0)
-            out.append(dict(app=app, minutes=round(seconds / 60), rate=round(mine), cm=cm and round(cm), cost=round(cost, 2)))
-        return sorted(out, key=lambda r: -r["cost"])
+            less, near = 1 - mine / rate if rate else 0, 1 - cm / far if cm and far else 0
+            out.append(dict(app=app, minutes=round(seconds / 60), rate=round(mine), cm=cm and round(cm), less=round(less, 3), near=round(near, 3)))
+        return dict(rows=sorted(out, key=lambda r: -r["less"] - r["near"]), rate=round(rate), cm=round(far) or None)

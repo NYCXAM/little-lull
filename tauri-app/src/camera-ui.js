@@ -203,8 +203,7 @@ export function cameraCard(state, { stepField, checkField }) {
     <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
       <div class="desk-head"><h3>更多用处</h3></div>
       ${checkField("camera_scene", "关灯后，景色慢慢入夜", c.camera_scene !== false, "你手动选了时段就不会变")}
-      ${checkField("camera_apps", "哪个应用最费眼", Boolean(c.camera_apps), "只保存每个应用的累计数字：用了多久、眨眼几次、平均多远。关掉就会清空")}
-      <div id="cam-apps"></div>
+      ${checkField("camera_apps", "哪个应用最费眼", Boolean(c.camera_apps), "结果在「统计与时间线」里。只保存每个应用的累计数字：用了多久、眨眼几次、平均多远。关掉就会清空")}
     </section>`;
 }
 
@@ -218,13 +217,33 @@ export function cameraStrip(cam) {
   return `<div class="cam-row cam-quiet"><span class="scene-sub">摄像头：${cameraLine(cam)}</span>${cam.hold === "ask" || cam.hold === "no" ? openNow : ""}</div>`;
 }
 
-/** The apps people blink least in and sit closest to. */
-function appsTable(cam, on) {
-  if (!on) return "";
-  const rows = cam?.apps || [];
-  const list = rows.map((r) => `<tr><th>${own(esc(r.app))}</th><td>${r.minutes} 分钟</td><td>每分钟眨眼 ${r.rate} 次</td><td>${r.cm ? `约 ${r.cm} 厘米` : ""}</td></tr>`).join("");
-  return `${rows.length ? `<div class="scene-sub">最费眼的排在前面：眨眼比平均少，坐得比平均近。</div><table class="cam-table">${list}</table>` : `<div class="scene-sub">还没有结果。每个应用用满 10 分钟才会列出来。</div>`}
-    <button type="button" class="btn-ghost" data-cam="clear">清除这些数字</button>`;
+const APPS = 6; // so many before the rest is asked for
+/** A card of the statistics: how much less than usual the user blinks in each app, and how much closer they sit.
+ *  `colours` are those for easier and harder, `all` shows every app. Without a camera there is only what it saw before, if anything. */
+export function appsCard({ camera, config }, colours, all) {
+  const { rows = [], rate, cm } = camera?.apps || {};
+  if (!config?.camera && rows.length < 2) return "";
+  const head = (small) => `<div class="desk-head"><h3>哪个应用最费眼</h3><small>${small}</small></div>`;
+  if (!config.camera_apps) {
+    return `${head("")}<div class="app-eyes-off"><span class="scene-sub">打开后，会比较你在每个应用里眨眼多少、坐得多近。只存累计数字，随时可以清除。</span><button type="button" class="btn-ghost" data-apps="open">去设置里打开</button></div>`;
+  }
+  const clear = `<button type="button" class="link-btn" data-cam="clear">清除这些数字</button>`;
+  if (rows.length < 2) return `${head("摄像头看到的")}<div class="scene-sub">每个应用用满 10 分钟才会列出来，有两个以上才能比较。${rows.length ? "现在有 1 个。" : ""}</div>${rows.length ? clear : ""}`;
+  const most = Math.max(0.25, ...rows.flatMap((r) => [Math.abs(r.less), Math.abs(r.near)]));
+  const share = (v) => `${Math.round(Math.abs(v) * 100)}%`;
+  const bar = (v, tip) => `<span class="app-eyes-bar" title="${tip}"><i class="${v > 0 ? "hard" : ""}" style="width:${((Math.abs(v) / most) * 50).toFixed(1)}%"></i></span>`;
+  const list = (all ? rows : rows.slice(0, APPS)).map((r) => `<div class="app-eyes-row">
+      <span class="app-eyes-name"><b>${own(esc(r.app.replace(/\.exe$/i, "")))}</b><span class="scene-sub">${r.minutes} 分钟</span></span>
+      ${bar(r.less, Math.abs(r.less) < 0.005 ? "和平均一样" : r.less > 0 ? `眨眼比平均少 ${share(r.less)}` : `眨眼比平均多 ${share(r.less)}`)}<span>${r.rate} 次/分</span>
+      ${r.cm ? `${bar(r.near, Math.abs(r.near) < 0.005 ? "和平均一样" : r.near > 0 ? `比平均近 ${share(r.near)}` : `比平均远 ${share(r.near)}`)}<span>${r.cm} 厘米</span>` : "<span></span><span>—</span>"}
+    </div>`).join("");
+  return `${head("最费眼的排在前面")}
+    <div class="app-eyes" style="--easy:${colours[0]};--hard:${colours[1]}">
+      <div class="app-eyes-row app-eyes-top"><span></span><span><b>眨眼</b> <span>平均 ${rate} 次/分</span></span><span><b>距离</b> <span>${cm ? `平均 ${cm} 厘米` : ""}</span></span></div>
+      ${list}
+    </div>
+    <div class="load-legend app-eyes-foot"><span><i style="background:${colours[1]}"></i>眨眼更少、坐得更近</span><span><i style="background:${colours[0]}"></i>眨眼更多、坐得更远</span><span class="scene-sub">中线是你的平均</span>
+      <span class="app-eyes-do">${rows.length > APPS ? `<button type="button" class="link-btn" data-apps="${all ? "few" : "all"}">${all ? "只看前几个" : `全部 ${rows.length} 个`}</button>` : ""}${clear}</span></div>`;
 }
 
 /** Keep what is on the page up to date, once a second. */
@@ -233,9 +252,6 @@ export function patchCamera(state) {
   const now = document.getElementById("cam-now");
   const boxes = say(state.camera?.on ? cameraStrip(state.camera) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => [n, "—", ""])).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
   if (now && now.dataset.now !== boxes) now.innerHTML = now.dataset.now = boxes;
-  const apps = document.getElementById("cam-apps");
-  const html = say(appsTable(state.camera, state.config?.camera_apps));
-  if (apps && apps.dataset.now !== html) apps.innerHTML = apps.dataset.now = html;
 }
 
 // ---- Switching ----

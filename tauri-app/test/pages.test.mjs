@@ -336,6 +336,49 @@ test("pages", opts, async (t) => {
     await healthy(page, "grounds");
   });
 
+  await t.test("the edges of the cards are not cut off at the top of a page", async () => {
+    const page = await browser.page(1280, 860);
+    for (const [view, first] of [["main", "#main-card"], ["analytics", "#view-analytics .desk-card"], ["settings", ".set-nav button"]]) {
+      await page.open(`index.html?theme=8&view=${view}`);
+      await page.run(`document.querySelector('[data-nav="${view}"]').click()`);
+      await sleep(700);
+      const [above, before] = await page.run(`(() => {
+        const s = document.querySelector(".view-scroll").getBoundingClientRect(), e = document.querySelector("${first}").getBoundingClientRect();
+        return [e.top - s.top, e.left - s.left];
+      })()`);
+      assert.ok(above >= 3 && before >= 3, `${view}: ${above} ${before}`); // the ring around a focused button
+    }
+  });
+
+  await t.test("the statistics: apps next to the average, and columns of about the same height", async () => {
+    const page = await browser.page(1640, 1100);
+    const go = `document.querySelector('[data-nav="analytics"]').click()`;
+    const apps = `[...document.querySelectorAll(".app-eyes-name b")].map((e) => e.textContent)`;
+    for (const [query, most] of [["", 150], ["camera", 150], ["camera&apps=2", 150], ["camera&apps=1", 150], ["camera&apps=0", 150]]) {
+      await page.open(`index.html?theme=4&${query}`);
+      await page.run(go);
+      await sleep(600);
+      const [left, right] = await page.run(`[...document.querySelectorAll(".analytics-col")].map((c) => [...c.children].reduce((sum, e) => sum + (e.offsetHeight && e.offsetHeight + 14), 0))`);
+      assert.ok(Math.abs(left - right) < most, `${query}: ${left} ${right}`);
+      const card = await page.run(`document.querySelector('[data-insight="apps"]').offsetHeight`);
+      assert.equal(card > 0, query !== "", "only with a camera");
+      assert.equal((await page.run(apps)).length, { camera: 6, "camera&apps=2": 2 }[query] || 0, query);
+    }
+    await page.open("index.html?theme=4&camera");
+    await page.run(go);
+    await sleep(300);
+    const bars = await page.run(`[...document.querySelectorAll(".app-eyes-row:not(.app-eyes-top)")].map((r) => [...r.querySelectorAll("i")].map((i) => (i.className ? 1 : -1) * parseFloat(i.style.width)))`);
+    assert.ok(bars[0][0] > 40 && bars[0][1] > 0 && bars.at(-1)[0] < 0, JSON.stringify(bars));
+    await page.run(`document.querySelector('[data-apps="all"]').click()`);
+    assert.equal((await page.run(apps)).length, 8);
+    await page.run(`document.querySelector('[data-apps="few"]').click()`);
+    assert.equal((await page.run(apps)).length, 6);
+    await page.run(`document.querySelector('[data-nav="settings"]').click()`);
+    await sleep(300);
+    assert.equal(await page.run(`document.querySelectorAll("#set-camera .cam-body .cam-table").length`), 0, "moved, not copied");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("the parts of the settings", async () => {
     const page = await browser.page(1240, 800);
     await page.open("index.html?theme=4&view=settings");

@@ -291,7 +291,7 @@ function buildDemoState() {
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
     dim: { amount: 0, state: "off", why: [], unknown: [], problem: "" },
-    camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: [] },
+    camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: null },
     desk: {
       theme: 4,
       vista: "",
@@ -425,14 +425,22 @@ function buildDemoState() {
   };
 }
 
+/** Made-up sums per app: minutes, blinks a minute, centimetres. `?apps=1` shows only so many. */
+function demoApps() {
+  const all = [["code.exe", 412, 11, 58], ["excel.exe", 96, 13, 55], ["chrome.exe", 655, 16, 63], ["figma.exe", 74, 17, 66], ["wechat.exe", 58, 19, 64], ["obsidian.exe", 35, 20, 65], ["potplayer.exe", 143, 21, 82], ["steam.exe", 12, 18, null]];
+  const most = new URLSearchParams(location.search).get("apps");
+  const rows = all.slice(0, most == null ? all.length : Number(most)).map(([app, minutes, rate, cm]) => ({ app, minutes, rate, cm, less: 1 - rate / 16, near: cm ? 1 - cm / 64 : 0 }));
+  return { rows, rate: rows.length ? 16 : null, cm: rows.length ? 64 : null };
+}
+
 function getDemoState() {
   if (!_demoState) {
     _demoState = buildDemoState();
     if (new URLSearchParams(globalThis.location?.search).has("camera")) { // ?camera shows made-up readings: no page of the demo opens a camera
-      Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 }, camera_edges: [] });
+      Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 }, camera_edges: [], camera_apps: true });
       _demoState.desk.widget_modules = ["camera"];
       const tip = new URLSearchParams(location.search).get("camera"); // ?camera=near and the like: with that card
-      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: true, beside: "left", usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
+      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: true, beside: "left", usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], apps: demoApps(), aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
     }
     if (new URLSearchParams(globalThis.location?.search).has("due")) _demoState.live.prompt = { key: 1, activity: "室内远眺", seconds: 70, reason: "你刚切换了窗口，离该休息还差约 1 分 20 秒，不如现在歇一会儿。", pre_due_note: true }; // ?due shows the reminder
     const dim = Number(new URLSearchParams(globalThis.location?.search).get("dim")); // ?dim=9 shows a dimmed screen
