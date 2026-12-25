@@ -25,7 +25,8 @@ struct AppState {
     bridge: Arc<Mutex<BridgeInfo>>,
     child: Arc<Mutex<Option<Child>>>,
     widget_home: Mutex<Option<WidgetHome>>,
-    widget_through: Mutex<bool>,
+    widget_through: AtomicBool, // clicks go to the game below, wherever they land
+    widget_solid: Mutex<Option<Solid>>,
     widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
     widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
 }
@@ -359,11 +360,94 @@ fn over_front_window(_win: &WebviewWindow) -> bool {
 fn widget_click_through(app: tauri::AppHandle, state: State<AppState>, on: bool) -> bool {
     let Some(win) = app.get_webview_window("widget") else { return false };
     let want = on && over_front_window(&win);
-    let mut through = state.widget_through.lock().unwrap();
-    if *through != want && win.set_ignore_cursor_events(want).is_ok() {
-        *through = want;
+    let _before = state.widget_through.swap(want, Ordering::Relaxed);
+    #[cfg(not(target_os = "windows"))] // there `watch_pointer` sees to it
+    if _before != want {
+        let _ = win.set_ignore_cursor_events(want);
     }
-    *through
+    want
+}
+
+/// Where the widget's window shows the widget and where only air, in square cells from its top left corner:
+/// '2' the widget, '0' air, '1' its buttons that appear on touching it, which count only coming from the widget.
+struct Solid {
+    cell: f64, // window pixels
+    cols: usize,
+    map: Vec<u8>,
+}
+
+impl Solid {
+    /// Is the pointer at `x`, `y` on the widget? `before`: it was a moment ago.
+    fn holds(&self, x: i32, y: i32, before: bool) -> bool {
+        if x < 0 || y < 0 {
+            return false;
+        }
+        let (col, row) = ((x as f64 / self.cell) as usize, (y as f64 / self.cell) as usize);
+        col < self.cols && matches!((self.map.get(row * self.cols + col), before), (Some(b'2'), _) | (Some(b'1'), true))
+    }
+}
+
+/// The page's map of the widget. Until the first one comes the whole window counts.
+#[tauri::command]
+fn widget_solid(state: State<AppState>, cell: f64, cols: usize, map: String) {
+    if cell.is_finite() && cell >= 1.0 && cols > 0 {
+        *state.widget_solid.lock().unwrap() = Some(Solid { cell, cols, map: map.into_bytes() });
+    }
+}
+
+/// Windows gives a click to the uppermost window, however transparent it is at that spot, unless the whole window is
+/// marked as not to be clicked. So mark it while the pointer is over the air of the widget, or a game lies below it.
+/// Nothing changes while a button is held: a drag that began on the widget stays with it, any other passes over it.
+#[cfg(target_os = "windows")]
+fn watch_pointer(app: tauri::AppHandle, hwnd: isize) {
+    use std::{ffi::c_void, thread::sleep, time::Duration};
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn GetAsyncKeyState(key: i32) -> i16;
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: *mut c_void, index: i32, value: isize) -> isize;
+    }
+    const EXSTYLE: i32 = -20;
+    const TRANSPARENT: isize = 0x20;
+    const LAYERED: isize = 0x80000; // without it the mark holds only for windows of our own
+    const NEAR: i32 = 80; // so close to the window a click may land on it before the next look
+    let hwnd = hwnd as *mut c_void;
+    let state = app.state::<AppState>();
+    let (mut on, mut told, mut last, mut still) = (false, true, [i32::MIN; 2], 0);
+    loop {
+        let (mut p, mut r) = ([0; 2], [0; 4]);
+        if unsafe { IsWindowVisible(hwnd) == 0 || GetCursorPos(&mut p) == 0 || GetWindowRect(hwnd, &mut r) == 0 } {
+            sleep(Duration::from_millis(200));
+            continue;
+        }
+        let away = (r[0] - p[0]).max(p[0] - r[2]).max(r[1] - p[1]).max(p[1] - r[3]);
+        let held = [1, 2, 4].iter().any(|&b| unsafe { GetAsyncKeyState(b) } < 0);
+        if !held {
+            let through = state.widget_through.load(Ordering::Relaxed);
+            let air = match &*state.widget_solid.lock().unwrap() {
+                Some(solid) => {
+                    on = solid.holds(p[0] - r[0], p[1] - r[1], on);
+                    !on && away < NEAR // farther away it is as ever, for a finger that comes without a pointer
+                }
+                None => false,
+            };
+            let style = unsafe { GetWindowLongPtrW(hwnd, EXSTYLE) };
+            let want = if through || air { style | TRANSPARENT | LAYERED } else { style & !TRANSPARENT };
+            if want != style {
+                unsafe { SetWindowLongPtrW(hwnd, EXSTYLE, want) };
+            }
+        }
+        if on != told {
+            told = on;
+            let _ = app.emit_to("widget", "widget-touched", on); // the page may not hear that the pointer has left
+        }
+        still = if p == last { still + 1 } else { 0 };
+        last = p;
+        sleep(Duration::from_millis(if away > 400 { 60 } else if still > 100 { 30 } else { 10 }));
+    }
 }
 
 /// Does a window cover its screen? The same rule as `State.full` in eyecare/platforms/windows/window.py: some
@@ -727,7 +811,7 @@ pub fn run() {
         }));
     }
     let app = builder
-        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: Mutex::new(false), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None) })
+        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: AtomicBool::new(false), widget_solid: Mutex::new(None), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             set_words,
@@ -736,6 +820,7 @@ pub fn run() {
             resize_widget,
             widget_start_drag,
             widget_click_through,
+            widget_solid,
             widget_full_screen,
             win_start_drag,
             win_minimize,
@@ -795,6 +880,11 @@ pub fn run() {
 
             if let Some(w) = app.get_webview_window("widget") {
                 let _ = w.set_background_color(Some(Color(0, 0, 0, 0)));
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = w.hwnd() {
+                    let (app, hwnd) = (app.handle().clone(), hwnd.0 as isize);
+                    std::thread::spawn(move || watch_pointer(app, hwnd));
+                }
             }
             if let Some(c) = app.get_webview_window("cue") {
                 let _ = c.set_background_color(Some(Color(0, 0, 0, 0)));

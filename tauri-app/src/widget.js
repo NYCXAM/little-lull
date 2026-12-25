@@ -13,6 +13,7 @@ import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
 import { shadeLike } from "./shade.js";
 import { makeSortable } from "./sortable.js";
+import { CELL, solidMap } from "./solid.js";
 import { WORLDS } from "./worlds.js";
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 
@@ -38,6 +39,7 @@ const st = {
   undo: null,
   lastPomTick: -1,
   through: false, // clicks go to the game underneath
+  solid: { sig: "", at: 0, map: "" }, // the map of the widget and the air around it that the shell was last told
   full: "", // the choice for full screen that the shell was last told
 };
 const $ = (id) => document.getElementById(id);
@@ -78,6 +80,22 @@ async function stepAside(playing) {
   if (st.inTauri && (playing || st.through)) st.through = Boolean(await tauriCall("widget_click_through", { on: playing }));
 }
 
+/** Tell the shell where the widget is and where only air, for the clicks that belong to what lies below. */
+async function traceShape() {
+  if (!st.inTauri) return;
+  const seen = st.solid;
+  const { live, desk } = st.state;
+  const boxes = [...document.querySelectorAll(".w-art, #w-pet, .attach-card, .w-edit, .widget-hover-bar")].map((e) => [e.offsetLeft, e.offsetTop, e.offsetWidth, e.offsetHeight]);
+  const sig = [st.theme, st.editing, live.paused, Boolean(live.rest), desk.widget_open, innerWidth, innerHeight, devicePixelRatio, boxes].join();
+  if (sig === seen.sig && Date.now() - seen.at < 30000) return;
+  Object.assign(seen, { sig, at: Date.now() });
+  await new Promise((r) => setTimeout(r, 120)); // what has just changed may still be moving
+  const found = seen.sig === sig && await solidMap($("widget-root"), () => new Promise((r) => setTimeout(() => r(seen.sig === sig))));
+  if (!found || seen.sig !== sig || found.map === seen.map) return;
+  seen.map = found.map;
+  tauriCall("widget_solid", { cell: CELL * devicePixelRatio, ...found });
+}
+
 /** Shown or hidden over a full-screen program: the shell is told once at the start and at each change, and sees to it. */
 function followFullScreen(choice = "show") {
   if (!st.inTauri || choice === st.full) return;
@@ -112,6 +130,7 @@ function buildStage() {
   new ResizeObserver(() => {
     drawTies();
     syncWindowSize();
+    if (st.state) traceShape();
   }).observe($("widget-stage"));
   st.sorter = makeSortable($("w-attachments"), {
     item: ".attach-card",
@@ -290,6 +309,7 @@ function render(state) {
     st.lastPomTick = desk.left;
   } else st.lastPomTick = -1;
   syncWindowSize();
+  traceShape();
   stepAside(Boolean(live.playing));
   followFullScreen(state.config?.widget_fullscreen);
 }
@@ -418,8 +438,15 @@ async function boot() {
       refresh();
     }
   });
-  window.addEventListener("resize", syncWindowSize);
+  window.addEventListener("resize", () => {
+    syncWindowSize();
+    traceShape();
+  });
   setInterval(refresh, 1000);
+  if (st.inTauri) {
+    const { listen } = await import("@tauri-apps/api/event");
+    listen("widget-touched", (ev) => $("widget-root").classList.toggle("is-left", !ev.payload));
+  }
 }
 
 boot();

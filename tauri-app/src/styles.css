@@ -1335,6 +1335,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
   z-index: 30;
 }
 .widget-root:hover .widget-hover-bar, .widget-hover-bar:focus-within { opacity: 1; }
+.widget-root.is-left:hover .widget-hover-bar:not(:focus-within) { opacity: 0; }
 .wh-btn {
   width: 26px;
   height: 26px;
