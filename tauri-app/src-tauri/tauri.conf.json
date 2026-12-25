@@ -83,5 +83,12 @@
         "installerHooks": "../../tools/installer/hooks.nsh"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUwMEM5NUFDQ0U3NjNEODIKUldTQ1BYYk9ySlVNVUJiNzlNcWN6a3JwdXdsaE93RUg0T2Z1eVNDR0VMdVIwaXlrTGtWK1IxZ2IK",
+      "endpoints": ["https://github.com/NYCXAM/little-lull/releases/latest/download/latest.json"],
+      "requireSignedVersion": true
+    }
   }
 }

@@ -80,7 +80,7 @@ Get-FileHash .\*-setup.exe
 
 界面用的是 Windows 11 自带的 Microsoft Edge WebView2。如果电脑里没有，安装时会从微软下载。
 
-**更新：** 软件不会自己检查更新。下载新的安装包直接运行，设置和统计都会保留。
+**更新：** 在**设置 → 通用 → 版本与更新**里点**检查**，有新版本就点**更新并重启**。也可以打开“自动检查新版本”，默认是关的。下载的文件要通过签名验证才会安装，设置和统计都会保留。2.0.0 还没有这个功能，请下载新的安装包直接运行一次。
 
 **卸载：** 在 Windows 设置的“应用”里卸载。默认保留设置和统计，勾选“删除应用程序数据”才会一起删掉。
 
@@ -120,13 +120,13 @@ Get-FileHash .\*-setup.exe
 
 ## 隐私
 
-- **不联网。** 软件不向外发送任何内容，没有账号、广告和使用统计。
+- **不上传。** 软件不向外发送你的任何内容，没有账号、广告和使用统计。它只为更新联网：你点了“检查”，或者打开了“自动检查新版本”（默认关闭），它才会问 GitHub 有没有新版本，点了更新才下载。和打开网页一样，GitHub 会看到你的 IP 地址。
 - **屏幕分析默认关闭。** 打开后，画面在内存里变成亮度、文字多少之类的数字，随即丢弃。不保存截图，不识别文字，不读窗口标题。
 - **摄像头默认关闭。** 画面在内存里分析后随即丢弃，距离和眨眼也不记录，只保存校准结果。如果你另外打开“哪个应用最费眼”，还会保存每个应用的累计数字，可以随时清除。
 - **键盘和鼠标**只统计次数和按键类别，不记录按了什么键。
 - **保存的内容**都在 `%LOCALAPPDATA%\AdaptiveEyeCare`：设置、待办、随手记和用眼统计。
 
-想自己核对的话：识别人脸和座位上有没有人，用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。
+想自己核对的话：识别人脸和座位上有没有人，用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。检查更新的代码在 [`update.rs`](tauri-app/src-tauri/src/update.rs)。
 
 ## 已知限制
 
@@ -168,7 +168,7 @@ cd tauri-app
 npm test
 ```
 
-**安装包。** 成品在 `local/installer/release/out`。加上 `--test` 会做一个名字不同的测试版，可以和正式版同时装。
+**安装包。** 成品在 `local/installer/release/out`：安装包和 `latest.json`，发布时两个都要传，已经装好的软件靠后者知道有新版本。正式版要用更新私钥签名，私钥不在仓库里。加上 `--test` 会做一个名字不同的测试版，不需要私钥，可以和正式版同时装。
 
 ```powershell
 py -3.13 tools/installer/build.py

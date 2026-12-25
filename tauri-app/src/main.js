@@ -35,6 +35,7 @@ import { openVista } from "./vista.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
+import { followUpdates, showUpdate, updateCard, updateClick } from "./update.js";
 
 const TASK_CHOICES = ["编程编辑", "阅读", "视频", "游戏", "其他"];
 const clockOf = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(Math.round(min) % 60).padStart(2, "0")}`;
@@ -160,6 +161,7 @@ function buildShell() {
       </nav>
 
       <div class="topbar-right">
+        <button class="pill-btn accent-soft" id="btn-update" hidden></button>
         <button class="pill-btn accent-soft" id="btn-launch-widget">桌面摆件</button>
         <button class="pill-btn" id="btn-sound-toggle" title="交互音效">🔊</button>
         <div class="win-controls" id="win-controls">
@@ -436,6 +438,10 @@ function wireStaticEvents() {
   });
 
   document.getElementById("btn-launch-widget").addEventListener("click", openWidgetWindow);
+  document.getElementById("btn-update").addEventListener("click", () => {
+    ui.setPage = "general";
+    document.querySelector('[data-nav="settings"]').click();
+  });
   document.getElementById("btn-sound-toggle").addEventListener("click", async () => {
     const res = await dispatch("desk_sound_toggle");
     const on = res?.sound ?? ui.state?.desk?.sound ?? true;
@@ -1720,6 +1726,7 @@ function renderSettingsView(state) {
           <div class="desk-head"><h3>启动</h3></div>
           ${checkField("startup", "开机时自动启动", Boolean(c.startup), state.startup_error || "安静地待在托盘，上次开着的摆件会回到原来的位置")}
         </section>
+        ${updateCard(c, checkField)}
       </div>
       <div class="set-col">
         <section class="desk-card">
@@ -1739,6 +1746,7 @@ function renderSettingsView(state) {
   renderApps(c);
   showDimming(state);
   patchCamera(state);
+  showUpdate();
   host.querySelectorAll("select").forEach((sel) => {
     sel.addEventListener("wheel", (ev) => ev.preventDefault(), { passive: false });
   });
@@ -1785,6 +1793,7 @@ function renderSettingsView(state) {
     const langBtn = ev.target.closest("[data-lang-pick]");
     if (langBtn) return chooseLang(langBtn.dataset.langPick);
     if (ev.target.closest("#btn-tour")) return startTour();
+    if (updateClick(ev)) return;
     const tab = ev.target.closest("[data-set-page]");
     if (tab) {
       if (tab.dataset.setPage === ui.setPage) return;
@@ -1915,7 +1924,7 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
@@ -2134,6 +2143,8 @@ async function boot() {
     const { listen } = await import("@tauri-apps/api/event");
     listen("widget-visible", (ev) => ui.state?.desk.widget_open !== ev.payload && dispatch("desk_widget_config", { widget_open: ev.payload }));
   }
+
+  followUpdates(() => ui.state?.config?.update_check === true);
 
   let view = params.get("view");
   let step = params.get("tour") ?? (state?.config?.toured === false ? 0 : "");

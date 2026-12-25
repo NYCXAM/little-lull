@@ -7,6 +7,7 @@ import { esc, themeId } from "./format.js";
 import { LANGS, getLang, say } from "./i18n.js";
 import { cameraClick, cameraPage } from "./camera-ui.js";
 import { MODULES, attachedModules } from "./modules.js";
+import { canUpdate } from "./update.js";
 import { GALLERY } from "./worlds.js";
 
 const pick = (key, options, now) =>
@@ -72,7 +73,8 @@ const STEPS = [
       + field("时区", `<select data-change="zone"><option value="">${sky?.local.here ? `自动（${sky.local.here}）` : "自动"}</option>${zones.map((z) => `<option value="${z.id}" ${config.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>`)
       + `<div class="tour-ticks">${tick("startup", "开机时自动启动", config.startup, "安静地待在托盘里")}
         ${tick("post_game", "打完一局游戏后建议休息", config.post_game !== false, "游戏进行中到了时间，也会在角落提醒")}
-        ${tick("pet", "显示小动物", config.pet !== false, "你坐久了它会打哈欠")}</div>`,
+        ${tick("pet", "显示小动物", config.pet !== false, "你坐久了它会打哈欠")}
+        ${canUpdate() ? tick("update_check", "自动检查新版本", config.update_check, "每天问一次 GitHub，不带使用数据。装不装由你点") : ""}</div>`,
   },
   {
     title: "准备好了",

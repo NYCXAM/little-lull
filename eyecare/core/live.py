@@ -44,7 +44,7 @@ def defaults():
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
              camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},camera_cals={},camera_edges=[],
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,widget_fullscreen="show",
-             lang="",toured=False)  # "": the interface follows the system's language
+             update_check=False,lang="",toured=False)  # "": the interface follows the system's language
     for a in c["activities"]:
         a["day"]=True
     return c

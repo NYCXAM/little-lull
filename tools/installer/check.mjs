@@ -1,20 +1,25 @@
 // Installs, starts, updates and removes the `--test` build on this computer, beside the real app and without touching it:
 //   py -3.13 tools/installer/build.py --test
 //   node tools/installer/check.mjs
+// It also updates itself from the first build to the second, which it is offered by a small server here.
 // The app is started with an empty environment, so it cannot find a Python, Node or repository of this computer.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const NAME = "歇一会 安装测试", ID = "com.adaptiveeyecare.installertest", EXE = "eyecare-installer-test.exe";
-const LOCAL = process.env.LOCALAPPDATA, DIR = join(LOCAL, NAME), WEB = join(LOCAL, ID);
+const LOCAL = process.env.LOCALAPPDATA, DIR = resolve(import.meta.dirname, "../../local/installer/test/app"), WEB = join(LOCAL, ID);
 const HOME = join(tmpdir(), "eyecare-installer-test"), DATA = join(HOME, "AdaptiveEyeCare");
 const RUN = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", ENTRY = "AdaptiveEyeCareInstallerTest";
 const UNINSTALL = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`;
 const LINKS = [join(process.env.APPDATA, "Microsoft/Windows/Start Menu/Programs", NAME + ".lnk")];
-const out = resolve(import.meta.dirname, "../../local/installer/test/out");
-const setup = join(out, readdirSync(out).find((f) => f.endsWith("-setup.exe")));
+const made = (kind) => {
+  const out = resolve(import.meta.dirname, `../../local/installer/${kind}/out`), name = readdirSync(out).find((f) => f.endsWith("-setup.exe"));
+  return { setup: join(out, name), name, told: JSON.parse(readFileSync(join(out, "latest.json"), "utf8")) };
+};
+const old = made("test"), next = made("test-next"), setup = old.setup;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, ms = 45000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { const r = await what(); if (r) return r; } return null; };
 let bad = 0;
@@ -22,9 +27,10 @@ const check = (ok, text) => { console.log(ok ? "ok  " : "FAIL", text); if (!ok) 
 const reg = (key, value) => { try { return execFileSync("reg", ["query", key, ...(value ? ["/v", value] : [])], { stdio: ["ignore", "pipe", "ignore"] }).toString(); } catch { return ""; } };
 /** Programs that run out of the installed folder. */
 const running = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command",
-  `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json @(Get-Process | Where-Object { $_.Path -and $_.Path.Contains('\\${NAME}\\') } | ForEach-Object { $_.ProcessName })`]).toString() || "[]");
+  `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${DIR}\\') } | ForEach-Object { $_.ProcessName })`]).toString() || "[]");
 
-const install = () => execFileSync(setup, ["/S"], { timeout: 100000 });
+// The folder comes last and without quotes, spaces or not: the installer takes everything after /D= as it stands.
+const install = (...args) => execFileSync(setup, ["/S", ...args], { timeout: 100000, windowsVerbatimArguments: true, argv0: `"${setup}"` });
 async function uninstall(...args) {
   execFileSync(join(DIR, "uninstall.exe"), ["/S", ...args], { env: { ...process.env, TEMP: tmpdir(), TMP: tmpdir() } }); // goes on from a copy of itself
   return until(() => !existsSync(DIR) && !reg(UNINSTALL));
@@ -58,6 +64,11 @@ async function start() {
     USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, LOCALAPPDATA: HOME, ProgramData: process.env.ProgramData,
     ProgramFiles: process.env.ProgramFiles, "ProgramFiles(x86)": process.env["ProgramFiles(x86)"] };
   spawn(join(DIR, EXE), ["--tray"], { cwd: tmpdir(), env, detached: true, stdio: "ignore" }).unref();
+  return reach();
+}
+
+/** The app that is running: its main page and its background part. */
+async function reach() {
   const page = await attach(/localhost\/(index\.html)?$/);
   if (!page) return null;
   const bridge = await until(async () => { const b = await page.run(`window.__TAURI_INTERNALS__.invoke("get_bridge")`); return b?.ready && b; });
@@ -125,7 +136,69 @@ rmSync(HOME, { recursive: true, force: true });
 mkdirSync(HOME, { recursive: true });
 const own = reg(RUN, "AdaptiveEyeCare");
 
-install();
+/** The app updating itself, first with packages it must refuse. */
+async function update(app) {
+  const asked = [], offer = { told: null, file: null };
+  const server = createServer((req, res) => {
+    asked.push(req.url);
+    const body = req.url === "/latest.json" ? offer.told && JSON.stringify(offer.told) : offer.file;
+    res.writeHead(body ? 200 : 404, { "Content-Length": body ? Buffer.byteLength(body) : 0 }).end(body ?? "");
+  }).listen(9338, "127.0.0.1");
+  const say = (command) => app.run(`window.__TAURI_INTERNALS__.invoke("${command}")`);
+  const line = () => app.run(`document.getElementById("update-line").textContent`);
+  const press = (what) => app.run(`document.querySelector('[data-update="${what}"]').click()`);
+  const settled = () => until(async () => app.run(`!document.querySelector('[data-update="check"]').disabled`), 60000);
+  const change = (told, more) => ({ ...told, ...more, platforms: { "windows-x86_64": { ...told.platforms["windows-x86_64"], ...more?.package } } });
+
+  await app.run(`document.querySelector('[data-nav="settings"]').click(); document.querySelector('[data-set-page="general"]').click()`);
+  check((await say("update_info"))?.installed && !(await app.run(`document.getElementById("cfg-update_check").checked`)), "looking for new versions by itself is off at first");
+  await sleep(1500);
+  check(!asked.length, `nothing was asked before the button was pressed: ${asked}`);
+  await press("check");
+  await settled();
+  check(asked.length === 1 && /GitHub/.test(await line()), `no answer: ${await line()}`);
+  offer.told = old.told;
+  await press("check");
+  await settled();
+  check(/最新|latest/.test(await line()), `the same version: ${await line()}`);
+
+  const package_ = readFileSync(next.setup), broken = Buffer.from(package_);
+  broken[broken.length >> 1] ^= 1;
+  const refused = async (told, file, name) => {
+    Object.assign(offer, { told, file });
+    check((await say("check_update")).found, `${name} is offered`);
+    check((await say("install_update")) === "verify" && running().length, `${name} is refused, and the app goes on`);
+  };
+  await refused(next.told, broken, "a package with one changed bit");
+  await refused(change(old.told, { version: "98.0.0" }), readFileSync(old.setup), "an old package called a new version");
+  await refused(change(next.told, { package: { signature: old.told.platforms["windows-x86_64"].signature } }), package_, "a package with another one's signature");
+
+  Object.assign(offer, { told: next.told, file: package_ });
+  await app.run(`location.reload()`); // a new page still knows
+  check(await until(() => app.run(`document.getElementById("btn-update") && !document.getElementById("btn-update").hidden`), 15000), "the title bar says that there is a new version");
+  await app.run(`document.getElementById("btn-update").click()`);
+  check(await until(async () => /99\.0\.0/.test(await line()), 5000), `found: ${await line()}`);
+  const before = readFileSync(join(DATA, "preferences.json"), "utf8");
+  await press("install");
+  let last = "";
+  const gone = await until(async () => {
+    last = (await Promise.race([line(), sleep(1000)])) ?? last; // no answer once it has ended
+    return !running().includes(EXE.replace(".exe", ""));
+  }, 30000);
+  check(gone, `the old version ends: ${last}`);
+  app.close();
+  const back = await reach();
+  const info = await back?.run(`window.__TAURI_INTERNALS__.invoke("update_info")`);
+  check(info?.version === "99.0.0", `the new version starts by itself, from the same folder: ${info?.version}`);
+  check(await back?.run(`window.__TAURI_INTERNALS__.invoke("plugin:window|is_visible", { label: "main" })`), "it shows its window, although the old one was started to the tray");
+  check(JSON.stringify(JSON.parse(readFileSync(join(DATA, "preferences.json"), "utf8"))) === JSON.stringify(JSON.parse(before)), "the settings are as they were");
+  check(reg(UNINSTALL).includes("99.0.0"), "Windows lists the new version");
+  server.close();
+  server.closeAllConnections();
+  return back;
+}
+
+install(`/D=${DIR}`);
 check(existsSync(join(DIR, EXE)) && existsSync(join(DIR, "THIRD-PARTY-NOTICES.txt")), "installed");
 check(reg(UNINSTALL).includes("DisplayVersion"), "listed among the installed apps");
 check(LINKS.every(existsSync), "start menu entry");
@@ -149,6 +222,7 @@ check(app?.bridge, "it starts again after the update");
 const later = watch(12);
 check(later.browser && !later.signin, "the browser part leaves Microsoft's sign-in library alone");
 check(!later.outside.length, `nothing connects to the outside after the second start: ${later.outside}`);
+app = await update(app);
 app?.close();
 
 execFileSync("reg", ["add", RUN, "/v", ENTRY, "/d", `"${join(DIR, EXE)}" --tray`, "/f"], { stdio: "ignore" });
@@ -156,7 +230,7 @@ check(await uninstall(), "uninstalling the running app leaves no folder behind")
 check(!LINKS.some(existsSync) && !reg(RUN, ENTRY), "no start menu or sign-in entry is left");
 check(existsSync(join(DATA, "preferences.json")), "settings stay by default");
 
-install();
+install(`/D=${DIR}`);
 check(await uninstall("/DELETEAPPDATA"), "uninstalled again");
 check(await until(() => !existsSync(DATA) && !existsSync(WEB), 10000), "settings are gone when that is chosen");
 check(reg(RUN, "AdaptiveEyeCare") === own, "the real app's sign-in entry is as before");

@@ -80,7 +80,7 @@ Get-FileHash .\*-setup.exe
 
 The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft.
 
-**Updating:** the app does not look for updates. Download the newer installer and run it; your settings and statistics stay.
+**Updating:** go to **Settings → General → Version and updates** and click **Check**, then **Update and restart** if there is a new version. "Look for new versions by itself" does the asking for you; it is off by default. A download is installed only if its signature is right, and your settings and statistics stay. Version 2.0.0 cannot do this yet: download the newer installer once and run it.
 
 **Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data.
 
@@ -120,13 +120,13 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 
 ## Privacy
 
-- **No connections.** The app sends nothing and has no account, no ads and no usage statistics.
+- **Nothing is uploaded.** The app sends nothing of yours and has no account, no ads and no usage statistics. It goes online for updates only: when you click **Check**, or have turned on "Look for new versions by itself" (off by default), it asks GitHub for the latest version, and it downloads only when you click update. GitHub sees your IP address, as it does when you open a web page.
 - **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
 - **The camera is off by default.** Pictures are analysed in memory and dropped. Distance and blinks are not recorded. Only the calibration is saved. If you separately turn on "Which app is hardest on your eyes", totals for each app are saved too, and you can clear them at any time.
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
 - **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
 
-For those who want to check: faces, and whether somebody is in the seat, are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose models ship with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json).
+For those who want to check: faces, and whether somebody is in the seat, are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose models ship with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
 
 ## Known limits
 
@@ -168,7 +168,7 @@ cd tauri-app
 npm test
 ```
 
-**Installer.** The result is in `local/installer/release/out`. With `--test` it builds a copy with another name that can be installed next to the real one.
+**Installer.** The results are in `local/installer/release/out`: the installer and `latest.json`. Both go into the release, because installed copies learn about the new version from the second. A release build is signed with the private update key, which is not in the repository. With `--test` it builds a copy with another name that needs no such key and can be installed next to the real one.
 
 ```powershell
 py -3.13 tools/installer/build.py

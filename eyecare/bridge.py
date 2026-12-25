@@ -66,7 +66,7 @@ SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
     "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
-    "auto_dim", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene",
+    "auto_dim", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200

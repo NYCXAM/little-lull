@@ -1,3 +1,5 @@
+mod update;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -799,8 +801,13 @@ pub fn run() {
     let child_for_setup = child.clone();
     let child_for_exit = child.clone();
 
+    // The check in tools/installer: this copy keeps its data apart, also when the installer starts it.
+    if option_env!("EYECARE_CHECK").is_some() {
+        std::env::set_var("LOCALAPPDATA", std::env::temp_dir().join("eyecare-installer-test"));
+    }
     // Started by Windows at sign-in: stay in the tray until asked for.
-    let quiet = std::env::args().any(|a| a == "--tray");
+    let told = |word: &str| std::env::args().any(|a| a == word);
+    let quiet = told("--tray") && !told(update::AFTER);
     let mut builder = tauri::Builder::default();
     if std::env::var_os("EYECARE_TEST").is_none() {
         // A second start only brings the running app to the front.
@@ -810,7 +817,12 @@ pub fn run() {
             }
         }));
     }
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
     let app = builder
+        .manage(update::Found::default())
         .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: AtomicBool::new(false), widget_solid: Mutex::new(None), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
@@ -834,6 +846,9 @@ pub fn run() {
             open_link,
             cover_screens,
             quit_app,
+            update::update_info,
+            update::check_update,
+            update::install_update,
         ])
         .setup(move |app| {
             spawn_bridge(bridge_for_setup.clone(), child_for_setup.clone());
