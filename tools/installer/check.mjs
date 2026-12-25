@@ -65,12 +65,25 @@ async function start() {
   return { ...page, bridge, api };
 }
 
-/** Addresses outside this computer that the app's own programs and its browser part are connected to. */
-const connections = () => execFileSync("powershell", ["-NoProfile", "-Command", `$all = Get-CimInstance Win32_Process
-  $ids = @($all | Where-Object { $_.Name -eq '${EXE}' } | ForEach-Object { $_.ProcessId })
-  do { $n = $ids.Count; $ids = @($ids + @($all | Where-Object { $ids -contains $_.ParentProcessId } | ForEach-Object { $_.ProcessId }) | Select-Object -Unique) } while ($ids.Count -gt $n)
-  Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $ids -contains $_.OwningProcess -and $_.RemoteAddress -notmatch '^(127\\.|::1$|::$|0\\.0\\.0\\.0$)' } |
-    ForEach-Object { $p = $_.OwningProcess; "$(($all | Where-Object { $_.ProcessId -eq $p }).Name) $($_.RemoteAddress):$($_.RemotePort)" }`]).toString().split(/\r?\n/).filter(Boolean);
+/** Watches the app's own programs and its browser part for `seconds`: addresses outside this computer they are connected to,
+ *  and whether the browser part has loaded Microsoft's sign-in library. That library fetches the profile of the account signed in
+ *  to Windows past every rule given to the browser part, so it must not be loaded, whether or not this computer has such an account. */
+const watch = (seconds = 0) => {
+  const lines = execFileSync("powershell", ["-NoProfile", "-Command", `$end = (Get-Date).AddSeconds(${seconds})
+  do {
+    $all = Get-CimInstance Win32_Process; $mine = @{}
+    $all | Where-Object { $_.Name -eq '${EXE}' } | ForEach-Object { $mine[[int]$_.ProcessId] = $_ }
+    do { $n = $mine.Count; $all | Where-Object { $up = $mine[[int]$_.ParentProcessId]; $up -and -not $mine[[int]$_.ProcessId] -and $_.CreationDate -ge $up.CreationDate } |
+      ForEach-Object { $mine[[int]$_.ProcessId] = $_ } } while ($mine.Count -gt $n) # a number used again belongs to an older program
+    Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $mine[[int]$_.OwningProcess] -and $_.RemoteAddress -notmatch '^(127\\.|::1$|::$|0\\.0\\.0\\.0$)' } |
+      ForEach-Object { "outside $($mine[[int]$_.OwningProcess].Name) $($_.RemoteAddress):$($_.RemotePort)" }
+    $mine.Values | Where-Object { $_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -notmatch '--type=' } | ForEach-Object { 'browser'
+      if ((Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).Modules.ModuleName -contains 'oneauth.dll') { 'signin' } }
+    Start-Sleep -Milliseconds 200
+  } while ((Get-Date) -lt $end)`]).toString().split(/\r?\n/).filter(Boolean);
+  return { outside: [...new Set(lines.filter((l) => l.startsWith("outside ")).map((l) => l.slice(8)))], browser: lines.includes("browser"), signin: lines.includes("signin") };
+};
+const connections = () => watch().outside;
 
 /** The camera window of the installed app: first the browser part's made-up camera, then a drawn face that blinks. */
 async function camera(app) {
@@ -132,6 +145,10 @@ install();
 check(await until(() => !running().length, 12000), "installing over the running app ends it, with all its parts");
 app = await start();
 check(app?.bridge, "it starts again after the update");
+// Only from the second start on, when the browser part has a folder of its own, did it load the library, two seconds in.
+const later = watch(12);
+check(later.browser && !later.signin, "the browser part leaves Microsoft's sign-in library alone");
+check(!later.outside.length, `nothing connects to the outside after the second start: ${later.outside}`);
 app?.close();
 
 execFileSync("reg", ["add", RUN, "/v", ENTRY, "/d", `"${join(DIR, EXE)}" --tray`, "/f"], { stdio: "ignore" });
