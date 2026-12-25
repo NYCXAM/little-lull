@@ -199,6 +199,9 @@ export const EN = {
   "提醒": "Reminder",
   "退出{a}": "Quit {a}",
   "显示 / 隐藏桌面摆件": "Show / hide the widget",
+  "重置摆件位置": "Reset the widget's position",
+  "找不到摆件？": "Can’t find the widget?",
+  "把它放回主屏右上角，隐藏了也会显示出来": "Puts it back in the upper right corner of the main screen, and shows it if it is hidden",
 
   // ---- Home: the picture ----
   "距离下次休息": "Until the next break",

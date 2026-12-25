@@ -31,6 +31,7 @@ struct AppState {
     widget_solid: Mutex<Option<Solid>>,
     widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
     widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
+    widget_size: Mutex<Option<PhysicalSize<u32>>>, // what its page asked for last
 }
 
 /// Where the user left the widget: its centre line and top edge, plus the corner we last set.
@@ -244,6 +245,37 @@ fn restore_place(win: &WebviewWindow) -> bool {
     seen
 }
 
+/// Put the widget into the upper right corner of the main screen.
+fn to_corner(win: &WebviewWindow) {
+    if let Ok(Some(mon)) = win.primary_monitor() {
+        let scale = mon.scale_factor();
+        let area = mon.work_area();
+        let sz = win.outer_size().unwrap_or(PhysicalSize::new(320, 276));
+        let x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32) as f64 / scale;
+        let y = (area.position.y + (36.0 * scale) as i32) as f64 / scale;
+        let _ = win.set_position(LogicalPosition::new(x, y));
+    }
+}
+
+/// For a widget that cannot be found, be it off the screens, below the taskbar, hidden or minimized: show all of it
+/// in its first place.
+#[tauri::command]
+fn reset_widget(app: tauri::AppHandle) {
+    let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
+    state.widget_tucked.lock().unwrap().take();
+    if win.is_minimized().unwrap_or(false) {
+        show_quietly(&win, true);
+    }
+    // One that was minimized may have come back as a small strip, which its page does not notice.
+    if let Some(size) = *state.widget_size.lock().unwrap() {
+        let _ = win.set_size(size);
+    }
+    *state.widget_home.lock().unwrap() = None;
+    to_corner(&win);
+    show_quietly(&win, true);
+    let _ = app.emit("widget-visible", true);
+}
+
 #[tauri::command]
 fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
     if let Some(win) = app.get_webview_window("widget") {
@@ -252,14 +284,7 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
         let want = open.unwrap_or(!cur);
         if want {
             if !cur && !restore_place(&win) {
-                if let Ok(Some(mon)) = win.primary_monitor() {
-                    let scale = mon.scale_factor();
-                    let area = mon.work_area();
-                    let sz = win.outer_size().unwrap_or(PhysicalSize::new(320, 276));
-                    let x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32) as f64 / scale;
-                    let y = (area.position.y + (36.0 * scale) as i32) as f64 / scale;
-                    let _ = win.set_position(LogicalPosition::new(x, y));
-                }
+                to_corner(&win);
             }
             let _ = win.show();
         } else {
@@ -301,6 +326,7 @@ fn resize_widget(app: tauri::AppHandle, state: State<AppState>, width: f64, heig
         at.top.min(bottom).max(area.position.y),
     );
     let _ = win.set_size(PhysicalSize::new(w, h));
+    *state.widget_size.lock().unwrap() = Some(PhysicalSize::new(w, h));
     if placed != pos {
         let _ = win.set_position(placed);
     }
@@ -823,12 +849,13 @@ pub fn run() {
     }
     let app = builder
         .manage(update::Found::default())
-        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: AtomicBool::new(false), widget_solid: Mutex::new(None), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None) })
+        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: AtomicBool::new(false), widget_solid: Mutex::new(None), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None), widget_size: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             set_words,
             open_main,
             toggle_widget,
+            reset_widget,
             resize_widget,
             widget_start_drag,
             widget_click_through,
@@ -855,10 +882,11 @@ pub fn run() {
 
             let open_i = MenuItem::with_id(app, "open", "打开主界面", true, None::<&str>)?;
             let widget_i = MenuItem::with_id(app, "widget", "显示 / 隐藏桌面摆件", true, None::<&str>)?;
+            let reset_i = MenuItem::with_id(app, "reset", "重置摆件位置", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "quit", "退出歇一会", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_i, &widget_i, &quit_i])?;
+            let menu = Menu::with_items(app, &[&open_i, &widget_i, &reset_i, &quit_i])?;
 
-            app.manage(TrayMenu(vec![open_i, widget_i, quit_i]));
+            app.manage(TrayMenu(vec![open_i, widget_i, reset_i, quit_i]));
 
             let mut tray_builder = TrayIconBuilder::with_id("main")
                 .menu(&menu)
@@ -868,6 +896,7 @@ pub fn run() {
                     "widget" => {
                         let _ = toggle_widget(app.clone(), None);
                     }
+                    "reset" => reset_widget(app.clone()),
                     "quit" => {
                         save_place(app, &mut load_place());
                         if let Some(st) = app.try_state::<AppState>() {

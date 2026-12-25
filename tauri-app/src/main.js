@@ -1652,6 +1652,10 @@ function renderSettingsView(state) {
             <div><div>有程序全屏时</div><div class="scene-sub">只管摆件所在的那块屏幕，提醒照常弹出</div></div>
             <select id="cfg-widget_fullscreen">${[["show", "一直显示"], ["hide", "隐藏摆件"]].map(([v, n]) => `<option value="${v}" ${(c.widget_fullscreen || "show") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>
+          ${ui.inTauri ? `<div class="form-row">
+            <div><div>找不到摆件？</div><div class="scene-sub">把它放回主屏右上角，隐藏了也会显示出来</div></div>
+            <button type="button" class="btn-ghost" id="btn-widget-reset">重置摆件位置</button>
+          </div>` : ""}
         </section>
       </div>
       <div class="set-col">
@@ -1837,6 +1841,7 @@ function renderSettingsView(state) {
       if (app.value.trim() && (await addOff(app.value.trim()))) app.value = "";
       return;
     }
+    if (ev.target.closest("#btn-widget-reset")) return void tauriCall("reset_widget");
     if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
     if (ev.target.closest("#btn-test-sound")) {
       previewSound();
@@ -1863,7 +1868,7 @@ function nameWindows() {
   document.title = name;
   tauriCall("set_words", {
     titles: { main: name, widget: `${name} · ${t("桌面摆件")}`, cue: `${name} · ${t("提醒")}` },
-    menu: [t("打开主界面"), t("显示 / 隐藏桌面摆件"), t("退出{a}", { a: name })],
+    menu: [t("打开主界面"), t("显示 / 隐藏桌面摆件"), t("重置摆件位置"), t("退出{a}", { a: name })],
   });
 }
 
