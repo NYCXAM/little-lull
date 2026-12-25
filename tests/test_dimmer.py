@@ -20,34 +20,40 @@ def run(d, c, seconds, **kw):
 
 class Wanted(unittest.TestCase):
     def need(self, **kw):
-        return wanted(**dict(night=False, dark=False, load=0., page=.9, monitor=.9) | kw)[0]
+        return wanted(**dict(night=False, dark=False, load=0., page=.95, monitor=.95) | kw)[0]
 
-    def test_evening_and_tiredness_add_up(self):
-        self.assertEqual(self.need(), 0)
-        self.assertEqual(self.need(load=.6), 0)
-        self.assertLess(self.need(dark=True), self.need(night=True))
-        self.assertLess(self.need(night=True), self.need(night=True, load=1.1))
-        self.assertEqual(self.need(night=True, load=2), 1)
+    def test_without_a_camera_only_a_bright_screen_in_the_evening(self):
+        for load in (0, 2):
+            self.assertEqual(self.need(load=load), 0)  # by day
+            self.assertEqual(self.need(load=load, night=True, page=.2), 0)  # a dark page
+            self.assertEqual(self.need(load=load, night=True, monitor=.3), 0)  # a monitor that is turned down
+        self.assertEqual(self.need(night=True), 1)
+        self.assertTrue(0 < self.need(dark=True) < 1)
+        steps = [self.need(night=True, page=p / 10) for p in range(11)]
+        self.assertEqual(steps, sorted(steps))
 
-    def test_dark_pages_and_dim_monitors_need_less(self):
-        self.assertLess(self.need(night=True, page=.1), .6 * self.need(night=True))
-        self.assertLess(self.need(night=True, monitor=.1), .5 * self.need(night=True))
+    def test_what_is_not_known_counts_for_little(self):
+        known = self.need(night=True)
+        self.assertTrue(0 < self.need(night=True, monitor=None) < .6 * known)
+        self.assertTrue(0 < self.need(night=True, page=None) < .6 * known)
+        self.assertTrue(0 < self.need(night=True, page=None, monitor=None) < .3 * known)
 
-    def test_a_measured_room_counts_for_more_than_the_clock(self):
-        self.assertLess(self.need(night=True, room=1), .4 * self.need(night=True))
-        steps = [self.need(dark=True, room=r / 10) for r in range(11)]
+    def test_with_a_camera_it_is_how_far_the_screen_outshines_the_room(self):
+        self.assertEqual(self.need(room=.1), 1)  # by day too
+        self.assertLess(self.need(room=1), .15)
+        self.assertLess(self.need(room=1, night=True), .3)
+        self.assertLess(self.need(room=.1, page=.3), .3)
+        for a, b in ((dict(page=.5), dict(page=.8)), (dict(monitor=.4), dict(monitor=.8))):
+            self.assertLess(self.need(room=.4, **a), self.need(room=.4, **b))
+        steps = [self.need(room=r / 10) for r in range(11)]
         self.assertEqual(steps, sorted(steps, reverse=True))
 
-    def test_without_a_lamp_it_goes_all_the_way(self):
-        for page in (None, .05, .9):  # not measured, a dark page, a white one
-            for load in (0, .8, 2):
-                for clock in ({}, dict(dark=True), dict(night=True)):
-                    for room in (0, .1, .2):
-                        self.assertEqual(self.need(page=page, load=load, room=room, monitor=.76, **clock), 1)
-
-    def test_eyes_move_it_both_ways(self):
-        self.assertGreater(self.need(load=.9, eyes=1), self.need(load=.9))
-        self.assertLess(self.need(load=.9, eyes=.3), self.need(load=.9))
+    def test_tiredness_only_adds_a_little(self):
+        self.assertEqual(self.need(load=2, eyes=1), 0)
+        part = dict(night=True, page=.6)
+        self.assertTrue(self.need(**part) < self.need(**part, load=2) <= 1.25 * self.need(**part) + .001)
+        self.assertGreater(self.need(**part, load=.9, eyes=1), self.need(**part, load=.9))
+        self.assertLess(self.need(**part, load=.9, eyes=.3), self.need(**part, load=.9))
 
 
 class Following(unittest.TestCase):
@@ -55,8 +61,10 @@ class Following(unittest.TestCase):
         self.c = defaults() | dict(auto_dim=True, dim_max=DIM_MAX)
         self.d = Dimming()
 
-    def test_comes_slowly_and_stops_at_the_limit(self):
-        steps = run(self.d, self.c, 300, page=1.)
+    def test_waits_comes_slowly_and_stops_at_the_limit(self):
+        steps = run(self.d, self.c, 110, page=1.)
+        self.assertEqual((set(steps), self.d.state, self.d.why), ({0}, "soon", []))
+        steps = run(self.d, self.c, 200, page=1.)
         self.assertLessEqual(max(b - a for a, b in zip([0] + steps, steps)), .0041)
         self.assertAlmostEqual(steps[-1], DIM_MAX / 100)
         self.assertEqual((self.d.state, self.d.why), ("on", ["night", "tired"]))
@@ -66,26 +74,56 @@ class Following(unittest.TestCase):
         run(self.d, self.c, 300, page=1.)
         self.assertEqual(run(self.d, self.c, 1, hold="full"), [0])
         self.assertEqual(self.d.state, "full")
-        self.assertAlmostEqual(run(self.d, self.c, 20)[-1], .5)
+        self.assertAlmostEqual(run(self.d, self.c, 20, page=1.)[-1], .5)
         self.assertEqual(run(self.d, self.c, 1, hold="off"), [0])
-        self.assertLess(run(self.d, self.c, 5)[-1], .03)  # switched on anew, it starts from nothing
+        self.assertEqual(run(self.d, self.c, 5)[-1], 0)  # switched on anew, it starts from nothing
 
     def test_a_lamp_that_goes_out_is_followed_within_half_a_minute(self):
         c = self.c | dict(dim_max=40)
-        evening = dict(night=False, load=.8, page=.15)
-        lit = run(self.d, c, 200, room=1., **evening)[-1]
-        self.assertTrue(0 < lit < .1, lit)
-        dark = run(self.d, c, 25, room=.1, **evening)
+        day = dict(night=False, dark=False, load=.8, page=.8)
+        self.assertEqual(run(self.d, c, 200, room=1., **day)[-1], 0)
+        dark = run(self.d, c, 25, room=.1, **day)
         self.assertAlmostEqual(dark[-1], .4)
-        self.assertLessEqual(max(b - a for a, b in zip([lit] + dark, dark)), .0201)
+        self.assertLessEqual(max(b - a for a, b in zip([0] + dark, dark)), .0201)
         self.assertEqual(self.d.why, ["room", "tired"])
-        self.assertLess(run(self.d, c, 20, room=1., **evening)[-1], .1)
+        self.assertLess(run(self.d, c, 25, room=1., **day)[-1], .01)
+
+    def show(self, *parts):
+        """What is shown while (seconds, app, page) follow each other, after a long time with a bright app."""
+        shown = run(self.d, self.c, 400, page=.95, app="bright")[-1:]
+        for seconds, app, page in parts:
+            shown += [self.d.tick(self.c, **SEEN, app=app, page=page(i) if callable(page) else page) for i in range(seconds)]
+        return shown, max(abs(b - a) for a, b in zip(shown, shown[1:]))
+
+    def test_a_film_is_followed_by_its_average_and_slowly(self):
+        shown, step = self.show((600, "bright", lambda i: (.05, .9, .3, .75)[i // 4 % 4]))
+        self.assertLessEqual(step, .0061)
+        self.assertLess(max(shown[400:]) - min(shown[400:]), .05)
+
+    def test_another_app_is_followed_sooner(self):
+        slow = self.show((25, "bright", .1))[0]
+        self.d = Dimming()
+        quick, step = self.show((25, "dark", .1))
+        self.assertGreater(slow[-1], .4)
+        self.assertLess(quick[-1], .25)
+        self.assertLessEqual(step, .0251)
+        self.assertEqual(self.show((2, "dark", .1), (30, "bright", .95))[0][1:], [.5] * 32)  # only passed through
+        flash = self.show((1, "", None), (2, "explorer.exe", .5), (25, "dark", .1))[0]
+        self.assertLess(flash[-1], .25)  # what flashes up on the way does not count as an app
 
     def test_flipping_between_light_and_dark_windows_does_not_pump(self):
-        run(self.d, self.c, 300, page=.5)
-        shown = [self.d.tick(self.c, **SEEN, page=(.9 if i // 5 % 2 else .1)) for i in range(200)][60:]
-        self.assertLess(max(shown) - min(shown), .1)
-        self.assertLess(max(abs(b - a) for a, b in zip(shown, shown[1:])), .011)  # nothing that looks like a blink
+        for every in (1, 2, 5, 10):
+            self.d = Dimming()
+            shown, step = self.show(*[(every, *(("dark", .1), ("bright", .95))[i % 2]) for i in range(300 // every)])
+            self.assertLess(max(shown[-100:]) - min(shown[-100:]), .08, every)
+            self.assertLess(max(abs(b - a) for a, b in zip(shown[60:], shown[61:])), .007, every)
+
+    def test_without_a_picture_it_falls_back_to_a_little(self):
+        run(self.d, self.c, 300, page=1.)
+        self.assertAlmostEqual(run(self.d, self.c, 10, page=None)[-1], .5)  # a moment without one changes nothing
+        blind = run(self.d, self.c, 200, page=None)[-1]
+        self.assertTrue(.1 < blind < .35, blind)
+        self.assertEqual(self.d.unknown, ["page"])
 
     def test_reading_its_own_darkened_picture_does_not_make_it_swing(self):
         for page in (.35, .7, .97):  # 256 steps of grey, darkened by us, then scaled back with the matrix's three digits
@@ -181,9 +219,11 @@ class InTheApp(unittest.TestCase):
         self.assertIs(defaults()["dim_games"], False)
 
     def test_games_full_screen_and_chosen_apps_stay_bright(self):
-        self.assertGreater(self.use("code.exe", 40)["amount"], .1)
+        self.ctrl.live.c["backlight"] = "high"
+        self.assertEqual(self.use("code.exe", 60)["state"], "soon")
+        self.assertGreater(self.use("code.exe", 140)["amount"], .1)
         self.ctrl.perform("set_app_off", dict(app="Photoshop", off=["dim"]))
-        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], problem=""))
+        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], problem=""))
         self.assertGreater(self.use("code.exe", 5)["amount"], .1)
         game = self.ctrl.live.c["apps"]["fps"][0].casefold()
         self.assertEqual(self.use(game)["state"], "full")

@@ -474,7 +474,7 @@ class HeadlessController:
         return None if level is None else level * (1 - self.dimming.shown)
 
     def _dim(self, now, ctx, exe, frame, shell_state):
-        """Darken the screen a little in the evening and when the eyes are tired."""
+        """Darken the screen while it is too bright for the evening or, with a camera, for the room."""
         m, c = self.live, self.live.c
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
         if ctx == "missing" and not self.dimming.preview:
@@ -486,7 +486,7 @@ class HeadlessController:
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            app=self.aside_exe if self.aside_part == 1 else exe, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
             self.dimmer.set(amount)
 
@@ -888,7 +888,7 @@ class HeadlessController:
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
-        self._dim(now, ctx, exe, exp_frame if self.aside_part else frame, shell_state)
+        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state)
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -1432,7 +1432,7 @@ class HeadlessController:
                     ),
                 ),
                 dim=dict(
-                    amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why,
+                    amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(

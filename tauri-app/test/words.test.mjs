@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimLine } from "../src/format.js";
+import { dimGuess, dimLine } from "../src/format.js";
 import { TIP, cameraLine } from "../src/camera-ui.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
@@ -70,11 +70,13 @@ test("why the screen is not being read", () => {
 
 test("what the dimmed screen is said to do", () => {
   const dim = { amount: 0.12, state: "on", why: ["night", "tired"], problem: "" };
-  assert.equal(dimLine(dim), "现在调暗了 12%，因为天黑了，眼睛也有点累");
+  assert.equal(dimLine(dim), "现在调暗了 12%，因为晚上画面偏亮，眼睛也有点累");
   setLang("en");
-  assert.equal(dimLine(dim), "Dimmed by 12% as it is dark outside and your eyes are a little tired");
-  for (const other of [...[["night"], ["tired"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
+  assert.equal(dimLine(dim), "Dimmed by 12% as the screen is bright for the evening and your eyes are a little tired");
+  for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
+  assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
   setLang("zh");
 });

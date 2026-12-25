@@ -1,5 +1,5 @@
 /** Text helpers and plain names shared by the main window, the widget and the reminder card. */
-import { say, t } from "./i18n.js";
+import { getLang, say, t } from "./i18n.js";
 
 export const esc = (s) =>
   String(s ?? "")
@@ -59,8 +59,14 @@ export function setHTML(el, html) {
 export function dimLine({ amount, state, why, problem }) {
   if (problem === "filter") return t("Windows 的颜色滤镜或放大镜正在用，先不调");
   if (problem) return t("这台电脑上调不了，屏幕保持原样");
-  const held = { off: "已关闭", paused: "已暂停，屏幕是原来的亮度", app: "这个应用设为不调亮度", full: "全屏中，先不调", idle: "现在不需要调暗" }[state];
-  const place = why.includes("room") ? "房间很暗" : why.includes("night") ? "天黑了" : "";
-  const cause = !place ? "眼睛有点累" : why.includes("tired") ? `${place}，眼睛也有点累` : place;
-  return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${cause}`);
+  const held = { off: "已关闭", paused: "已暂停，屏幕是原来的亮度", app: "这个应用设为不调亮度", full: "全屏中，先不调", idle: "现在不需要调暗", soon: "画面偏亮，再过一会儿会慢慢调暗" }[state];
+  const place = why.includes("room") ? "画面比房间亮" : "晚上画面偏亮";
+  return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${place}${why.includes("tired") ? "，眼睛也有点累" : ""}`);
+}
+
+/** What had to be guessed about the screen, so that it is dimmed less than it might be. */
+export function dimGuess({ state, unknown = [] }) {
+  if (state === "off" || !unknown.length) return "";
+  const what = { page: "现在没有画面读数，不知道画面有多亮", monitor: "读不到显示器的亮度，可以在「屏幕亮度」里自己选一档" };
+  return [...unknown.map((k) => what[k]), "先调得轻一些"].map((s) => t(`${s}。`)).join(getLang() === "en" ? " " : "");
 }

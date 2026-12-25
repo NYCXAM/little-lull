@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine } from "./format.js";
+import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine, dimGuess } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -1677,7 +1677,8 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "晚上或眼睛累时，慢慢调暗屏幕", Boolean(c.auto_dim), "页面越亮降得越多。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上连续看了一阵亮的画面才会调，白天不调。开了摄像头，就看画面比房间亮多少。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          <div class="scene-sub" id="dim-guess" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
             ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
@@ -1990,7 +1991,12 @@ function renderApps(c) {
 /** One line on what the screen is doing, kept up to date while the settings are open. */
 function showDimming(state) {
   const line = document.getElementById("dim-now");
-  if (line && state.dim) line.textContent = dimLine(state.dim);
+  if (line && state.dim) {
+    line.textContent = dimLine(state.dim);
+    const guess = document.getElementById("dim-guess");
+    guess.textContent = dimGuess(state.dim);
+    guess.hidden = !guess.textContent;
+  }
 }
 
 const RESETS = {
