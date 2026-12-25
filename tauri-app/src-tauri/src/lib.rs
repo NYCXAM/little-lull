@@ -13,8 +13,10 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     window::Color,
-    Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+#[cfg(not(target_os = "macos"))]
+use tauri::LogicalPosition;
 #[cfg(not(target_os = "macos"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 #[cfg(target_os = "macos")]
@@ -689,6 +691,25 @@ fn restore_place(win: &WebviewWindow) -> bool {
 }
 
 /// Put the widget into the upper right corner of the main screen.
+#[cfg(target_os = "macos")]
+fn to_corner(win: &WebviewWindow) {
+    if let Ok(Some(mon)) = win.primary_monitor() {
+        let scale = mon.scale_factor();
+        let area = mon.work_area();
+        let sz = win
+            .outer_size()
+            .unwrap_or(PhysicalSize::new((320.0 * scale) as u32, (276.0 * scale) as u32));
+        let max_x = (area.position.x + area.size.width as i32 - sz.width as i32).max(area.position.x);
+        let max_y = (area.position.y + area.size.height as i32 - sz.height as i32).max(area.position.y);
+        let px_x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32)
+            .clamp(area.position.x, max_x);
+        let px_y = (area.position.y + (36.0 * scale) as i32).clamp(area.position.y, max_y);
+        let _ = win.set_position(PhysicalPosition::new(px_x, px_y));
+    }
+}
+
+/// Put the widget into the upper right corner of the main screen.
+#[cfg(not(target_os = "macos"))]
 fn to_corner(win: &WebviewWindow) {
     if let Ok(Some(mon)) = win.primary_monitor() {
         let scale = mon.scale_factor();
@@ -704,19 +725,56 @@ fn to_corner(win: &WebviewWindow) {
 /// in its first place.
 #[tauri::command]
 fn reset_widget(app: tauri::AppHandle) {
-    let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
-    state.widget_tucked.lock().unwrap().take();
-    if win.is_minimized().unwrap_or(false) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let (Some(win), state) = (app_clone.get_webview_window("widget"), app_clone.state::<AppState>()) else { return };
+            state.widget_tucked.lock().unwrap().take();
+            if win.is_minimized().unwrap_or(false) {
+                let was_active = NSRunningApplication::currentApplication().isActive();
+                let _ = win.unminimize();
+                if !was_active {
+                    if let Some(mtm) = MainThreadMarker::new() {
+                        NSApplication::sharedApplication(mtm).deactivate();
+                    }
+                }
+            }
+            if let Some(size) = *state.widget_size.lock().unwrap() {
+                let _ = win.set_size(size);
+            }
+            *state.widget_home.lock().unwrap() = None;
+            to_corner(&win);
+            let hide = state.widget_hides.load(Ordering::Relaxed);
+            configure_mac_widget(&win, hide);
+            if let Ok(ptr) = win.ns_window() {
+                unsafe {
+                    (&*(ptr as *const NSWindow)).orderFrontRegardless();
+                }
+            } else {
+                let _ = win.show();
+            }
+            let _ = step_mac_pointer(&app_clone);
+            let _ = app_clone.emit("widget-visible", true);
+        });
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
+        state.widget_tucked.lock().unwrap().take();
+        if win.is_minimized().unwrap_or(false) {
+            show_quietly(&win, true);
+        }
+        // One that was minimized may have come back as a small strip, which its page does not notice.
+        if let Some(size) = *state.widget_size.lock().unwrap() {
+            let _ = win.set_size(size);
+        }
+        *state.widget_home.lock().unwrap() = None;
+        to_corner(&win);
         show_quietly(&win, true);
+        let _ = app.emit("widget-visible", true);
     }
-    // One that was minimized may have come back as a small strip, which its page does not notice.
-    if let Some(size) = *state.widget_size.lock().unwrap() {
-        let _ = win.set_size(size);
-    }
-    *state.widget_home.lock().unwrap() = None;
-    to_corner(&win);
-    show_quietly(&win, true);
-    let _ = app.emit("widget-visible", true);
 }
 
 #[tauri::command]
