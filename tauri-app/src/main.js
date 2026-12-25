@@ -1436,7 +1436,7 @@ function renderAnalyticsView(state) {
   renderInsights(state);
   // Not while somebody reads: only for another width, or when a card has come, gone or grown by several lines.
   const { timing_rows: moments = [], scenes = {}, checkin } = state.analytics;
-  const { rows = [] } = (state.config.camera && state.config.camera_apps && state.camera?.apps) || {};
+  const { rows = [] } = state.camera?.apps || {};
   const shape = [host.clientWidth, state.config.camera, rows.length > 1 && Math.min(rows.length, 6), checkin?.count > 0, moments.length, Object.keys(scenes).length >> 2].join();
   if (shape !== ui.columns) {
     ui.columns = shape;

@@ -219,14 +219,14 @@ export function cameraStrip(cam) {
 
 const APPS = 6; // so many before the rest is asked for
 /** A card of the statistics: how much less than usual the user blinks in each app, and how much closer they sit.
- *  `colours` are those for easier and harder, `all` shows every app. Nothing without a camera. */
+ *  `colours` are those for easier and harder, `all` shows every app. Without a camera there is only what it saw before, if anything. */
 export function appsCard({ camera, config }, colours, all) {
-  if (!config?.camera) return "";
+  const { rows = [], rate, cm } = camera?.apps || {};
+  if (!config?.camera && rows.length < 2) return "";
   const head = (small) => `<div class="desk-head"><h3>哪个应用最费眼</h3><small>${small}</small></div>`;
   if (!config.camera_apps) {
     return `${head("")}<div class="app-eyes-off"><span class="scene-sub">打开后，会比较你在每个应用里眨眼多少、坐得多近。只存累计数字，随时可以清除。</span><button type="button" class="btn-ghost" data-apps="open">去设置里打开</button></div>`;
   }
-  const { rows = [], rate, cm } = camera?.apps || {};
   const clear = `<button type="button" class="link-btn" data-cam="clear">清除这些数字</button>`;
   if (rows.length < 2) return `${head("摄像头看到的")}<div class="scene-sub">每个应用用满 10 分钟才会列出来，有两个以上才能比较。${rows.length ? "现在有 1 个。" : ""}</div>${rows.length ? clear : ""}`;
   const most = Math.max(0.25, ...rows.flatMap((r) => [Math.abs(r.less), Math.abs(r.near)]));
