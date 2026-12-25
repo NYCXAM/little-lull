@@ -37,6 +37,7 @@ const st = {
   undo: null,
   lastPomTick: -1,
   through: false, // clicks go to the game underneath
+  full: "", // the choice for full screen that the shell was last told
 };
 const $ = (id) => document.getElementById(id);
 const cardZoom = (scale) => 0.5 + 0.5 * scale; // text shrinks more slowly than the drawing
@@ -71,6 +72,13 @@ async function syncWindowSize() {
 /** Over a game in front the widget is only to be looked at: a click that lands on it belongs to the game. */
 async function stepAside(playing) {
   if (st.inTauri && (playing || st.through)) st.through = Boolean(await tauriCall("widget_click_through", { on: playing }));
+}
+
+/** Shown or hidden over a full-screen program: the shell is told once at the start and at each change, and sees to it. */
+function followFullScreen(choice = "show") {
+  if (!st.inTauri || choice === st.full) return;
+  st.full = choice;
+  tauriCall("widget_full_screen", { hide: choice === "hide" });
 }
 
 async function dispatch(action, payload = {}) {
@@ -279,6 +287,7 @@ function render(state) {
   } else st.lastPomTick = -1;
   syncWindowSize();
   stepAside(Boolean(live.playing));
+  followFullScreen(state.config?.widget_fullscreen);
 }
 
 const setModules = (widget_modules) => {

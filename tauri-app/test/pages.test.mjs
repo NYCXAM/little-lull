@@ -301,13 +301,16 @@ test("pages", opts, async (t) => {
     // Nothing to press: a switch, and a run of clicks on a stepper both last.
     await page.run(`(() => {
       document.getElementById("cfg-pet").click();
+      const full = document.getElementById("cfg-widget_fullscreen");
+      full.value = "hide";
+      full.dispatchEvent(new Event("change", { bubbles: true }));
       for (let i = 0; i < 3; i++) document.querySelector('[data-step="adaptive_min"][data-delta="5"]').click();
     })()`);
     await sleep(600);
     await nav("main");
     await nav("settings");
     await sleep(150);
-    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value]`), [false, "45"]);
+    assert.deepEqual(await page.run(`[document.getElementById("cfg-pet").checked, document.getElementById("cfg-adaptive_min").value, document.getElementById("cfg-widget_fullscreen").value]`), [false, "45", "hide"]);
     // One app's own switches: starts with nothing off, each switch by itself, adding it twice changes nothing
     const offs = `[...document.querySelectorAll("[data-off-of]")].map((e) => [e.dataset.offOf, ...[...e.querySelectorAll("[aria-pressed=true]")].map((b) => b.dataset.offSwitch)])`;
     const add = (name) => page.run(`(() => { document.getElementById("off-app").value = "${name}"; document.getElementById("btn-off-add").click(); })()`);

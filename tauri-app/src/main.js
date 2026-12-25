@@ -1638,6 +1638,13 @@ function renderSettingsView(state) {
             <select id="cfg-zone"><option value="">${state.sky?.local.here ? `自动（${state.sky.local.here}）` : "自动"}</option>${(state.zones || []).map((z) => `<option value="${z.id}" ${c.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>
           </div>
         </section>
+        <section class="desk-card">
+          <div class="desk-head"><h3>桌面摆件</h3></div>
+          <div class="form-row">
+            <div><div>有程序全屏时</div><div class="scene-sub">只管摆件所在的那块屏幕，提醒照常弹出</div></div>
+            <select id="cfg-widget_fullscreen">${[["show", "一直显示"], ["hide", "隐藏摆件"]].map(([v, n]) => `<option value="${v}" ${(c.widget_fullscreen || "show") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+          </div>
+        </section>
       </div>
       <div class="set-col">
         <section class="desk-card">
@@ -1909,7 +1916,7 @@ function settingsOnPage() {
   const target = num("adaptive_min") * 60;
   return {
     ...Object.fromEntries(checks.map((k) => [k, el(k).checked])),
-    ...Object.fromEntries(["strategy", "pom_remind", "zone", "backlight"].map((k) => [k, el(k).value])),
+    ...Object.fromEntries(["strategy", "pom_remind", "zone", "backlight", "widget_fullscreen"].map((k) => [k, el(k).value])),
     ...Object.fromEntries(["max_break_s", "effective_break_s", "visual_percent", "volume", "dim_max", "near_cm"].map((k) => [k, num(k)])),
     fps: Number(el("fps").value),
     adaptive_s: target,

@@ -36,6 +36,7 @@ def validate(c):
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
+    if c.get("widget_fullscreen","show") not in ("show","hide"):raise ValueError("widget_fullscreen")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
     if c.get("fps",60) not in (30,60,120):raise ValueError("fps")
     if c.get("lang","") not in ("","zh","en"):raise ValueError("lang")

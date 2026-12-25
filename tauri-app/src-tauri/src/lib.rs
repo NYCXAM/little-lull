@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -23,6 +26,8 @@ struct AppState {
     child: Arc<Mutex<Option<Child>>>,
     widget_home: Mutex<Option<WidgetHome>>,
     widget_through: Mutex<bool>,
+    widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
+    widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
 }
 
 /// Where the user left the widget: its centre line and top edge, plus the corner we last set.
@@ -239,7 +244,8 @@ fn restore_place(win: &WebviewWindow) -> bool {
 #[tauri::command]
 fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
     if let Some(win) = app.get_webview_window("widget") {
-        let cur = win.is_visible().unwrap_or(false);
+        let tucked = app.state::<AppState>().widget_tucked.lock().unwrap().take().is_some();
+        let cur = tucked || win.is_visible().unwrap_or(false);
         let want = open.unwrap_or(!cur);
         if want {
             if !cur && !restore_place(&win) {
@@ -360,6 +366,87 @@ fn widget_click_through(app: tauri::AppHandle, state: State<AppState>, on: bool)
     *through
 }
 
+/// Does a window cover its screen? The same rule as `State.full` in eyecare/platforms/windows/window.py: some
+/// games overshoot the screen by their hidden frame, and so does any maximised window, which is not full screen.
+#[cfg(target_os = "windows")]
+fn covers(window: [i32; 4], screen: [i32; 4], maximised: bool) -> bool {
+    window == screen
+        || !maximised && window[0] <= screen[0] && window[1] <= screen[1] && window[2] >= screen[2] && window[3] >= screen[3]
+}
+
+/// The window that has the widget's screen to itself. `before` is the one found last time: it still counts
+/// while the user works on another screen.
+#[cfg(target_os = "windows")]
+fn full_screen_window(win: &WebviewWindow, before: Option<isize>) -> Option<isize> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Info {
+        size: u32,
+        screen: [i32; 4],
+        work: [i32; 4],
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut c_void;
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut [i32; 4]) -> i32;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, process: *mut u32) -> u32;
+        fn GetClassNameW(hwnd: *mut c_void, name: *mut u16, room: i32) -> i32;
+        fn MonitorFromWindow(hwnd: *mut c_void, otherwise: u32) -> *mut c_void;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut Info) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn IsZoomed(hwnd: *mut c_void) -> i32;
+    }
+    const NEAREST: u32 = 2;
+    let monitor = unsafe { MonitorFromWindow(win.hwnd().ok()?.0, NEAREST) };
+    let here = |hwnd: *mut c_void| unsafe { MonitorFromWindow(hwnd, 0) } == monitor;
+    let full = |hwnd: *mut c_void| unsafe {
+        let mut info = Info { size: std::mem::size_of::<Info>() as u32, screen: [0; 4], work: [0; 4], flags: 0 };
+        let (mut rect, mut process, mut name) = ([0; 4], 0, [0u16; 16]);
+        if !here(hwnd) || IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || GetWindowRect(hwnd, &mut rect) == 0
+            || GetMonitorInfoW(monitor, &mut info) == 0
+        {
+            return false;
+        }
+        GetWindowThreadProcessId(hwnd, &mut process);
+        let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+        let desktop = matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW");
+        !desktop && process != std::process::id() && covers(rect, info.screen, IsZoomed(hwnd) != 0)
+    };
+    let front = unsafe { GetForegroundWindow() };
+    if !front.is_null() && full(front) {
+        return Some(front as isize);
+    }
+    before.filter(|&b| (front.is_null() || !here(front)) && full(b as *mut c_void))
+}
+
+/// Hide or show the widget as the choice for full screen and the window in front ask for. Main thread only.
+#[cfg(target_os = "windows")]
+fn tuck_widget(app: &tauri::AppHandle) {
+    let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
+    let before = *state.widget_tucked.lock().unwrap();
+    if before.is_none() && !win.is_visible().unwrap_or(false) {
+        return; // the user has put it away
+    }
+    let now = if state.widget_hides.load(Ordering::Relaxed) { full_screen_window(&win, before) } else { None };
+    *state.widget_tucked.lock().unwrap() = now;
+    if now.is_some() != before.is_some() {
+        show_quietly(&win, now.is_none());
+    }
+}
+
+/// Apply the setting `widget_fullscreen`: `hide` keeps the widget out of sight while a program has its screen to
+/// itself, otherwise it shows there as anywhere else. Called by the widget's page at the start and at each change.
+#[tauri::command]
+fn widget_full_screen(app: tauri::AppHandle, state: State<AppState>, hide: bool) {
+    state.widget_hides.store(hide, Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    tuck_widget(&app);
+    #[cfg(not(target_os = "windows"))]
+    let _ = app;
+}
+
 #[tauri::command]
 fn win_start_drag(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -415,10 +502,10 @@ fn place_cue(win: &WebviewWindow, width: f64, height: f64, ratio: f64) {
     }
 }
 
-/// Show or hide the reminder without activating it. The toolkit's own show() makes the window
+/// Show or hide the reminder or the widget without activating it. The toolkit's own show() makes the window
 /// active, which would take the keyboard away from whatever the user is doing.
 #[cfg(target_os = "windows")]
-fn set_cue_visible(win: &WebviewWindow, show: bool) {
+fn show_quietly(win: &WebviewWindow, show: bool) {
     #[link(name = "user32")]
     extern "system" {
         fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
@@ -438,7 +525,7 @@ fn set_cue_visible(win: &WebviewWindow, show: bool) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn set_cue_visible(win: &WebviewWindow, show: bool) {
+fn show_quietly(win: &WebviewWindow, show: bool) {
     let _ = if show { win.show() } else { win.hide() };
 }
 
@@ -451,7 +538,7 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
                 place_cue(&win, w, h, r);
             }
         }
-        set_cue_visible(&win, show);
+        show_quietly(&win, show);
     }
 }
 
@@ -606,7 +693,7 @@ pub fn run() {
         }));
     }
     let app = builder
-        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: Mutex::new(false) })
+        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: Mutex::new(false), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             set_words,
@@ -615,6 +702,7 @@ pub fn run() {
             resize_widget,
             widget_start_drag,
             widget_click_through,
+            widget_full_screen,
             win_start_drag,
             win_minimize,
             win_toggle_maximize,
@@ -690,6 +778,17 @@ pub fn run() {
                     let _ = main_win.show();
                     let _ = main_win.set_focus();
                 }
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if handle.state::<AppState>().widget_hides.load(Ordering::Relaxed) {
+                        let app = handle.clone();
+                        let _ = handle.run_on_main_thread(move || tuck_widget(&app));
+                    }
+                });
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
