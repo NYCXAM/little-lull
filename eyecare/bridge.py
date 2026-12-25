@@ -151,6 +151,7 @@ class HeadlessController:
         self.probe_down = False
         self.game_kind = GameKind()
         self.play = PlayOrWatch()
+        self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
         self.dimming = Dimming()
@@ -772,6 +773,10 @@ class HeadlessController:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
             ctx = "immersive"
+        if ctx in GAMES:
+            self.playing = True
+        elif before == exe:  # not in the middle of a change of windows
+            self.playing = False
 
         frame = self.signals.frame
         night = (now.hour - m.c["night_start"]) % 24 < (m.c["night_end"] - m.c["night_start"]) % 24
@@ -1376,6 +1381,7 @@ class HeadlessController:
                     focus_left=m.focus_left,
                     paused=m.paused,
                     enabled=self.enabled(),
+                    playing=self.playing,
                     rest=rest_info,
                     prompt=prompt_info,
                     pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),

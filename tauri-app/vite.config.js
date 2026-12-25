@@ -2,11 +2,12 @@ import { defineConfig } from "vite";
 import { resolve } from "path";
 import { cpSync, createReadStream, existsSync } from "fs";
 
-// The camera is only in the desktop app: the pages on the website carry neither its windows nor the 17 MB it needs.
+// The camera is only in the desktop app: the pages on the website carry neither its windows nor the 22 MB it needs.
 const desktop = Boolean(process.env.TAURI_ENV_PLATFORM);
 const wasm = resolve(__dirname, "node_modules/@mediapipe/tasks-vision/wasm");
 const parts = {
   "face/face_landmarker.task": resolve(__dirname, "face/face_landmarker.task"),
+  "face/efficientdet_lite0.tflite": resolve(__dirname, "face/efficientdet_lite0.tflite"),
   ...Object.fromEntries(["js", "wasm"].map((x) => [`face/wasm/vision_wasm_internal.${x}`, resolve(wasm, `vision_wasm_internal.${x}`)])),
 };
 const faceParts = {

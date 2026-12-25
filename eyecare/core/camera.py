@@ -13,6 +13,8 @@ STALE_S = 5  # no report for this long: carry on without the camera
 AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
 ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
 LIT = 60  # brightness of a lit room at the fixed exposure, at most: calibrated by day, an evening with the lamps on is not a dark room
+BACK = 3  # somebody without a face found this many times in a row is back at the desk, one mistake is not
+SAT_S = 10  # somebody was found this lately: still there, though the last looks may have missed
 SLOW_S = 10  # the camera sends too few pictures to count blinks for this long: say so
 PAN_S = 5  # the whole picture shifted this close to losing the face: the screen was tilted, nobody left
 STATUE_S = 90  # a face that has not blinked for this long, from somebody who does: a chair or a picture taken for one
@@ -73,11 +75,14 @@ class Camera:
     def clear(self):
         """Nothing is known, as after switching the camera off."""
         self.now, self.at = {}, None
-        self.presence = ""  # here, head (somebody there, no face in the picture), away, or "" when unknown
+        self.presence = ""  # here, body (somebody sits there, the face is not to be seen), head (maybe somebody), away, or "" when unknown
         self.seen = self.unseen = self.still = self.facing = 0
         self.alone = 0  # seconds without a face since the last input
         self.lifeless = 0.  # seconds a face was looked at without one blink
         self.stirred = self.touched = 0  # seconds in this absence that something moved, or that the hands were at work
+        self.bodies = 0  # times in a row that somebody was found without a face
+        self.bent = 0  # and how often in this absence
+        self.sat = 10**6  # seconds since the last time
         self.panned = 10**6  # seconds since the whole picture shifted
         self.tilted = False  # the face was lost while it did, so an empty picture says nothing about the chair
         self.away_s = 0  # how long the chair has been empty
@@ -107,6 +112,7 @@ class Camera:
             cm=_number(d.get("cm"), 15, 200), luma=_number(d.get("luma"), 0, 255), room=_number(d.get("room"), 0, 255),
             side=d["side"] if d.get("side") in SIDES else "main", dark=d.get("dark") is True, slow=d.get("slow") is True,
             pan=d.get("pan") is True or left.get("pan", False),
+            person=d["person"] if type(d.get("person")) is bool else left.get("person"),
         )
         if self.now["room"] is None:
             self.now["room"] = left.get("room")
@@ -167,7 +173,7 @@ class Camera:
         self._light(r, cal, shining, monitor)
         self.parts = self._parts(shining) if here else {}
         r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
-        r["room"], r["pan"] = None, False
+        r["room"], r["pan"], r["person"] = None, False, None
         if self.testing or not c["camera_tips"]:
             self.held.clear()
         else:
@@ -176,7 +182,13 @@ class Camera:
     def _look(self, r, active):
         face = r["face"] >= .3
         self.panned = 0 if r["pan"] else self.panned + 1
-        if active or r["blinks"]:
+        if r["person"] is not None:  # looked for every other second, and only while the face says too little
+            self.bodies = self.bodies + 1 if r["person"] else 0
+        elif face:
+            self.bodies = 0
+        there = bool(r["person"]) and (self.presence != "away" or self.bodies >= BACK)
+        self.sat = 0 if there else self.sat + 1
+        if active or r["blinks"] or there:  # eyes on something further down hardly show a blink
             self.lifeless = 0.
         elif face:
             self.lifeless += r["eyes"]
@@ -186,33 +198,35 @@ class Camera:
         self.facing = self.facing + 1 if face and not statue else 0
         if self.facing and (self.unseen < 3 or self.facing >= 2):  # one second of a face in an empty chair is a mistake
             if self.unseen >= AWAY_S:
-                why = "away" if self.away_s else "hands" if self.touched >= self.stirred else "moving"
+                why = "away" if self.away_s else "body" if self.bent >= 5 else "hands" if self.touched >= self.stirred else "moving"
                 self.gap = dict(seconds=self.away_s or self.unseen, why=why, t=self.t)
             self.presence = "here"
             self.tilted = False
-            self.unseen = self.still = self.alone = self.stirred = self.touched = self.away_s = 0
+            self.unseen = self.still = self.alone = self.stirred = self.touched = self.bent = self.away_s = 0
             self.seen += 1
             return
         self.unseen += 1
         if self.unseen <= PAN_S and self.panned <= PAN_S:
             self.tilted = True
-        self.alone = 0 if active else self.alone + 1
+        self.alone = 0 if active or there else self.alone + 1
         self.touched += bool(active)
+        self.bent += there
         self.stirred += r["moving"] >= .02 and not active
         if self.seen < 5 or r["luma"] is not None and r["luma"] < 2:
             self.presence = ""  # never saw a face, or the lens is covered: no reason to think that anybody left
             return
-        if active or r["moving"] >= .02 and self.presence != "away":  # somebody walking past an empty chair is not a return
-            self.still = 0 if active else max(0, self.still - 4)  # a flicker now and then does not fill an empty chair
+        if active or there or r["moving"] >= .02 and self.presence != "away":  # somebody walking past an empty chair is not a return
+            self.still = 0 if active or there else max(0, self.still - 4)  # a flicker now and then does not fill an empty chair
         else:
             self.still += 1
+        sitting = "body" if self.sat < SAT_S else "head"
         if self.tilted:  # the usual rule about hands and time decides, as without a camera
-            self.presence = "head" if self.unseen >= AWAY_S else self.presence
+            self.presence = sitting if self.unseen >= AWAY_S else self.presence
         elif self.still >= AWAY_S or self.alone >= ALONE_S or statue:
             self.away_s = self.away_s + 1 if self.presence == "away" else self.alone + round(self.lifeless)
             self.presence = "away"
-        elif self.unseen >= AWAY_S and (self.presence != "away" or active):
-            self.presence = "head"
+        elif self.unseen >= AWAY_S and (self.presence != "away" or active or there):
+            self.presence = sitting
 
     def _light(self, r, cal, shining, monitor):
         if r["room"] is not None and cal.get("white", 0) > cal.get("black", 0):
@@ -269,7 +283,7 @@ class Camera:
         font = leaning and small and told >= TIPS["font"][1]
         new = "k" not in cal and not cal.get("asked")
         now = dict(font=font, near=near and not font and told >= AFTER_FONT, head=self.presence == "head",
-                   lamp=self.presence in ("here", "head") and lit is not None and lit < .3 and shining >= .1,
+                   lamp=self.presence in ("here", "body", "head") and lit is not None and lit < .3 and shining >= .1,
                    lens=here and new and bool(c["camera_cals"]), cal=here and new and not c["camera_cals"])
         for kind, on in now.items():
             self.held[kind] = self.held.get(kind, 0) + 1 if on else max(0, self.held.get(kind, 0) - 3)

@@ -436,6 +436,24 @@ test("pages", opts, async (t) => {
     }
   });
 
+  await t.test("during a break the widget counts the break", async () => {
+    const page = await browser.page(420, 520);
+    const shown = `[...document.querySelectorAll("[data-slot=time], [data-slot=meta]")].map((n) => n.textContent)`;
+    for (const theme of THEMES) {
+      await page.open(`widget.html?theme=${theme}`);
+      const before = await page.run(shown);
+      await page.run(`document.querySelector("[data-wact=start_rest]").dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+      await sleep(150);
+      const [time, meta] = await page.run(shown);
+      assert.match(time, /^0[0-2]:[0-5]\d$/, `${theme}: ${before} became ${time}`);
+      assert.equal(meta, "正在休息", String(theme));
+      if (theme) continue;
+      await sleep(2100);
+      assert.notEqual((await page.run(shown))[0], time, "it runs");
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("a break brings its countdown into view from anywhere", async () => {
     const page = await browser.page(1100, 560);
     const seen = `(() => { const r = document.querySelector(".rest-clock")?.getBoundingClientRect(); return Boolean(r?.width) && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className === "rest-clock"; })()`;

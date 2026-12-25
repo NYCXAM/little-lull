@@ -8,13 +8,13 @@ import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, o
 import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
-import { fmtClock, themeId } from "./format.js";
+import { themeId } from "./format.js";
 import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
 import { shadeLike } from "./shade.js";
 import { makeSortable } from "./sortable.js";
 import { WORLDS } from "./worlds.js";
-import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
+import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 
 const MIN_PCT = 42; // half of the old small size; the same range as SCALE_RANGE in workspace.py
 const MAX_PCT = 116; // the old large size
@@ -36,6 +36,7 @@ const st = {
   sorter: null,
   undo: null,
   lastPomTick: -1,
+  through: false, // clicks go to the game underneath
 };
 const $ = (id) => document.getElementById(id);
 const cardZoom = (scale) => 0.5 + 0.5 * scale; // text shrinks more slowly than the drawing
@@ -65,6 +66,11 @@ async function syncWindowSize() {
     st.maxHeight = max;
     syncWindowSize();
   }
+}
+
+/** Over a game in front the widget is only to be looked at: a click that lands on it belongs to the game. */
+async function stepAside(playing) {
+  if (st.inTauri && (playing || st.through)) st.through = Boolean(await tauriCall("widget_click_through", { on: playing }));
 }
 
 async function dispatch(action, payload = {}) {
@@ -248,15 +254,7 @@ function render(state) {
   setAudioEnabled(desk.sound !== false);
   $("widget-stage").classList.toggle("paused", live.paused);
 
-  const art = {
-    timeStr: fmtClock(live.estimate),
-    staminaPct: live.stamina.stamina_pct,
-    task: live.coarse_task,
-    scene: live.scene,
-    domDim: live.stamina.dominant_dim,
-    paused: live.paused,
-    resting: Boolean(live.rest),
-  };
+  const art = artOf(live);
   if (st.theme !== theme) {
     st.theme = theme;
     $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
@@ -280,6 +278,7 @@ function render(state) {
     st.lastPomTick = desk.left;
   } else st.lastPomTick = -1;
   syncWindowSize();
+  stepAside(Boolean(live.playing));
 }
 
 const setModules = (widget_modules) => {

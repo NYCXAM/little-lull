@@ -121,7 +121,7 @@ let app = await start();
 check(app?.bridge, "the program starts and its background part answers");
 check((await app.api("state")) && (await until(() => app.run(`Boolean(document.querySelector(".hero-svg, .sculpt-svg"))`), 10000)), "the main page is drawn");
 const size = (path) => app.run(`fetch("/${path}").then((r) => r.arrayBuffer()).then((b) => b.byteLength)`);
-check((await size("face/face_landmarker.task")) > 1e6 && (await size("face/wasm/vision_wasm_internal.wasm")) > 1e6, "the camera's model and program are inside");
+check((await size("face/face_landmarker.task")) > 1e6 && (await size("face/efficientdet_lite0.tflite")) > 1e6 && (await size("face/wasm/vision_wasm_internal.wasm")) > 1e6, "the camera's models and program are inside");
 await app.api("action", { action: "toggle_capture", payload: {} });
 check(await until(() => running().includes("capture"), 8000), "the screen helper starts");
 check(existsSync(DATA) && readdirSync(DATA).length, `settings are kept in the data folder: ${readdirSync(DATA)}`);

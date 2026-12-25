@@ -126,7 +126,7 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
 - **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
 
-For those who want to check: faces are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose model ships with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json).
+For those who want to check: faces, and whether somebody is in the seat, are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose models ship with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json).
 
 ## Known limits
 

@@ -43,6 +43,16 @@ async function watched(path) {
   return { page, outside };
 }
 
+test("without a face somebody is looked for, and nobody is found in an empty picture", { skip: !hasBrowser }, async () => {
+  const { page, outside } = await watched("eye.html");
+  const told = async (what) => { for (let i = 0; i < 100; i++) { await sleep(200); if (await page.run(`(window.told ?? []).some((r) => ${what})`)) return true; } return false; };
+  assert.ok(await told("r.face === 1"));
+  assert.ok(!(await page.run("told.some((r) => r.person !== null && r.person !== undefined)")), "a face that blinks is enough");
+  await page.run("told.length = 0; doll.x = -2000");
+  assert.ok(await told("r.face === 0 && r.person === false"));
+  assert.deepEqual(outside, []);
+});
+
 test("with the camera on nothing leaves this computer, and faces are still found", { skip: !hasBrowser }, async () => {
   const { page, outside } = await watched("eye.html");
   let told = [];

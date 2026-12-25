@@ -22,6 +22,7 @@ struct AppState {
     bridge: Arc<Mutex<BridgeInfo>>,
     child: Arc<Mutex<Option<Child>>>,
     widget_home: Mutex<Option<WidgetHome>>,
+    widget_through: Mutex<bool>,
 }
 
 /// Where the user left the widget: its centre line and top edge, plus the corner we last set.
@@ -324,6 +325,41 @@ fn widget_start_drag(app: tauri::AppHandle) {
     }
 }
 
+/// Does the widget lie over the window in use? On another screen it is out of a game's way.
+#[cfg(target_os = "windows")]
+fn over_front_window(win: &WebviewWindow) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut std::ffi::c_void;
+        fn GetWindowRect(hwnd: *mut std::ffi::c_void, rect: *mut [i32; 4]) -> i32;
+    }
+    let (Ok(own), Ok(pos), Ok(size)) = (win.hwnd(), win.outer_position(), win.outer_size()) else { return false };
+    let mut r = [0; 4]; // left, top, right, bottom
+    let front = unsafe { GetForegroundWindow() };
+    if front.is_null() || front == own.0 || unsafe { GetWindowRect(front, &mut r) } == 0 {
+        return false;
+    }
+    pos.x < r[2] && r[0] < pos.x + size.width as i32 && pos.y < r[3] && r[1] < pos.y + size.height as i32
+}
+
+#[cfg(not(target_os = "windows"))]
+fn over_front_window(_win: &WebviewWindow) -> bool {
+    true
+}
+
+/// While a game is in front (`on`) and the widget lies over it, clicks go through to the game: one that
+/// landed on the widget would take the mouse and keyboard away from it. Returns whether they do now.
+#[tauri::command]
+fn widget_click_through(app: tauri::AppHandle, state: State<AppState>, on: bool) -> bool {
+    let Some(win) = app.get_webview_window("widget") else { return false };
+    let want = on && over_front_window(&win);
+    let mut through = state.widget_through.lock().unwrap();
+    if *through != want && win.set_ignore_cursor_events(want).is_ok() {
+        *through = want;
+    }
+    *through
+}
+
 #[tauri::command]
 fn win_start_drag(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
@@ -570,7 +606,7 @@ pub fn run() {
         }));
     }
     let app = builder
-        .manage(AppState { bridge, child, widget_home: Mutex::new(None) })
+        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: Mutex::new(false) })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             set_words,
@@ -578,6 +614,7 @@ pub fn run() {
             toggle_widget,
             resize_widget,
             widget_start_drag,
+            widget_click_through,
             win_start_drag,
             win_minimize,
             win_toggle_maximize,

@@ -29,7 +29,7 @@ test("every widget, from full to empty, running, paused and resting", () => {
         const svg = renderSculpturalWidget(theme, { timeStr: "07:42", staminaPct, task: "阅读", scene: "读长文", ...more });
         check(svg, `widget ${theme} at ${staminaPct}`);
         assert.match(svg, /07:42/);
-        assert.match(svg, more.paused ? /已暂停/ : new RegExp(`读长文.*${staminaPct}%`));
+        assert.match(svg, more.paused ? /已暂停/ : more.resting ? /正在休息/ : new RegExp(`读长文.*${staminaPct}%`));
         for (const action of ["toggle_pause", "start_rest"]) assert.ok(svg.includes(`data-wact="${action}"`), `${theme} ${action}`);
       }
 });

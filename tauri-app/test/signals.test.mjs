@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Pan, Presence, roomInScreens, roomLight, Screens } from "../src/signals.js";
+import { Blinks, Dark, Distance, ENOUGH, Jump, movedShare, Pan, Presence, roomInScreens, roomLight, Screens, seated } from "../src/signals.js";
 import { PLANS, blinkRun, lookRun } from "./simulate.mjs";
 
 test("blinks are counted, resting eyes are not", () => {
@@ -36,6 +36,12 @@ test("distance from the iris, and after calibrating another lens", () => {
   assert.ok(Math.abs(d.cm - 50) < 1);
   d.calibrate(60);
   assert.ok(Math.abs(d.cm - 60) < 0.01);
+});
+
+test("somebody further back in the room is not the one at the desk", () => {
+  assert.ok(seated([{ width: 90 }, { width: 300 }], 640));
+  assert.ok(!seated([{ width: 90 }], 640));
+  assert.ok(!seated([], 640));
 });
 
 test("typing means somebody is there", () => {

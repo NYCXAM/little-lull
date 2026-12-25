@@ -126,7 +126,7 @@ Get-FileHash .\*-setup.exe
 - **键盘和鼠标**只统计次数和按键类别，不记录按了什么键。
 - **保存的内容**都在 `%LOCALAPPDATA%\AdaptiveEyeCare`：设置、待办、随手记和用眼统计。
 
-想自己核对的话：识别人脸用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。
+想自己核对的话：识别人脸和座位上有没有人，用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。
 
 ## 已知限制
 

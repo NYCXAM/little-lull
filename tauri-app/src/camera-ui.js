@@ -23,6 +23,7 @@ export function cameraLine(cam) {
   if (cam.hold) return HOLD[cam.hold] || "";
   if (cam.state !== "on") return STATE[cam.state] || STATE.off;
   if (cam.presence === "away") return "座位空着，计时已暂停";
+  if (cam.presence === "body") return "在座位上，没看到脸";
   if (cam.presence !== "here") return "检测不到头部";
   return [cam.cm && `离屏幕约 ${cam.cm} 厘米`, cam.rate != null && `每分钟眨眼 ${cam.rate} 次`, cam.dark ? "房间很暗" : cam.room != null && (cam.room < 0.5 ? "房间偏暗" : "房间够亮")]
     .filter(Boolean).join(" · ") || "看到你了";
@@ -41,6 +42,7 @@ const minutes = (s) => (s < 90 ? `${s} 秒` : `${Math.round(s / 60)} 分钟`);
 /** What the last absence was taken for, for a while after it. */
 const GAP = {
   away: (s) => `刚才离开了 ${minutes(s)}，计时停过`,
+  body: (s) => `刚才 ${minutes(s)}没看到你的脸，但你在座位上，计时没停`,
   hands: (s) => `刚才 ${minutes(s)}没看到你，但有键鼠操作，计时没停`,
   moving: (s) => `刚才 ${minutes(s)}没看到你，但画面在动，计时没停`,
 };
@@ -50,7 +52,7 @@ export function cameraCells(cam) {
   if (!cam?.on || cam.hold || cam.state !== "on") return null;
   const here = cam.presence === "here";
   const seen = cam.aside;
-  const where = cam.presence === "away" ? "座位空着" : !here ? "看不到头部" : !cam.second ? "看到你了" : { main: "主屏", both: "两块屏", second: "副屏" }[cam.side];
+  const where = cam.presence === "away" ? "座位空着" : cam.presence === "body" ? "在座位上" : !here ? "看不到头部" : !cam.second ? "看到你了" : { main: "主屏", both: "两块屏", second: "副屏" }[cam.side];
   const gap = here && cam.gap && cam.gap.ago < 300 && !(seen && seen.ago < cam.gap.ago) ? GAP[cam.gap.why](cam.gap.seconds) : "";
   const more = cam.presence === "away" ? "计时已暂停" : gap ? gap
     : seen && !seen.now ? `刚才看了副屏 ${minutes(seen.seconds)}` : seen?.now && seen.title ? seen.title : "";
@@ -77,6 +79,7 @@ export const WITH = [
 const LINKS = [
   ["MediaPipe", "在本机识别人脸的开源组件，Apache 2.0", "https://github.com/google-ai-edge/mediapipe"],
   ["Face Landmarker", "识别眼睛和头部位置的模型", "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"],
+  ["EfficientDet-Lite0", "看不到脸时，判断座位上有没有人的模型", "https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector"],
   ["@mediapipe/tasks-vision", "软件里使用的安装包，版本 1.5.0", "https://www.npmjs.com/package/@mediapipe/tasks-vision"],
   ["Microsoft Edge WebView2", "打开摄像头和显示界面", "https://developer.microsoft.com/microsoft-edge/webview2/"],
 ];

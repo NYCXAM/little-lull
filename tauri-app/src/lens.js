@@ -1,3 +1,5 @@
+import { SURE } from "./signals.js";
+
 /** From the camera to a few numbers about a face. Shared by the app's camera window (eye.js) and the test page in tools/camera/blink. */
 
 export const WIDTH = 640;
@@ -11,6 +13,15 @@ export async function detector(base = "./face") {
     runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
   });
   return make("GPU").catch(() => make("CPU"));
+}
+
+/** Finds people whose face is not in view. A model eighteen times smaller saw one in an empty chair. */
+export async function bodies(base = "./face") {
+  const { ObjectDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
+  return ObjectDetector.createFromOptions(await FilesetResolver.forVisionTasks(`${base}/wasm`), {
+    baseOptions: { modelAssetPath: `${base}/efficientdet_lite0.tflite`, delegate: "CPU" },
+    runningMode: "IMAGE", scoreThreshold: SURE, categoryAllowlist: ["person"],
+  });
 }
 
 /** What the camera is asked for. */

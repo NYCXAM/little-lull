@@ -177,6 +177,36 @@ class Numbers(unittest.TestCase):
         self.run_for(400, eyes=.2)  # lids that cannot be read prove nothing
         self.assertEqual(self.cam.presence, "here")
 
+    def look_down(self, seconds, person=True, **k):
+        for i in range(seconds):  # looked for every other second
+            self.run_for(1, person=person if i % 2 == 0 else None, **k)
+
+    def test_a_bent_head_at_another_computer_is_not_an_empty_chair(self):
+        self.run_for(200, blink_every=5)
+        self.look_down(300)  # the face is found, its lids read as shut
+        self.assertEqual(self.cam.presence, "here")
+        self.look_down(300, face=0, cm=None)  # and here it is lost
+        self.assertEqual((self.cam.presence, self.cam.away_s), ("body", 0))
+        self.look_down(8, person=False, face=0, cm=None)  # a few looks that miss
+        self.assertEqual(self.cam.presence, "body")
+        self.run_for(2)
+        self.assertEqual(self.cam.gap["why"], "body")
+        self.assertNotIn("head", self.cam.said)
+
+    def test_nobody_found_is_nobody_there(self):
+        self.run_for(200, blink_every=5)
+        self.look_down(100, person=False)  # a chair taken for a face
+        self.assertEqual(self.cam.presence, "away")
+        self.setUp()
+        self.run_for(10)
+        self.look_down(AWAY_S, person=False, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "away")
+        self.look_down(2, face=0, cm=None)  # one mistake
+        self.look_down(4, person=False, face=0, cm=None)
+        self.assertEqual(self.cam.presence, "away")
+        self.look_down(6, face=0, cm=None)  # sits down with the head bent at once
+        self.assertEqual(self.cam.presence, "body")
+
     def test_a_lamp_counts_at_once_in_both_directions(self):
         self.run_for(20, room=60, page=.3)
         self.run_for(7, room=2, page=.3)
@@ -278,6 +308,16 @@ class InTheApp(unittest.TestCase):
         self.assertAlmostEqual(asked["seconds"], AWAY_S + 120, delta=3)
         self.c.perform("confirm_return", dict(rested=True))
         self.assertLess(self.c.live.u.streak, 3)
+
+    def test_minutes_at_another_computer_are_not_an_absence(self):
+        self.seconds(200, rep=dict(blinks=1))
+        used = self.c.live.u.streak
+        self.c.signals.still = 500
+        for face in (1, 0):
+            self.seconds(300, hands=False, rep=dict(face=face, cm=None, person=True))
+        self.seconds(3, rep={})
+        self.assertIsNone(self.c.state_snapshot()["live"]["pending_return"])
+        self.assertGreater(self.c.live.u.streak - used, 590)
 
     def test_leaving_our_own_window_open_with_something_moving(self):
         self.seconds(100, exe=OWN_EXE, rep={})

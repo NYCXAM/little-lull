@@ -387,9 +387,10 @@ class Live:
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         gone=presence=="away" and not self.rest  # the camera sees an empty chair
-        if presence=="here":still=0  # somebody is looking, however little moves: a page being read
+        present=presence in ("here","body")
+        if present:still=0  # somebody is looking, however little moves: a page being read, or something else on the desk
         # An outage cannot prove that an already idle viewer has returned.
-        hold=bool(limit and self.u.idle_paused and resumed is False and presence!="here" and ctx in ELIGIBLE|{"missing","unknown"})
+        hold=bool(limit and self.u.idle_paused and resumed is False and not present and ctx in ELIGIBLE|{"missing","unknown"})
         self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest) or gone
         if self.rest and (long_gap or ctx in ("sleep","locked")):
             self.action("interrupt",max(0,self.t-elapsed-self.rest[1]))
@@ -1094,5 +1095,7 @@ class Live:
         return int(self.load_s()) if self.active else self.u.streak
 
     def estimate(self):
+        """Seconds until the next reminder can come; 0 while one is on the screen."""
+        if self.prompt:return 0
         left=self.comparison()[-1] if self.active else self.policy_config()["fixed_s"]-self.u.streak
         return max(0,left,self.block-self.t,self.snooze-self.t)

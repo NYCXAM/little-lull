@@ -20,7 +20,7 @@ import {
 } from "./audio.js";
 import { mountPomodoroDial } from "./pomodoro.js";
 import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./worlds.js";
-import { renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
+import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
 import { esc, fmtClock, fmtDur, fmtMins, loadName, setHTML, themeId, dimLine } from "./format.js";
@@ -1159,15 +1159,7 @@ function updateDesk(state) {
   if (!ui.scaling) showScale(desk.scale ?? 1);
 
   const stage = document.getElementById("widget-preview-stage");
-  const wData = {
-    timeStr: fmtClock(state.live.estimate),
-    staminaPct: state.live.stamina.stamina_pct,
-    task: state.live.coarse_task,
-    scene: state.live.scene,
-    domDim: state.live.stamina.dominant_dim,
-    paused: state.live.paused,
-    resting: Boolean(state.live.rest),
-  };
+  const wData = artOf(state.live);
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
     stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
