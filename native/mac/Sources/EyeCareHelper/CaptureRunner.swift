@@ -24,6 +24,10 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     private let gameOverrides: Set<String>
     private let stopFilePath: String?
     private var gameCategoryCache: [URL: Bool] = [:]
+    // Main-thread PID cache populated once at startup + via launch/terminate notifications
+    // so inspectDesktop() never polls NSWorkspace.shared.runningApplications every tick.
+    private var pidInfoCache: [Int32: (bid: String, excluded: Bool)] = [:]
+    private var knownExcludedPids: Set<Int32> = []
 
     // Documented + supplemental lock/sleep state
     private var screenAsleep = false
@@ -189,59 +193,108 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let runningExcludedPids: Set<Int32>
     }
 
+    private func cacheApp(_ app: NSRunningApplication) -> (bid: String, excluded: Bool) {
+        let pid = app.processIdentifier
+        let bid = app.bundleIdentifier?.lowercased() ?? ""
+        let excl = isExcludedApp(app, bundleID: bid)
+        if pid > 0 {
+            pidInfoCache[pid] = (bid, excl)
+            if excl {
+                knownExcludedPids.insert(pid)
+            } else {
+                knownExcludedPids.remove(pid)
+            }
+        }
+        return (bid, excl)
+    }
+
+    private func seedPidCache() {
+        pidInfoCache.removeAll(keepingCapacity: true)
+        knownExcludedPids.removeAll(keepingCapacity: true)
+        for app in NSWorkspace.shared.runningApplications {
+            _ = cacheApp(app)
+        }
+    }
+
+    private func cachedAppInfo(pid: Int32) -> (bid: String, excluded: Bool) {
+        if let hit = pidInfoCache[pid] {
+            return hit
+        }
+        guard pid > 0, let app = NSRunningApplication(processIdentifier: pid) else {
+            if pid > 0 {
+                pidInfoCache[pid] = ("", false)
+            }
+            return ("", false)
+        }
+        return cacheApp(app)
+    }
+
+    /// Lightweight front-window ID lookup (no NSWorkspace.runningApplications scan, no NSScreen lookup).
+    private func frontWindowIDOnly(frontPidOverride: Int32? = nil) -> UInt32 {
+        let frontPid = frontPidOverride ?? (NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)
+        guard frontPid > 0 else { return 0 }
+        let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var bestID: UInt32 = 0
+        var bestArea: CGFloat = -1
+        for info in rawList {
+            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
+            if ownerPid != frontPid { continue }
+            let layer = info[kCGWindowLayer as String] as? Int ?? -1
+            if layer != 0 { continue }
+            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
+            if alpha <= 0.01 { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary else { continue }
+            var rect = CGRect.zero
+            guard CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) else { continue }
+            if rect.width >= 40 && rect.height >= 40 {
+                let area = rect.width * rect.height
+                if area > bestArea {
+                    bestArea = area
+                    bestID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+                }
+            }
+        }
+        return bestID
+    }
+
     /// Inspect foreground window, its display, and whether any excluded app has a visible
     /// normal/floating window on that display (ignoring menu bar layer 24 and status items layer 25).
     private func inspectDesktop() -> DesktopSnapshot {
         let frontApp = NSWorkspace.shared.frontmostApplication
         let frontPid = frontApp?.processIdentifier ?? -1
-
-        var appByPid: [Int32: NSRunningApplication] = [:]
-        var runningExcludedPids = Set<Int32>()
-        for app in NSWorkspace.shared.runningApplications {
-            appByPid[app.processIdentifier] = app
-            let bid = app.bundleIdentifier?.lowercased() ?? ""
-            if isExcludedApp(app, bundleID: bid) {
-                runningExcludedPids.insert(app.processIdentifier)
-            }
-        }
-        func appInfoFor(pid: Int32) -> (NSRunningApplication?, String) {
-            if let app = appByPid[pid] {
-                return (app, app.bundleIdentifier?.lowercased() ?? "")
-            }
-            guard pid > 0, let app = NSRunningApplication(processIdentifier: pid) else { return (nil, "") }
-            appByPid[pid] = app
-            let bid = app.bundleIdentifier?.lowercased() ?? ""
-            if isExcludedApp(app, bundleID: bid) {
-                runningExcludedPids.insert(pid)
-            }
-            return (app, bid)
+        if let frontApp, pidInfoCache[frontPid] == nil {
+            _ = cacheApp(frontApp)
         }
 
-        let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
         var frontWinID: UInt32 = 0
         var frontBounds: CGRect?
         var frontArea: CGFloat = -1
-        var visibleWindows: [(pid: Int32, rect: CGRect)] = []
+        var visibleWindows: [(excluded: Bool, rect: CGRect)] = []
         visibleWindows.reserveCapacity(rawList.count)
+        let checkExclusions = !excludedBundles.isEmpty || excludeCategoryGames
+        let wmLower = Self.windowManagerBundle.lowercased()
 
         for info in rawList {
             let layer = info[kCGWindowLayer as String] as? Int ?? -1
+            // Only count normal and floating windows (layers 0..19); ignore desktop (<0), menu bar (24), and status icons (25).
+            if layer < 0 || layer >= 20 { continue }
             let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
-            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
-            let winID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+            if alpha <= 0.01 { continue }
             guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary else { continue }
             var rect = CGRect.zero
             guard CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) else { continue }
+            if rect.width < 20 || rect.height < 20 { continue }
 
-            // Only count normal and floating windows (layers 0..19); ignore desktop (<0), menu bar (24), and status icons (25).
-            if layer < 0 || layer >= 20 || alpha <= 0.01 || rect.width < 20 || rect.height < 20 {
+            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
+            let winID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+            let (ownerBundle, isExcl) = cachedAppInfo(pid: ownerPid)
+            if ownerBundle == wmLower {
                 continue
             }
-            let (_, ownerBundle) = appInfoFor(pid: ownerPid)
-            if ownerBundle == Self.windowManagerBundle.lowercased() {
-                continue
+            if checkExclusions && isExcl {
+                visibleWindows.append((true, rect))
             }
-            visibleWindows.append((ownerPid, rect))
 
             // Match WindowProbe.swift: largest layer-0 window of frontPid (>= 40x40).
             if layer == 0 && ownerPid == frontPid && rect.width >= 40 && rect.height >= 40 {
@@ -288,10 +341,9 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         )
 
         var excludedVisible = false
-        if !excludedBundles.isEmpty || excludeCategoryGames {
-            for (pid, rect) in visibleWindows {
-                let (app, bid) = appInfoFor(pid: pid)
-                if isExcludedApp(app, bundleID: bid) && rect.intersects(displayRectCG) {
+        if checkExclusions {
+            for (isExcl, rect) in visibleWindows {
+                if isExcl && rect.intersects(displayRectCG) {
                     excludedVisible = true
                     break
                 }
@@ -304,7 +356,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             displayID: displayID,
             displayRectCG: displayRectCG,
             excludedVisibleOnDisplay: excludedVisible,
-            runningExcludedPids: runningExcludedPids
+            runningExcludedPids: knownExcludedPids
         )
     }
 
@@ -385,6 +437,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
 
         registerObservers()
+        seedPidCache()
 
         let initialSnap = inspectDesktop()
         noteFrontWindow(initialSnap.frontWinID)
@@ -392,13 +445,12 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             Task { await self.ensureStream(for: initialSnap.displayID, excludedPids: initialSnap.runningExcludedPids) }
         }
 
-        // Fast 100ms front-window poll so windowSwitchMach stays accurate even for intra-app window switches.
-        let poll = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+        // Lightweight 250ms front-window-ID poll for intra-app window switches (cross-app switches fire immediately via notification).
+        let poll = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let snap = self.inspectDesktop()
-            self.noteFrontWindow(snap.frontWinID)
+            self.noteFrontWindow(self.frontWindowIDOnly())
         }
-        poll.tolerance = 0.02
+        poll.tolerance = 0.05
         RunLoop.main.add(poll, forMode: .common)
         switchPollTimer = poll
 
@@ -413,10 +465,23 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func registerObservers() {
         let ws = NSWorkspace.shared.notificationCenter
-        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+        ws.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            _ = self.cacheApp(app)
+        }
+        ws.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            self.pidInfoCache.removeValue(forKey: pid)
+            self.knownExcludedPids.remove(pid)
+        }
+        ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
-            let snap = self.inspectDesktop()
-            self.noteFrontWindow(snap.frontWinID)
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if let app {
+                _ = self.cacheApp(app)
+            }
+            self.noteFrontWindow(self.frontWindowIDOnly(frontPidOverride: app?.processIdentifier))
         }
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -861,19 +926,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 analyzer.reset()
             }
 
-            // Re-check exclusions & window identity right before analysis.
-            let midSnap = inspectDesktop()
-            if midSnap.excludedVisibleOnDisplay {
-                analyzer.reset()
-                writeStdout("shared_display")
-                return
-            }
-            if midSnap.frontWinID != snap.frontWinID || midSnap.displayID != snap.displayID {
-                noteFrontWindow(midSnap.frontWinID)
-                writeStdout("switching")
-                return
-            }
-
+            // Pre-frame exclusion & window identity already verified in `snap` moments ago;
+            // re-verify again immediately after analysis below.
             do {
                 let (line, computeMs) = try analyzer.analyze(
                     base: base.assumingMemoryBound(to: UInt8.self),
