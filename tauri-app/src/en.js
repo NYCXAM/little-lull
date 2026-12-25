@@ -1138,7 +1138,7 @@ export const EN = {
   "系统正在演示或已锁屏": "The system is presenting or locked",
   "系统忙碌或正在演示，采样暂停": "The system is busy or presenting",
   "没有录屏权限，其他功能照常": "Screen recording permission is off; everything else works as usual",
-  "没有录屏权限，其他功能照常。打开权限后需退出并重新打开软件生效。": "Screen recording permission is off; everything else works as usual. Quit and reopen the app after granting permission.",
+  "没有录屏权限，其他功能照常。打开权限后无需重开，回到这里再点一次「开启屏幕分析」即可。": "Screen recording permission is off; everything else works as usual. No restart needed after granting permission—just click “Analyse screen” again.",
   "打开录屏权限设置": "Open Screen Recording settings",
   "画面色彩空间未确认": "Screen colour space could not be confirmed",
   "屏幕分析助手不可用，请重新安装或编译 Mac 助手": "The screen reader is unavailable; reinstall or rebuild the Mac helper",
