@@ -955,7 +955,7 @@ function updateMainBody(state) {
   if (permDenied) {
     setHTML(
       blind,
-      `<span>没有录屏权限，其他功能照常。打开权限后需退出并重新打开软件生效。</span> <button type="button" class="btn-ghost" id="btn-open-screen-perm" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开录屏权限设置</button>`
+      `<span>没有录屏权限，其他功能照常。打开权限后无需重开，回到这里再点一次「开启屏幕分析」即可。</span> <button type="button" class="btn-ghost" id="btn-open-screen-perm" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开录屏权限设置</button>`
     );
   } else if (sig.paused) {
     blind.textContent = t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) });
