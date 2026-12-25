@@ -35,9 +35,24 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     private var distScreenLocked = false
     private var displayNeedsReset = false
 
-    // Active window tracking (updated on activation notifications + 100ms poll)
+    // Active window tracking (updated on activation notifications + 250ms poll)
+    private struct FrontSize: Equatable {
+        let w: Int
+        let h: Int
+        init?(_ rect: CGRect?) {
+            guard let rect else { return nil }
+            self.w = Int(rect.width.rounded())
+            self.h = Int(rect.height.rounded())
+        }
+        var isSmall: Bool { w < 320 || h < 240 }
+    }
+
     private var trackedFrontWinID: UInt32 = 0
     private var windowSwitchMach: UInt64 = mach_absolute_time()
+    private var switchAnimStartMach: UInt64 = mach_absolute_time()
+    private var frameCutoffMach: UInt64 = mach_absolute_time()
+    private var lastPollFrontSize: FrontSize?
+    private var lastTickFrontSize: FrontSize?
     private var lastAnalyzedWinID: UInt32 = 0
     private var lastAnalyzedRegion = FeatureRegion()
     private var analyzedCurrentWindow = false
@@ -222,12 +237,13 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         return cacheApp(app)
     }
 
-    /// Lightweight front-window ID lookup (no NSWorkspace.runningApplications scan, no NSScreen lookup).
-    private func frontWindowIDOnly(frontPidOverride: Int32? = nil) -> UInt32 {
+    /// Lightweight front-window ID + bounds lookup (no NSWorkspace.runningApplications scan, no NSScreen lookup).
+    private func frontWindowInfoOnly(frontPidOverride: Int32? = nil) -> (id: UInt32, bounds: CGRect?) {
         let frontPid = frontPidOverride ?? (NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)
-        guard frontPid > 0 else { return 0 }
+        guard frontPid > 0 else { return (0, nil) }
         let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
         var bestID: UInt32 = 0
+        var bestBounds: CGRect?
         var bestArea: CGFloat = -1
         for info in rawList {
             let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
@@ -244,10 +260,11 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 if area > bestArea {
                     bestArea = area
                     bestID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+                    bestBounds = rect
                 }
             }
         }
-        return bestID
+        return (bestID, bestBounds)
     }
 
     /// Inspect foreground window, its display, and whether any excluded app has a visible
@@ -378,17 +395,70 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         return (r, false)
     }
 
-    private func noteFrontWindow(_ wid: UInt32) {
+    private func noteFrontWindow(_ wid: UInt32, bounds: CGRect?) {
         let nowMach = mach_absolute_time()
+        let size = FrontSize(bounds)
+        let cutoffDelta = Self.msToMachTicks(120.0)
+        let settleDelta = Self.msToMachTicks(1500.0)
         lock.withLock {
             if wid != trackedFrontWinID {
                 trackedFrontWinID = wid
                 windowSwitchMach = nowMach
+                switchAnimStartMach = nowMach
                 waitingSinceMach = nowMach
+                frameCutoffMach = nowMach &+ cutoffDelta
+                lastPollFrontSize = size
+                lastTickFrontSize = size
                 analyzedCurrentWindow = false
                 latestPixelBuffer = nil
                 latestFrameIsFresh = false
+            } else {
+                let inSettle = nowMach >= switchAnimStartMach && (nowMach &- switchAnimStartMach) < settleDelta
+                if inSettle, let size, let prev = lastPollFrontSize, size != prev {
+                    lastPollFrontSize = size
+                    let nextCutoff = nowMach &+ cutoffDelta
+                    if nextCutoff > frameCutoffMach {
+                        frameCutoffMach = nextCutoff
+                    }
+                    latestPixelBuffer = nil
+                    latestFrameIsFresh = false
+                } else if lastPollFrontSize == nil, let size {
+                    lastPollFrontSize = size
+                }
             }
+        }
+    }
+
+    /// Within 1.5s after switching windows, hold off analysis if the foreground window is still
+    /// smaller than 320x240 or its size changed since the previous check (e.g., Stage Manager zoom-in).
+    /// Permanently small windows fall back to full-screen analysis once 1.5s has elapsed.
+    private func isWindowSettling(snap: DesktopSnapshot, nowMach: UInt64, updateTickSize: Bool) -> Bool {
+        let settleDelta = Self.msToMachTicks(1500.0)
+        let cutoffDelta = Self.msToMachTicks(120.0)
+        let curSize = FrontSize(snap.frontBoundsCG)
+        let clippedSmall: Bool = {
+            guard let fb = snap.frontBoundsCG else { return true }
+            let clip = fb.intersection(snap.displayRectCG)
+            return clip.isNull || clip.width < 320 || clip.height < 240
+        }()
+        return lock.withLock {
+            let prevSize = self.lastTickFrontSize
+            if updateTickSize {
+                self.lastTickFrontSize = curSize
+            }
+            let inSettle = nowMach >= self.switchAnimStartMach && (nowMach &- self.switchAnimStartMach) < settleDelta
+            guard inSettle else { return false }
+            let sizeChanged = (curSize != prevSize)
+            if clippedSmall || (curSize?.isSmall ?? true) || sizeChanged {
+                let nextCutoff = nowMach &+ cutoffDelta
+                if nextCutoff > self.frameCutoffMach {
+                    self.frameCutoffMach = nextCutoff
+                }
+                self.latestPixelBuffer = nil
+                self.latestFrameIsFresh = false
+                return true
+            }
+            return false
         }
     }
 
@@ -436,15 +506,16 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         seedPidCache()
 
         let initialSnap = inspectDesktop()
-        noteFrontWindow(initialSnap.frontWinID)
+        noteFrontWindow(initialSnap.frontWinID, bounds: initialSnap.frontBoundsCG)
         if !isLockedOrSleeping() && !initialSnap.excludedVisibleOnDisplay {
             Task { await self.ensureStream(for: initialSnap.displayID) }
         }
 
-        // Lightweight 250ms front-window-ID poll for intra-app window switches (cross-app switches fire immediately via notification).
+        // Lightweight 250ms front-window poll for intra-app switches and resize animations.
         let poll = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.noteFrontWindow(self.frontWindowIDOnly())
+            let info = self.frontWindowInfoOnly()
+            self.noteFrontWindow(info.id, bounds: info.bounds)
         }
         poll.tolerance = 0.05
         RunLoop.main.add(poll, forMode: .common)
@@ -476,7 +547,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             if let app {
                 _ = self.cacheApp(app)
             }
-            self.noteFrontWindow(self.frontWindowIDOnly(frontPidOverride: app?.processIdentifier))
+            let info = self.frontWindowInfoOnly(frontPidOverride: app?.processIdentifier)
+            self.noteFrontWindow(info.id, bounds: info.bounds)
         }
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -668,6 +740,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let s = curStream else { return }
                 try await s.updateContentFilter(filter)
                 let doneMach = mach_absolute_time()
+                let nextCutoff = doneMach &+ Self.msToMachTicks(120.0)
                 self.lock.withLock {
                     self.currentFilter = filter
                     self.currentConfig = cfg
@@ -678,6 +751,9 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                     self.latestFrameIsFresh = false
                     if doneMach > self.windowSwitchMach {
                         self.windowSwitchMach = doneMach
+                    }
+                    if nextCutoff > self.frameCutoffMach {
+                        self.frameCutoffMach = nextCutoff
                     }
                 }
             } catch {
@@ -719,8 +795,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let cutoffDelta = Self.msToMachTicks(120.0)
         lock.withLock {
             guard self.stream === stream, !self.filterUpdating else { return }
-            let cutoff = self.windowSwitchMach &+ cutoffDelta
-            // Pitfall 1: drop any frame whose displayTime precedes windowSwitch + 120 ms.
+            let cutoff = max(self.windowSwitchMach &+ cutoffDelta, self.frameCutoffMach)
+            // Pitfall 1: drop any frame whose displayTime precedes windowSwitch + 120 ms (or post-resize cutoff).
             if dispMach < cutoff {
                 return
             }
@@ -760,13 +836,19 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         checkStopFile()
         if isLockedOrSleeping() { return }
         let snap = inspectDesktop()
-        noteFrontWindow(snap.frontWinID)
+        noteFrontWindow(snap.frontWinID, bounds: snap.frontBoundsCG)
         let alreadyDone = lock.withLock { self.analyzedCurrentWindow && self.lastAnalyzedWinID == expectedWinID }
         if alreadyDone { return }
         if snap.excludedVisibleOnDisplay || snap.frontWinID != expectedWinID || snap.displayID != expectedDisplayID {
             return
         }
-        let (cutoff, updating) = lock.withLock { (self.windowSwitchMach &+ Self.msToMachTicks(120.0), self.filterUpdating) }
+        let nowMach = mach_absolute_time()
+        if isWindowSettling(snap: snap, nowMach: nowMach, updateTickSize: false) {
+            return
+        }
+        let (cutoff, updating) = lock.withLock {
+            (max(self.windowSwitchMach &+ Self.msToMachTicks(120.0), self.frameCutoffMach), self.filterUpdating)
+        }
         if updating || startMach < cutoff {
             return
         }
@@ -859,15 +941,19 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
 
         let snap = inspectDesktop()
-        noteFrontWindow(snap.frontWinID)
+        noteFrontWindow(snap.frontWinID, bounds: snap.frontBoundsCG)
 
         // Pre-frame exclusion guard.
         if snap.excludedVisibleOnDisplay {
             let nowMach = mach_absolute_time()
+            let nextCutoff = nowMach &+ Self.msToMachTicks(120.0)
             analyzer.reset()
             lock.withLock {
                 self.windowSwitchMach = nowMach
                 self.waitingSinceMach = nowMach
+                if nextCutoff > self.frameCutoffMach {
+                    self.frameCutoffMach = nextCutoff
+                }
                 self.latestPixelBuffer = nil
                 self.latestFrameIsFresh = false
                 self.analyzedCurrentWindow = false
@@ -890,12 +976,18 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         refreshFilterIfNeeded(displayID: snap.displayID, visibleExcludedPids: snap.visibleExcludedPids)
 
         let nowMach = mach_absolute_time()
+        if isWindowSettling(snap: snap, nowMach: nowMach, updateTickSize: true) {
+            analyzer.reset()
+            writeStdout("switching")
+            return
+        }
+
         let cutoffDelta = Self.msToMachTicks(120.0)
         let maxAgeDelta = Self.msToMachTicks(1500.0)
         let fallbackWaitDelta = Self.msToMachTicks(1800.0)
 
         let frameState: (CVPixelBuffer?, Bool, Bool, UInt64) = lock.withLock {
-            let cutoff = self.windowSwitchMach &+ cutoffDelta
+            let cutoff = max(self.windowSwitchMach &+ cutoffDelta, self.frameCutoffMach)
             if self.latestFrameIsFresh,
                let pb = self.latestPixelBuffer,
                self.latestFrameWinID == snap.frontWinID,
@@ -950,10 +1042,14 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 let afterSnap = inspectDesktop()
                 if afterSnap.excludedVisibleOnDisplay {
                     let afterMach = mach_absolute_time()
+                    let nextCutoff = afterMach &+ Self.msToMachTicks(120.0)
                     analyzer.reset()
                     lock.withLock {
                         self.windowSwitchMach = afterMach
                         self.waitingSinceMach = afterMach
+                        if nextCutoff > self.frameCutoffMach {
+                            self.frameCutoffMach = nextCutoff
+                        }
                         self.latestPixelBuffer = nil
                         self.latestFrameIsFresh = false
                         self.analyzedCurrentWindow = false
@@ -963,9 +1059,20 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                     return
                 }
                 if afterSnap.frontWinID != snap.frontWinID || afterSnap.displayID != snap.displayID {
-                    noteFrontWindow(afterSnap.frontWinID)
+                    noteFrontWindow(afterSnap.frontWinID, bounds: afterSnap.frontBoundsCG)
                     writeStdout("switching")
                     return
+                }
+                if FrontSize(afterSnap.frontBoundsCG) != FrontSize(snap.frontBoundsCG) {
+                    let afterMach = mach_absolute_time()
+                    let stillSettling = lock.withLock {
+                        afterMach >= self.switchAnimStartMach && (afterMach &- self.switchAnimStartMach) < Self.msToMachTicks(1500.0)
+                    }
+                    if stillSettling {
+                        analyzer.reset()
+                        writeStdout("switching")
+                        return
+                    }
                 }
                 trackOverhead(computeMs)
                 lastAnalyzedWinID = snap.frontWinID
@@ -1004,7 +1111,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         // Pitfall 2: if no valid SCStream frame arrived within ~2s on a static page after a switch,
         // actively grab one frame via SCScreenshotManager.
         if nowMach >= waitSince && (nowMach &- waitSince) >= fallbackWaitDelta {
-            let cutoff = lock.withLock { self.windowSwitchMach &+ cutoffDelta }
+            let cutoff = lock.withLock { max(self.windowSwitchMach &+ cutoffDelta, self.frameCutoffMach) }
             if nowMach >= cutoff {
                 triggerFallbackGrab(expectedWinID: snap.frontWinID, displayID: snap.displayID)
             }
