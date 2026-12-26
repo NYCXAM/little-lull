@@ -1552,8 +1552,8 @@ async fn camera_window(app: tauri::AppHandle, open: bool) -> Result<(), String> 
                 let res = (|| -> Result<(), String> {
                     let _ = win.set_background_color(Some(Color(0, 0, 0, 0)));
                     let panel = win.to_panel::<EyePanel>().map_err(|e| e.to_string())?;
-                    panel.set_level(PanelLevel::Status.value());
                     panel.set_floating_panel(true);
+                    panel.set_level(PanelLevel::Status.value());
                     panel.set_hides_on_deactivate(false);
                     panel.set_has_shadow(false);
                     panel.set_opaque(false);
