@@ -2209,21 +2209,8 @@ function applyState(state) {
   if (resting && ui.resting === false) showRest(); // only as it begins: during a break every page can be opened
   ui.resting = resting;
   const theme = themeId(state.desk?.theme);
-  document.body.classList.toggle("no-motion", state.config?.motion === false);
-  limitFrames(state.config?.fps);
-  showDimming(state);
-  patchCamera(state);
-  arrange(state);
-  if (ui.theme !== theme) {
-    ui.theme = theme;
-    mountAmbient(document.getElementById("ambient"), theme);
-  }
-  document.body.dataset.theme = String(theme);
-  document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
-
   const soundOn = state.desk?.sound !== false;
   setAudioEnabled(soundOn);
-  document.getElementById("btn-sound-toggle").textContent = soundOn ? "🔊" : "🔇";
 
   if (state.last_toast && state.last_toast.id > ui.lastToastId) {
     ui.lastToastId = state.last_toast.id;
@@ -2250,6 +2237,21 @@ function applyState(state) {
     }
   }
 
+  if (document.hidden && isMac(state)) return;
+
+  document.body.classList.toggle("no-motion", state.config?.motion === false);
+  limitFrames(state.config?.fps);
+  showDimming(state);
+  patchCamera(state);
+  arrange(state);
+  if (ui.theme !== theme) {
+    ui.theme = theme;
+    mountAmbient(document.getElementById("ambient"), theme);
+  }
+  document.body.dataset.theme = String(theme);
+  document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
+  document.getElementById("btn-sound-toggle").textContent = soundOn ? "🔊" : "🔇";
+
   updateMainBody(state);
   updateDesk(state);
   if (ui.view === "analytics") renderAnalyticsView(state);
@@ -2274,6 +2276,7 @@ async function boot() {
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("asleep", document.hidden);
     if (document.hidden) settle(); // next time it opens on the landscape again
+    else if (ui.state && isMac(ui.state)) applyState(ui.state);
   });
   wireTouch(() => themeId(ui.state?.desk?.theme));
   await initBridge();
