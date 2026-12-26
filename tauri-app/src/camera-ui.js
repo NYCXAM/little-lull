@@ -63,7 +63,9 @@ export function cameraCells(cam, mac = false) {
   return [
     ["离屏幕", here && cam.cm ? `${cam.cm} 厘米` : "—", cam.near ? "太近了" : cam.usual ? `平时约 ${cam.usual} 厘米` : "校准后更准", cam.near],
     ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.slow && cam.rate == null ? "画面太慢，开灯试试" : here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
-    ["房间", !mac && cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", !mac && cam.room == null && !cam.dark ? "校准后显示" : "", !mac && cam.dark],
+    mac
+      ? ["房间", "Mac 不支持", "", false, true]
+      : ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
     ["在看", where, more, cam.presence === "away"],
   ];
 }
@@ -104,9 +106,18 @@ const LINKS_MAC = [
 const PRIVACY = "画面只在这台电脑的内存里看一眼就丢掉，不保存，不上传。距离和眨眼这些读数也不记录。保存在本机的只有校准结果，和你单独打开「哪个应用最费眼」后每个应用的累计数字。";
 
 /** Sixteen seconds at a desk, four for each thing the camera looks at: how far, how often the eyes blink, how light, anybody there. */
-export const PICTURE = `
+export function cameraPicture(mac = false) {
+  const label = mac
+    ? "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）"
+    : "摄像头看四样东西：离屏幕多远、眨眼多不多、房间亮不亮、人在不在";
+  const steps = ["离屏幕多远", "眨眼多不多", "房间亮不亮", "人在不在"].map((s, i) =>
+    mac && i === 2
+      ? `<button type="button" data-cam-scene="${i}" class="is-na" aria-label="房间亮度：Mac 不支持"><span>${s}</span><small>Mac 不支持</small></button>`
+      : `<button type="button" data-cam-scene="${i}">${s}</button>`
+  ).join("");
+  return `
   <figure class="cam-show">
-  <svg class="cam-picture" viewBox="0 -26 440 240" role="img" aria-label="摄像头看四样东西：离屏幕多远、眨眼多不多、房间亮不亮、人在不在">
+  <svg class="cam-picture" viewBox="0 -26 440 240" role="img" aria-label="${label}">
     <defs>
       <clipPath id="cam-clip"><rect y="-26" width="440" height="240" rx="16" /></clipPath>
       <linearGradient id="cam-beam" x1="0" x2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".34" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></linearGradient>
@@ -152,7 +163,9 @@ export const PICTURE = `
       <g class="cam-stop"><rect x="96" y="70" width="112" height="30" rx="15" /><path d="M112 79v12M118 79v12" /><text x="160" y="90">计时暂停</text></g>
     </g>
   </svg>
-  <figcaption class="cam-steps">${["离屏幕多远", "眨眼多不多", "房间亮不亮", "人在不在"].map((s, i) => `<button type="button" data-cam-scene="${i}">${s}</button>`).join("")}</figcaption></figure>`;
+  <figcaption class="cam-steps">${steps}</figcaption></figure>`;
+}
+export const PICTURE = cameraPicture(false);
 
 const SCENE = 4000; // ms for each of the four
 /** Show one of the four at once, twice over; then the picture goes on by itself. Where nothing may move it stands still at its clearest moment. */
@@ -187,7 +200,7 @@ export const cameraPage = (state) => {
   return `
   <div class="tour-picks" role="group"><button type="button" data-cam="off" class="${camera?.on ? "" : "on"}" aria-pressed="${!camera?.on}">不开启</button><button type="button" data-cam="on" class="${camera?.on ? "on" : ""}" aria-pressed="${Boolean(camera?.on)}">开启摄像头</button></div>
   ${problem}
-  <section class="cam-body cam-tour" ${camera?.on ? "" : "inert"}>${PICTURE}
+  <section class="cam-body cam-tour" ${camera?.on ? "" : "inert"}>${cameraPicture(mac)}
   <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li>${mac ? "" : `<li>${"房间有多亮：和屏幕亮度比一比。"}</li>`}<li>人在不在：座位空了就暂停计时。</li></ul>
   <div class="cam-row">${calButton(config.camera_cal)}<span class="scene-sub" data-cam-line>${cameraLine(camera, mac)}</span></div></section>
   <div class="scene-sub">${PRIVACY}</div>${more(mac)}`;
@@ -214,7 +227,7 @@ export function cameraCard(state, { stepField, checkField }) {
       <div class="scene-sub">${PRIVACY}</div>${more(mac)}
     </section>
     <section class="desk-card wide-card cam-body" ${cam.on ? "" : "inert"}>
-      <div class="cam-top">${PICTURE}<div>
+      <div class="cam-top">${cameraPicture(mac)}<div>
         <div class="desk-head"><h3>现在的读数</h3>${cam.on ? "" : `<small>${"未启用"}</small>`}</div>
         <div id="cam-now"></div>
         <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}${!mac && cal.side != null && cam.beside && edgeOf(cal, c.camera_edges) == null ? `<button type="button" class="btn-primary" data-cam="edge">补记主屏的边</button>` : ""}<span class="scene-sub">${calNote}</span></div>
@@ -233,7 +246,7 @@ export function cameraCard(state, { stepField, checkField }) {
     </section>`;
 }
 
-const cells = (list) => list.map(([name, value, note, loud]) => `<div class="metric-box cam-cell ${loud ? "is-loud" : ""}"><div class="metric-lbl">${name}</div><div class="metric-val">${value}</div><div class="scene-sub">${note}</div></div>`).join("");
+const cells = (list) => list.map(([name, value, note, loud, muted]) => `<div class="metric-box cam-cell ${loud ? "is-loud" : ""}${muted ? " is-na" : ""}"><div class="metric-lbl">${name}</div><div class="metric-val">${value}</div><div class="scene-sub">${note}</div></div>`).join("");
 
 /** What the camera sees, as boxes, or one line on why there is nothing to see. */
 export function cameraStrip(cam, mac = false) {
@@ -281,7 +294,7 @@ export function patchCamera(state) {
   const mac = isMac(state);
   document.querySelectorAll("[data-cam-line]").forEach((el) => (el.textContent = t(cameraLine(state.camera, mac))));
   const now = document.getElementById("cam-now");
-  const boxes = say(state.camera?.on ? cameraStrip(state.camera, mac) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => [n, "—", ""])).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
+  const boxes = say(state.camera?.on ? cameraStrip(state.camera, mac) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => (mac && n === "房间" ? [n, "Mac 不支持", "", false, true] : [n, "—", ""]))).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
   if (now && now.dataset.now !== boxes) now.innerHTML = now.dataset.now = boxes;
 }
 

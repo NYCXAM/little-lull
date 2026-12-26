@@ -542,6 +542,69 @@ test("pages", opts, async (t) => {
     assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 
+  await t.test("room light says Not on Mac across home, settings, tour and narrow widgets, while Windows stays unchanged", async () => {
+    const cases = [
+      ["zh", "Mac 不支持", "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）", "房间亮度：Mac 不支持", "够亮"],
+      ["en", "Not on Mac", "The camera looks at three things: how far you sit, how often you blink, and whether you are there (room light: not on Mac)", "Room light: not on Mac", "Bright"],
+    ];
+    const page = await browser.page(1240, 860);
+    for (const [lang, wantVal, wantAria, wantBtnAria, wantWinVal] of cases) {
+      // Windows: unchanged
+      await page.open(`index.html?view=settings&lang=${lang}`);
+      assert.equal(await page.run(`document.querySelectorAll("#cam-now .cam-cell .metric-val")[2].textContent`), "—", `win off ${lang}`);
+      await page.open(`index.html?view=settings&camera&lang=${lang}`);
+      assert.equal(await page.run(`document.querySelectorAll("#cam-strip .cam-cell .metric-val")[2].textContent`), wantWinVal, `win on ${lang}`);
+      assert.equal(await page.run(`document.querySelector("#set-camera .cam-steps button[data-cam-scene='2']").classList.contains("is-na")`), false, `win pic ${lang}`);
+
+      // Mac: settings camera off & on, home strip, tour animation
+      await page.open(`index.html?view=settings&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const c = document.querySelectorAll("#cam-now .cam-cell")[2];
+        const svg = document.querySelector("#set-camera .cam-picture");
+        const btn = document.querySelector("#set-camera .cam-steps button[data-cam-scene='2']");
+        return [c.querySelector(".metric-val").textContent, c.classList.contains("is-na"), svg.getAttribute("aria-label"), btn.getAttribute("aria-label"), btn.classList.contains("is-na")];
+      })()`), [wantVal, true, wantAria, wantBtnAria, true], `mac settings off ${lang}`);
+
+      await page.open(`index.html?view=settings&camera&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const home = document.querySelectorAll("#cam-strip .cam-cell")[2];
+        const set = document.querySelectorAll("#cam-now .cam-cell")[2];
+        return [home.querySelector(".metric-val").textContent, home.classList.contains("is-na"), set.querySelector(".metric-val").textContent, set.classList.contains("is-na")];
+      })()`), [wantVal, true, wantVal, true], `mac home+settings on ${lang}`);
+
+      await page.open(`index.html?tour=3&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const svg = document.querySelector(".tour .cam-picture");
+        const btn = document.querySelector(".tour .cam-steps button[data-cam-scene='2']");
+        return [svg.getAttribute("aria-label"), btn.getAttribute("aria-label"), btn.classList.contains("is-na")];
+      })()`), [wantAria, wantBtnAria, true], `mac tour ${lang}`);
+    }
+    // Mac widget camera card at narrowest (0.42) and normal (1.0) scales, in both row and stack layouts
+    const widget = await browser.page(340, 700);
+    for (const [lang, wantVal] of cases) {
+      for (const scale of [0.42, 1]) {
+        await widget.open(`widget.html?camera&mac&scale=${scale}&lang=${lang}`);
+        const checkCard = `(() => {
+          const card = document.querySelector(".attach-card[data-key='camera']");
+          const cr = card.getBoundingClientRect();
+          const na = card.querySelector(".is-na b");
+          const nr = na.getBoundingClientRect();
+          const cells = [...card.querySelectorAll(".wm-cell, .wm-row")];
+          const clipped = cells.some((el) => el.getBoundingClientRect().right > cr.right + 1 || el.scrollWidth > el.clientWidth + 1);
+          const wrapped = [...card.querySelectorAll(".wm-cell b, .wm-row b")].some((b) => b.getClientRects().length > 1);
+          return { text: na.textContent, clipped, wrapped, cardOverflow: card.scrollWidth > card.clientWidth + 1, inCard: nr.right <= cr.right + 1 };
+        })()`;
+        const rowRes = await widget.run(checkCard);
+        assert.deepEqual(rowRes, { text: wantVal, clipped: false, wrapped: false, cardOverflow: false, inCard: true }, `widget row ${lang} scale=${scale}`);
+        await widget.run(`document.querySelector(".attach-card[data-key='camera'] [data-att-layout]").click()`);
+        await sleep(120);
+        const stackRes = await widget.run(checkCard);
+        assert.deepEqual(stackRes, { text: wantVal, clipped: false, wrapped: false, cardOverflow: false, inCard: true }, `widget stack ${lang} scale=${scale}`);
+      }
+    }
+    assert.deepEqual([page.errors, widget.errors], [[], []]);
+  });
+
   await t.test("the camera's readings push no button out of the card", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&camera");

@@ -173,8 +173,8 @@ function mountCamera(body, kind, { note }) {
       ? `<div class="wm-sub wm-wait is-${kind}">${cameraLine(camera, mac)}</div>` // as tall as the readings: the widget keeps its size over a break
       : `<div class="wm-sub">摄像头功能没有启用，可以在设置里打开</div>`);
     setHTML(body, kind === "stack"
-      ? cells.map(([k, v, , loud]) => `<div class="wm-row ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")
-      : `<div class="wm-cells is-fit">${cells.map(([k, v, , loud]) => `<div class="wm-cell ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
+      ? cells.map(([k, v, , loud, muted]) => `<div class="wm-row ${loud ? "is-loud" : ""}${muted ? " is-na" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")
+      : `<div class="wm-cells is-fit">${cells.map(([k, v, , loud, muted]) => `<div class="wm-cell ${loud ? "is-loud" : ""}${muted ? " is-na" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")}</div>`);
   };
 }
 

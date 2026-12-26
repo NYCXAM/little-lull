@@ -438,14 +438,20 @@ function demoApps() {
 function getDemoState() {
   if (!_demoState) {
     _demoState = buildDemoState();
-    if (new URLSearchParams(globalThis.location?.search).has("camera")) { // ?camera shows made-up readings: no page of the demo opens a camera
+    const q = new URLSearchParams(globalThis.location?.search);
+    const mac = q.has("mac");
+    if (mac) {
+      _demoState.platform = "macos";
+      if (globalThis.location?.pathname?.endsWith("widget.html")) _demoState.desk.widget_open = true;
+    }
+    if (q.has("camera")) { // ?camera shows made-up readings: no page of the demo opens a camera
       Object.assign(_demoState.config, { camera: true, camera_cal: { k: 800, cm: 65, yaw: 0, side: 32 }, camera_edges: [], camera_apps: true });
       _demoState.desk.widget_modules = ["camera"];
-      const tip = new URLSearchParams(location.search).get("camera"); // ?camera=near and the like: with that card
-      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: true, beside: "left", usual: 65, cm: 62, near: false, rate: 14, room: 0.9, why: [], apps: demoApps(), aside: { seconds: 140, title: "看视频", now: false, ago: 20 } });
+      const tip = q.get("camera"); // ?camera=near and the like: with that card
+      Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: !mac, beside: mac ? "" : "left", usual: 65, cm: 62, near: false, rate: 14, room: mac ? null : 0.9, why: [], apps: demoApps(), aside: mac ? null : { seconds: 140, title: "看视频", now: false, ago: 20 } });
     }
-    if (new URLSearchParams(globalThis.location?.search).has("due")) _demoState.live.prompt = { key: 1, activity: "室内远眺", seconds: 70, reason: "你刚切换了窗口，离该休息还差约 1 分 20 秒，不如现在歇一会儿。", pre_due_note: true }; // ?due shows the reminder
-    const dim = Number(new URLSearchParams(globalThis.location?.search).get("dim")); // ?dim=9 shows a dimmed screen
+    if (q.has("due")) _demoState.live.prompt = { key: 1, activity: "室内远眺", seconds: 70, reason: "你刚切换了窗口，离该休息还差约 1 分 20 秒，不如现在歇一会儿。", pre_due_note: true }; // ?due shows the reminder
+    const dim = Number(q.get("dim")); // ?dim=9 shows a dimmed screen
     if (dim) Object.assign(_demoState.dim, { amount: dim / 100, state: "on", why: ["night"] });
     _demoState.analytics.timeline_today = [..._demoState.analytics.timeline_round];
   }

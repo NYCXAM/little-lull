@@ -1206,6 +1206,9 @@ export const EN = {
   "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点": "Blinks and distance count too, for up to 40%. A little later when you are fine, a little sooner when you are tired",
   "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗": "Only in the evening, on bright pages, and never by day. It begins very slowly and then gathers pace. All displays change together, and macOS screenshots and screen recordings come out darker too",
   "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭": "Also dims over games and full-screen video; leave this off when you want unmodified colour or less distraction",
+  "Mac 不支持": "Not on Mac",
+  "房间亮度：Mac 不支持": "Room light: not on Mac",
+  "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）": "The camera looks at three things: how far you sit, how often you blink, and whether you are there (room light: not on Mac)",
 
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",

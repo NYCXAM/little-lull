@@ -2129,9 +2129,11 @@ body.can-immerse .hero-map { cursor: pointer; }
 .cam-points { stroke: #2f9e79; stroke-width: 5; }
 .cam-shut { fill: none; stroke: #4a3a35; stroke-width: 3; opacity: 0; }
 .cam-eye { transform-origin: 340px 64px; }
-.cam-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; font-size: 12px; text-align: center; color: var(--muted); }
+.cam-steps { display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; text-align: center; color: var(--muted); }
 .cam-steps button { padding: 5px 4px; border: 0; border-radius: 9px; font: inherit; color: inherit; cursor: pointer; background: color-mix(in srgb, var(--accent) 0%, transparent); }
 .cam-steps button:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cam-steps button.is-na { opacity: 0.65; }
+.cam-steps button.is-na small { display: block; font-size: 10px; line-height: 1.2; opacity: 0.85; }
 /* One round of sixteen seconds, a quarter for each. */
 .cam-body, .cam-face, .cam-chair, .cam-arm, .cam-hand, .cam-walk { animation: 16s ease-in-out infinite; }
 g.cam-body { animation-name: camSit; }
@@ -2191,11 +2193,16 @@ section.cam-body[inert] .cam-show * { animation-play-state: paused; }
 .metric-box.cam-cell > div:last-child { display: block; min-height: 0; }
 .metric-box.cam-cell { padding-bottom: 9px; }
 .cam-cell .metric-val { font-size: 15px; }
+.cam-cell.is-na .metric-val { font-size: 13px; font-weight: 500; color: var(--muted); }
 .cam-cell.is-loud .metric-val, .cam-cell.is-loud .scene-sub { color: #cf5a33; }
 #cam-strip:empty { display: none; }
 .cam-top .cam-grid { grid-template-columns: 1fr 1fr; }
 .cam-quiet { margin-top: 0; }
 :is(.wm-cell, .wm-row).is-loud b { color: #e8714c; }
+.wm-cells.is-fit:has(.is-na) { gap: 4px; }
+.wm-cells.is-fit:has(.is-na) .wm-cell { padding: 5px 5px 4px; }
+.wm-cells.is-fit:has(.is-na) .wm-cell b { font-size: 11.5px; }
+:is(.wm-cell, .wm-row).is-na b { font-size: 10px; font-weight: 500; opacity: 0.65; }
 .cam-more { margin-top: 10px; font-size: 12.5px; }
 .cam-more summary { cursor: pointer; font-weight: 600; }
 .cam-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; line-height: 1.5; }

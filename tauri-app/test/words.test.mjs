@@ -7,7 +7,7 @@ import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
 import { dimGuess, dimLine, paceLevel, paceLines, paceMark } from "../src/format.js";
-import { TIP, cameraLine } from "../src/camera-ui.js";
+import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
@@ -125,6 +125,15 @@ test("what the camera says", () => {
   lines.push(...[...source.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).filter((s) => HAN.test(s) && !s.includes("${")));
   assert.ok(lines.length > 80);
   assert.deepEqual(lines.filter((s) => HAN.test(t(s))), []);
+  // Room light cell and animation copy: Windows unchanged, Mac explicitly states Not on Mac in both languages.
+  const winRoom = cameraCells(seen, false)[2];
+  const macRoom = cameraCells({ ...seen, room: null }, true)[2];
+  assert.deepEqual(winRoom, ["房间", "够亮", "", undefined]);
+  assert.deepEqual(macRoom, ["房间", "Mac 不支持", "", false, true]);
+  assert.equal(t(macRoom[1]), "Not on Mac");
+  assert.equal(PICTURE, cameraPicture(false));
+  assert.ok(!PICTURE.includes("Mac 不支持") && cameraPicture(true).includes('aria-label="房间亮度：Mac 不支持"'));
+  assert.ok(!HAN.test(say(cameraPicture(true))));
   setLang("zh");
 });
 
