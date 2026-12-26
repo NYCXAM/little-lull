@@ -6,7 +6,7 @@
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
 import { own, say, t } from "./i18n.js";
 import { cameraCells, cameraLine } from "./camera-ui.js";
-import { dimCell, esc, fmtClock, fmtMins, isMac, loadName, setHTML, themeId } from "./format.js";
+import { dimCell, esc, fmtClock, fmtMins, isMac, loadName, setHTML, setText, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
 const layout = (id, name, half = false) => ({ id, name, half });
@@ -65,10 +65,10 @@ function mountPomodoro(body, kind, { dispatch, note }) {
     desk = state.desk;
     const fresh = !desk.running && desk.left >= desk.minutes * 60;
     note(desk.rounds ? `今日 ${desk.rounds} 轮` : "");
-    button.textContent = t(desk.running ? "暂停" : fresh ? "开始" : "继续");
+    setText(button, t(desk.running ? "暂停" : fresh ? "开始" : "继续"));
     dial?.update({ theme: themeId(desk.theme), minutes: desk.minutes, left: desk.left, running: desk.running });
     if (dial) return;
-    body.querySelector("[data-t]").textContent = fmtClock(desk.left);
+    setText(body.querySelector("[data-t]"), fmtClock(desk.left));
     body.querySelectorAll("[data-pom-step]").forEach((b) => b.classList.toggle("hidden", !fresh));
     body.querySelector('[data-wmod="pom_reset"]')?.classList.toggle("hidden", fresh);
     const bar = body.querySelector(".wm-bar i");
@@ -243,8 +243,8 @@ function mountRest(body, kind) {
     <div class="wm-btns"><button type="button" class="btn-primary" data-wact="start_rest">开始</button>
     <button type="button" class="btn-ghost" data-wmod="replace">换一个</button></div></div>`);
   return ({ live }) => {
-    body.querySelector("[data-n]").textContent = t(live.choice?.name || "室内远眺");
-    body.querySelector("[data-s]").textContent = t(`${live.choice?.seconds || 60} 秒`);
+    setText(body.querySelector("[data-n]"), t(live.choice?.name || "室内远眺"));
+    setText(body.querySelector("[data-s]"), t(`${live.choice?.seconds || 60} 秒`));
   };
 }
 

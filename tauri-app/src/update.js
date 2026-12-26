@@ -1,6 +1,7 @@
 /** New versions: a card in the settings and a button in the title bar once there is one. The work is done in src-tauri/src/update.rs. */
 import { isTauri, tauriCall } from "./api.js";
 import { REPO } from "./brand.js";
+import { setText } from "./format.js";
 import { t } from "./i18n.js";
 
 const DAY = 24 * 3600e3;
@@ -43,13 +44,13 @@ export function showUpdate() {
   const busy = step === "checking" || step === "download";
   const pill = document.getElementById("btn-update");
   pill.hidden = !info?.found;
-  if (info?.found) pill.textContent = t("更新到 {v}", { v: info.found });
+  if (info?.found) setText(pill, t("更新到 {v}", { v: info.found }));
   const card = document.getElementById("update-card");
   if (!card) return;
   card.hidden = !info; // a web page and the Mac cannot look for updates
   if (!info) return;
-  document.getElementById("update-version").textContent = t("当前 {v}", { v: info.version });
-  document.getElementById("update-line").textContent = updateLine(now);
+  setText(document.getElementById("update-version"), t("当前 {v}", { v: info.version }));
+  setText(document.getElementById("update-line"), updateLine(now));
   const show = { check: !info.found, install: info.found && info.installed, page: step === "silent" || step.startsWith("no-") || (info.found && !info.installed) };
   for (const b of card.querySelectorAll("[data-update]")) {
     b.hidden = !show[b.dataset.update];

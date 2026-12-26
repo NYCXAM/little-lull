@@ -8,7 +8,7 @@ import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, o
 import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
-import { isMac, themeId } from "./format.js";
+import { isMac, setHTML, setText, themeId } from "./format.js";
 import { strokePet } from "./pet.js";
 import { seatOnWidget } from "./seat.js";
 import { shadeLike } from "./shade.js";
@@ -266,11 +266,11 @@ function patchEditor(desk, attached) {
   $("widget-stage").classList.toggle("is-editing", st.editing);
   $("w-hover-bar").classList.toggle("hidden", st.editing);
   if (!st.editing) return;
-  const chips = say(Object.keys(MODULES)
+  const chips = Object.keys(MODULES)
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
-    .join(""));
-  if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;
-  $("w-hint").textContent = t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容");
+    .join("");
+  setHTML($("w-chips"), chips);
+  setText($("w-hint"), t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容"));
 }
 
 const hiddenOnMac = () => Boolean(isMac(st.state) && (document.hidden || st.state?.desk?.widget_open === false));

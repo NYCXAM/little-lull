@@ -211,6 +211,64 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await page.run(`[document.getElementById("pace-pill").textContent, document.getElementById("pace").classList.contains("is-still")]`), ["已暂停", true]);
   });
 
+  await t.test("buttons keep their text nodes across 1 s refreshes and update on state and language changes", async () => {
+    const ids = ["btn-pause", "btn-toggle-capture", "btn-toggle-charts", "scene-pin", "btn-pom-toggle", "btn-sound-toggle"];
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&lang=zh");
+    const elapsed0 = await page.run(`document.getElementById("hero-elapsed").textContent`);
+    await page.run(`window.__nodes = Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild]))`);
+    await sleep(2300); // at least two 1 s refreshes
+    const elapsed1 = await page.run(`document.getElementById("hero-elapsed").textContent`);
+    assert.notEqual(elapsed1, elapsed0, "at least two refreshes ran");
+    assert.deepEqual(
+      await page.run(`Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild === window.__nodes[id]]))`),
+      Object.fromEntries(ids.map((id) => [id, true])),
+      "every button keeps its original Text node while state is unchanged",
+    );
+    // Changing state updates each button's text cleanly
+    await page.click("#btn-pause");
+    await page.click("#btn-toggle-charts");
+    await page.click("#btn-pom-toggle");
+    await page.click("#btn-sound-toggle");
+    assert.deepEqual(
+      await page.run(`["btn-pause", "btn-toggle-charts", "btn-pom-toggle", "btn-sound-toggle"].map((id) => document.getElementById(id).textContent)`),
+      ["▶", "显示曲线", "暂停", "🔇"],
+    );
+    // Rest screen buttons survive 1 s countdown refreshes too
+    await page.click("#btn-start-rest");
+    await sleep(120);
+    const restClock0 = await page.run(`document.querySelector("#rest-body .rest-clock").textContent`);
+    await page.run(`window.__restNodes = [document.querySelector('[data-ract="complete"]').firstChild, document.querySelector('[data-ract="interrupt"]').firstChild]`);
+    await sleep(2200);
+    assert.notEqual(await page.run(`document.querySelector("#rest-body .rest-clock").textContent`), restClock0);
+    assert.deepEqual(
+      await page.run(`[document.querySelector('[data-ract="complete"]').firstChild === window.__restNodes[0], document.querySelector('[data-ract="interrupt"]').firstChild === window.__restNodes[1]]`),
+      [true, true],
+      "rest buttons keep their Text nodes during countdown",
+    );
+    // English updates button text and keeps Text nodes across refreshes
+    await page.open("index.html?theme=4&lang=en");
+    assert.deepEqual(
+      await page.run(`["btn-toggle-capture", "btn-toggle-charts", "btn-pom-toggle"].map((id) => document.getElementById(id).textContent)`),
+      ["Analysing", "Hide charts", "Start"],
+    );
+    await page.run(`window.__enNodes = Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild]))`);
+    await sleep(2300);
+    assert.deepEqual(
+      await page.run(`Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild === window.__enNodes[id]]))`),
+      Object.fromEntries(ids.map((id) => [id, true])),
+    );
+    // Desktop widget pomodoro button keeps its Text node across refreshes and updates on click
+    const widget = await browser.page(340, 680);
+    await widget.open("widget.html?attach=pomodoro&lang=zh");
+    await widget.run(`window.__wNode = document.querySelector('[data-wmod="pom_toggle"]').firstChild`);
+    await sleep(2200);
+    assert.equal(await widget.run(`document.querySelector('[data-wmod="pom_toggle"]').firstChild === window.__wNode`), true);
+    await widget.click('[data-wmod="pom_toggle"]');
+    assert.equal(await widget.run(`document.querySelector('[data-wmod="pom_toggle"]').textContent`), "暂停");
+    assert.deepEqual([page.errors, widget.errors], [[], []]);
+  });
+
   await t.test("layouts and the colours of the hour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&view=settings");

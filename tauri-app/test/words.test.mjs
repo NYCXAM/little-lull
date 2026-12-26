@@ -6,11 +6,28 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimGuess, dimLine, paceLevel, paceLines, paceMark } from "../src/format.js";
+import { dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
 import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
+
+test("setText skips identical writes and updates when text changes", () => {
+  let writes = 0;
+  let cur = "开始";
+  const el = {
+    get textContent() { return cur; },
+    set textContent(v) { writes++; cur = v; },
+  };
+  assert.equal(setText(el, "开始"), false);
+  assert.equal(writes, 0);
+  assert.equal(setText(el, "暂停"), true);
+  assert.equal(writes, 1);
+  assert.equal(cur, "暂停");
+  assert.equal(setText(el, "暂停"), false);
+  assert.equal(writes, 1);
+  assert.equal(setText(null, "x"), false);
+});
 
 test("sentences, numbers and the user's own words", () => {
   setLang("en");

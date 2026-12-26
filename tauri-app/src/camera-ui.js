@@ -3,7 +3,7 @@
  * The camera itself runs in a window of its own (eye.js); this file only switches it on and shows its numbers.
  */
 import { isTauri, onPeer, tauriCall, tellPeers } from "./api.js";
-import { appLabel, esc, isMac } from "./format.js";
+import { appLabel, esc, isMac, setText } from "./format.js";
 import { own, say, t } from "./i18n.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -292,7 +292,7 @@ export function appsCard(state, colours, all, names) {
 /** Keep what is on the page up to date, once a second. */
 export function patchCamera(state) {
   const mac = isMac(state);
-  document.querySelectorAll("[data-cam-line]").forEach((el) => (el.textContent = t(cameraLine(state.camera, mac))));
+  document.querySelectorAll("[data-cam-line]").forEach((el) => setText(el, t(cameraLine(state.camera, mac))));
   const now = document.getElementById("cam-now");
   const boxes = say(state.camera?.on ? cameraStrip(state.camera, mac) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => (mac && n === "房间" ? [n, "Mac 不支持", "", false, true] : [n, "—", ""]))).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
   if (now && now.dataset.now !== boxes) now.innerHTML = now.dataset.now = boxes;

@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, setText, themeId, dimCell, dimLine, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -819,7 +819,7 @@ function updateHero(state) {
     tagEl.classList.add("hidden");
   }
 
-  document.getElementById("btn-pause").textContent = live.paused ? "▶" : "❚❚";
+  setText(document.getElementById("btn-pause"), live.paused ? "▶" : "❚❚");
   document.getElementById("btn-pause").classList.toggle("active", live.paused);
   document.getElementById("btn-focus").classList.toggle("active", live.focus_left > 0);
 
@@ -904,18 +904,20 @@ function updateMainBody(state) {
     const pet = document.getElementById("rest-pet");
     const petOn = state.config.pet !== false;
     mountPet(pet, theme, live, petOn);
-    document.getElementById("rest-body").innerHTML = say(`
+    const restBody = document.getElementById("rest-body");
+    setHTML(restBody, `
       ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
-      <div class="rest-clock">${fmtClock(left)}</div>
+      <div class="rest-clock"></div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
-      <div style="font-size:12px;opacity:0.7;">
-        ${live.rest.milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`}
-      </div>
+      <div class="rest-progress" style="font-size:12px;opacity:0.7;"></div>
       <div style="display:flex;gap:10px;margin-top:8px;">
-        <button class="btn-primary" data-ract="complete">${live.rest.milestone ? "结束休息" : "提前结束"}</button>
+        <button class="btn-primary" data-ract="complete"></button>
         <button class="btn-ghost" data-ract="interrupt">中断</button>
       </div>`);
+    setText(restBody.querySelector(".rest-clock"), fmtClock(left));
+    setText(restBody.querySelector(".rest-progress"), t(live.rest.milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`));
+    setText(restBody.querySelector('[data-ract="complete"]'), t(live.rest.milestone ? "结束休息" : "提前结束"));
     return;
   }
   restBox.classList.add("hidden");
@@ -940,30 +942,31 @@ function updateMainBody(state) {
   const pin = document.getElementById("scene-pin");
   pin.classList.toggle("hidden", !sig.scene?.pin);
   Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
-  pin.textContent = t(`这个应用一直算「${sig.scene?.title}」`);
+  setText(pin, t(`这个应用一直算「${sig.scene?.title}」`));
 
   const mac = isMac(state);
   const closeBtn = document.querySelector('#win-controls [data-win="close"]');
   if (closeBtn) closeBtn.title = t(mac ? "隐藏到菜单栏" : "隐藏到托盘");
   const capBtn = document.getElementById("btn-toggle-capture");
   capBtn.classList.remove("hidden");
-  capBtn.textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
-  document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
+  setText(document.getElementById("btn-toggle-charts"), t(showCharts ? "收起曲线" : "显示曲线"));
   const grid = document.getElementById("signals-grid");
   grid.classList.toggle("hidden", !showCharts);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
+  let capLabel = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
   if (permDenied) {
     setHTML(
       blind,
       `<span>没有录屏权限，其他功能照常。打开权限后无需重开，回到这里再点一次「开启屏幕分析」即可。</span> <button type="button" class="btn-ghost" id="btn-open-screen-perm" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开录屏权限设置</button>`
     );
   } else if (sig.paused) {
-    blind.textContent = t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) });
-    capBtn.textContent = t("屏幕分析暂停中");
+    setHTML(blind, `<span translate="no">${esc(t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) }))}</span>`);
+    capLabel = "屏幕分析暂停中";
   }
+  setText(capBtn, t(capLabel));
 
   setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
 
@@ -1144,7 +1147,7 @@ function updateDesk(state) {
     ui.lastPomTick = -1;
   }
   const fresh = !desk.running && desk.left >= desk.minutes * 60;
-  document.getElementById("btn-pom-toggle").textContent = t(desk.running ? "暂停" : fresh ? "开始" : "继续");
+  setText(document.getElementById("btn-pom-toggle"), t(desk.running ? "暂停" : fresh ? "开始" : "继续"));
   document.querySelectorAll("[data-pom-min]").forEach((b) => {
     b.classList.toggle("on", Number(b.dataset.pomMin) === desk.minutes);
     b.disabled = desk.running;
@@ -2239,8 +2242,8 @@ function applyState(state) {
     mountAmbient(document.getElementById("ambient"), theme);
   }
   document.body.dataset.theme = String(theme);
-  document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
-  document.getElementById("btn-sound-toggle").textContent = soundOn ? "🔊" : "🔇";
+  setText(document.getElementById("brand-badge"), WORLDS[theme].badge);
+  setText(document.getElementById("btn-sound-toggle"), soundOn ? "🔊" : "🔇");
 
   updateMainBody(state);
   updateDesk(state);

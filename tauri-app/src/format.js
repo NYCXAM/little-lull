@@ -67,6 +67,14 @@ export function setHTML(el, html) {
   return true;
 }
 
+/** Replace text only when it changed, so a press spanning a 1 s refresh keeps its text node and fires click. */
+export function setText(el, text) {
+  const value = String(text ?? "");
+  if (!el || el.textContent === value) return false;
+  el.textContent = value;
+  return true;
+}
+
 /** How hard the eyes work right now: 1 is ordinary use, and the countdown runs that many times as fast. */
 const PACE = [[6 / 7, 0], [0.93, 1 / 3], [1.15, 2 / 3], [1.5, 1]]; // the ends are the limits of a round, see engine.py
 export const paceLevel = (speed) => (speed < PACE[1][0] ? 0 : speed > PACE[2][0] ? 2 : 1);
