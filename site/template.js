@@ -10,6 +10,15 @@ const ICONS = `<link rel="icon" href="/favicon.ico" sizes="32x32" />
 const KEYS = [12, 11, 10, 7];
 const cue = ({ badge, what, why }, buttons = "") => `<div class="cue-card"><small>${badge}</small><strong>${what}</strong><p>${why}</p>${buttons}</div>`;
 const lines = (n) => "<i></i>".repeat(n);
+const steps = (list) => `<ol>${list.map(([a, b]) => `<li><button type="button"><b>${a}</b>${b}</button></li>`).join("")}</ol>`;
+/** A page of code under the 12 by 8 patches that are read from it. */
+const CODE = `<div class="source">${lines(14)}</div><div class="grid">${lines(96)}</div>`;
+/** An eye with the points around its lids, and the width of its iris. */
+const EYE = `<svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 145Q240-58 440 145 240 322 40 145Z"/></clipPath></defs>
+          <path class="brow" d="M38 83Q220-23 425 80"/>
+          <g class="lids"><g clip-path="url(#lids)"><path fill="#fff9e6" d="M0 0h480v310H0z"/><g class="iris"><circle cx="240" cy="145" r="70" fill="#5ba184" stroke="#245747" stroke-width="7"/><circle cx="240" cy="145" r="42" fill="#132f30"/><circle cx="267" cy="120" r="12" fill="#fff9e6"/><path d="M170 145h140" stroke="#ffbc64" stroke-width="3" stroke-dasharray="5 5"/><circle cx="170" cy="145" r="6" fill="#ffbc64"/><circle cx="310" cy="145" r="6" fill="#ffbc64"/></g></g>
+            <path class="rim" d="M40 145Q240-58 440 145 240 322 40 145Z"/><path class="dots" d="M40 145h.1M140 69h.1M240 44h.1M340 69h.1M440 145h.1M140 211h.1M240 233h.1M340 211h.1"/></g>
+          <path class="ruler" d="M170 260v20M170 270h140M310 260v20"/></svg>`;
 
 export function page(lang) {
   const w = WORDS[lang];
@@ -124,7 +133,7 @@ export function page(lang) {
       <div id="cam"></div>
       <div>
         <h2>${w.camTitle}</h2>
-        <p class="lead">${w.camLead}</p>
+        <p class="lead">${w.camLead} <a href="#inside">${w.camHow}</a></p>
         <div class="choice" id="camPick" role="group" aria-label="${w.camTitle}">${w.camPick.map((s, i) => `<button type="button" data-i="${i}">${s}</button>`).join("")}</div>
         <dl id="camList" aria-live="polite"></dl>
       </div>
@@ -187,6 +196,22 @@ export function page(lang) {
       <div><h3>${w.sees}</h3><ul>${w.seesList.map((s) => `<li>${s}</li>`).join("")}</ul><p>${w.seesNote}</p></div>
       <div><h3>${w.wont}</h3><ul class="no">${w.wontList.map((s) => `<li>${s}</li>`).join("")}</ul></div>
     </div>
+  </section>
+
+  <section id="inside" data-sky="dark">
+    <h2>${w.insideTitle}</h2>
+    <p class="lead">${w.insideLead}</p>
+    <div class="reel" data-film="screen">
+      <div class="shot" aria-hidden="true"><div class="code">${CODE}</div><p>${w.screenShot}</p></div>
+      <div><h3>${w.screen}</h3>${steps(w.screenSteps)}<p>${w.screenWith}</p></div>
+    </div>
+    <div class="reel" data-film="eye">
+      <div class="shot" aria-hidden="true">${EYE}<p>${w.eyeShot}<span class="count">${w.blinks} <b>0</b></span></p></div>
+      <div><h3>${w.eye}</h3>${steps(w.eyeSteps)}<p>${w.eyeWith}</p></div>
+    </div>
+    <h3 class="made">${w.madeWith}</h3>
+    <ul class="parts">${w.parts.map(([part, does, terms, url]) => `<li><a href="${url}">${part}</a><span>${does}</span><small>${terms}</small></li>`).join("")}</ul>
+    <p class="small">${w.madeNote} <a href="${REPO}/blob/main/${lang === "zh" ? "README.zh-CN.md#怎么实现的" : "README.md#how-it-works"}">${w.madeMore}</a></p>
   </section>
 
   <footer data-sky="dark">

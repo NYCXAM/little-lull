@@ -15,6 +15,7 @@ import { limitFrames } from "../tauri-app/src/frames.js";
 import { playCueMelody, playNav, playOpen, playThemeWarp, wireTouch } from "../tauri-app/src/audio.js";
 import { startStory } from "./story.js";
 import { VOICE, startPlay } from "./play.js";
+import { startInside } from "./inside.js";
 import { startTour } from "./tour.js";
 import { heart, still, stillWidget } from "./still.js";
 import { WORDS } from "./words.js";
@@ -200,4 +201,5 @@ new ResizeObserver(frame).observe($("view"));
 const rest = new IntersectionObserver((list) => list.forEach((e) => e.target.classList.toggle("asleep", !e.isIntersecting)));
 for (const el of document.querySelectorAll("#top, #stage, .tile, #camera, #pets, footer")) rest.observe(el);
 
+startInside(document, calm);
 startTour({ theme: () => now.theme, words, lang });
