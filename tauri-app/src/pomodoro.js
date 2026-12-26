@@ -160,7 +160,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     state.left = state.minutes * 60;
     try { svg.releasePointerCapture(ev.pointerId); } catch {}
     render();
-    if (state.minutes !== before) playDialSet(state.theme);
+    if (state.minutes !== before) playDialSet(state.theme, state.minutes);
     if (onSetMinutes) onSetMinutes(state.minutes);
   }
 
