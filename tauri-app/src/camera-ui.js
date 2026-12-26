@@ -11,13 +11,13 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- Words ----
 const REFUSED = "没有拿到许可，摄像头不会打开。改变主意的话，再开启一次，会重新询问。";
 const BLOCKED = "Windows 没有允许桌面应用使用摄像头。在 Windows 设置里打开「允许桌面应用访问你的摄像头」，再试一次。";
-const MAC_BLOCKED = "没有摄像头的使用许可。请在「系统设置 → 隐私与安全性 → 摄像头」里打开「歇一会」，再试一次。";
+const MAC_BLOCKED = "没有摄像头的使用许可。请在「系统设置 → 隐私与安全性 → 摄像头」里打开「歇一会」，然后重新打开软件。";
 const MAC_CAMERA_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
 const STATE = {
   starting: "正在打开摄像头…", denied: "没有摄像头的使用许可，关掉再打开会重新询问", busy: "摄像头正被别的应用使用，稍后自动再试",
   missing: "没有找到摄像头", failed: "摄像头没有打开，稍后自动再试", off: "正在准备…",
 };
-const MAC_DENIED = "没有摄像头的使用许可，请在系统设置 → 隐私与安全性 → 摄像头里打开";
+const MAC_DENIED = "没有摄像头的使用许可，请在系统设置 → 隐私与安全性 → 摄像头里打开并重开软件";
 const HOLD = { ask: "等你决定这次要不要打开", no: "这次没有打开", app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭" };
 
 /** One line on what the camera sees right now. */
