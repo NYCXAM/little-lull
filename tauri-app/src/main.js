@@ -2273,6 +2273,7 @@ async function boot() {
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
   new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
+  document.body.classList.toggle("asleep", document.hidden);
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("asleep", document.hidden);
     if (document.hidden) settle(); // next time it opens on the landscape again
