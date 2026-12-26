@@ -165,7 +165,7 @@ For those who want to check: [MediaPipe](#how-it-works), which the camera uses, 
 - Eye strain is an estimate from time, input, screen and camera. Two people with the same numbers may feel quite different.
 - Blinks are undercounted when you look down at the keyboard or sit in front of a bright window. They are not counted while you look at a second screen.
 - Built-in laptop cameras have not been tested with a real laptop.
-- Dimming affects all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it.
+- Dimming turns the backlight down if software can set it on every screen. If even one cannot, the picture on all screens is darkened instead: some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it.
 
 Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows you use. Check screenshots for private content first.
 

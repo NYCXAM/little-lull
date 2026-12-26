@@ -1551,6 +1551,17 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
     if let Some(mut c) = child_arc.lock().unwrap().take() {
         #[cfg(target_os = "windows")]
         {
+            // A monitor that was turned down stays so when the bridge is killed (lamps.py): then let it leave by itself first.
+            let note = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AdaptiveEyeCare").join("backlight.json"));
+            if note.is_some_and(|n| n.exists()) {
+                let _ = c.stdin.take();
+                for _ in 0..80 {
+                    if !matches!(c.try_wait(), Ok(None)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
             use std::os::windows::process::CommandExt;
             let _ = Command::new("taskkill")
                 .args(["/F", "/T", "/PID", &c.id().to_string()])

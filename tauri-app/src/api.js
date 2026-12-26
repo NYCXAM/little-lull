@@ -292,7 +292,7 @@ function buildDemoState() {
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
-    dim: { amount: 0, state: "off", why: [], unknown: [], problem: "" },
+    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, problem: "" },
     camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: null },
     desk: {
       theme: 4,

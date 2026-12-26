@@ -1,4 +1,5 @@
-"""Darkens the whole picture with the colour matrix that Windows keeps for its magnifier.
+"""Darkens the screen: with the lamps of the monitors where all of them can do that (lamps.py), otherwise the whole picture
+with the colour matrix that Windows keeps for its magnifier.
 
 Nothing is drawn on top, so clicks, full screen and the start menu are unaffected, and Windows takes the matrix
 back by itself when this process ends, however it ends. The matrix covers every monitor at once.
@@ -13,12 +14,15 @@ import threading
 import time
 import winreg
 
+from .lamps import Lamps
+
 DARKEST=.5
 STEP_S=.025
 STEP=.0008  # a fifth of what one of the 256 shades of a screen is worth: no step to be seen
 OVER_S,SUDDEN_S=1.1,.6  # a new goal is reached in this time: they come once a second, so the way goes on without a stop
 SUDDEN=.06  # a goal this far away is no part of a slow way: a preview, or a game that wants its light back
 ROUND_S=.15  # rounds the corners where the speed changes
+OWED_S=30  # between two tries to give a monitor its own setting back
 SILENT_S=15  # without a word from the app for this long the picture goes back to normal
 Matrix=c.c_float*25
 
@@ -71,13 +75,15 @@ class Pointer:
 
 class Dimmer:
     """`set` is cheap. `problem` is "", "filter" (something else colours the screen) or "failed"."""
-    def __init__(self,mag=None,foreign=_filter_on,pointer=None):
+    def __init__(self,mag=None,foreign=_filter_on,pointer=None,lamps=None):
         self.mag,self.foreign=mag,foreign
         self.pointer=pointer or Pointer()
         self.drawn=False  # the pointer is darkened too
         self.draw=True
         self.problem=""
+        self.lamps=lamps or Lamps()
         self.level=0.  # what the screen shows
+        self.matrix=0.  # the part of it that the matrix takes; all of it without the lamps
         self.goal=0.
         self.heard=time.monotonic()
         self.stopped=False
@@ -98,30 +104,47 @@ class Dimmer:
         self.wake.set()
         self.thread.join(3)
 
+    @property
+    def lamp(self):
+        """The lamps do it at the moment."""
+        return self.lamps.on
+
+    @property
+    def frozen(self):
+        """The lamps were changed so often lately that they should be left as they are for a while."""
+        return self.lamps.on and self.lamps.frozen
+
     # Windows ties the matrix to the thread that asked for it, so everything below stays on one.
     def _untouched(self):
         """Whether the matrix is still the one we left there."""
         now=Matrix()
-        return bool(self.mag.MagGetFullscreenColorEffect(now)) and all(abs(a-b)<.003 for a,b in zip(now,_matrix(1-self.level)))
+        return bool(self.mag.MagGetFullscreenColorEffect(now)) and all(abs(a-b)<.003 for a,b in zip(now,_matrix(1-self.matrix)))
 
-    def _put(self,level):
-        if not self._untouched() or (not self.level and self.foreign()):
-            self.level=0.  # someone else's now: leave it alone
-            self.problem="filter"
-            return False
-        if not self.mag.MagSetFullscreenColorEffect(_matrix(1-level)):
-            self.problem="failed"
-            return False
+    def _put(self,level,last=False):
+        part=self.lamps.show(level,last) if self.lamps.on else level
+        if part or self.matrix:
+            if not self._untouched() or (not self.matrix and self.foreign()):
+                self.matrix=0.  # someone else's now: leave it alone
+                self.level=level if self.lamps.on else 0.  # the lamps do most of it without the matrix
+                self.problem="" if self.lamps.on else "filter"
+                return self.lamps.on
+            if not self.mag.MagSetFullscreenColorEffect(_matrix(1-part)):
+                self.problem="failed"
+                return False
+            self.matrix=part
         self.level,self.problem=level,""
         return True
 
     def _point(self):
-        want=self.draw and self.level>0
+        want=self.draw and self.matrix>0
         if want!=self.drawn:
             self.pointer.draw(want)
             self.drawn=want
 
     def _glide(self):
+        if self.level==self.goal:return
+        if not self.level:self.lamps.start()
+        elif self.lamps.on:self.lamps.ask(self.level)
         at=way=start=self.level
         goal=None
         now=time.monotonic()
@@ -133,17 +156,20 @@ class Dimmer:
             way=start+(goal-start)*min(1.,(now-since)/over)
             at+=(way-at)*(1-exp((last-now)/ROUND_S))
             done=way==goal and abs(goal-at)<STEP
-            if (done or abs(at-self.level)>=STEP) and not self._put(goal if done else at):return
+            if (done or abs(at-self.level)>=STEP) and not self._put(goal if done else at,done):return
             self._point()
             if not done:time.sleep(STEP_S)
+        if not self.level and self.lamps.on:self.lamps.back()
 
     def _loop(self):
         ready=False
         try:
             self.pointer.draw(False)  # left behind when the last run was killed
+            self.lamps.back()
             while not self.stopped:
-                self.wake.wait(5 if self.level or self.goal else None)
+                self.wake.wait(5 if self.level or self.goal else OWED_S if self.lamps.owed else None)
                 self.wake.clear()
+                if self.lamps.owed and not self.level and not self.goal:self.lamps.back()  # it was asleep or unplugged
                 if not ready:
                     if not self.goal:continue  # never asked for: nothing is loaded
                     self.mag=self.mag or c.WinDLL("Magnification.dll")
@@ -158,8 +184,9 @@ class Dimmer:
         except (OSError,AttributeError):
             self.problem="failed"
         finally:
+            self.lamps.close()
             if self.drawn:self.pointer.draw(False)
             if ready:
-                if self.level and self._untouched():self.mag.MagSetFullscreenColorEffect(_matrix(1.))
+                if self.matrix and self._untouched():self.mag.MagSetFullscreenColorEffect(_matrix(1.))
                 self.mag.MagUninitialize()
-                self.level=0.
+                self.level=self.matrix=0.

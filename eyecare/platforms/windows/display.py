@@ -1,4 +1,4 @@
-"""How bright the monitor itself is set. Read rarely, in the background; never changed."""
+"""How bright the monitor itself is set. Read rarely, in the background; lamps.py is what changes it."""
 import ctypes as c
 from ctypes import wintypes as w
 import subprocess
@@ -8,6 +8,8 @@ import time
 user=c.WinDLL("user32")
 user.MonitorFromWindow.argtypes,user.MonitorFromWindow.restype=[w.HWND,w.DWORD],w.HANDLE
 user.GetForegroundWindow.restype=w.HWND
+bus=threading.Lock()  # one question at a time on the cable
+held={}  # screen: the user's own setting (0-1) while lamps.py has turned the monitor down
 
 
 class _Physical(c.Structure):
@@ -84,7 +86,8 @@ class Backlight:
         while not self.stopped.is_set():
             monitor=self.monitor
             if monitor and time.monotonic()-self.known.get(monitor,(-1e9,))[0]>=self.REFRESH:
-                try:level=self.read(monitor)
+                try:
+                    with bus:level=held[monitor] if monitor in held else self.read(monitor)
                 except OSError:level=None
                 self.known[monitor]=(time.monotonic(),level)
             self.wake.wait(5)

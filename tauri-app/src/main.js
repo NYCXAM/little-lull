@@ -1783,11 +1783,11 @@ function renderSettingsView(state) {
         </section>` : `
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。能用软件调背光的显示器就直接调背光，效果和按显示器的按键一样；只要有一台调不了，就把所有显示器的画面一起变暗，有些截图和录屏也会跟着变暗")}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
-            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "调背光不影响游戏。调不了背光时，画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
           </div>
           <div class="form-row">
             <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
