@@ -18,7 +18,7 @@
 
 这是一个个人项目。用眼负担只是估算，**不是医学测量**（见[免责声明](#免责声明)）。
 
-[功能](#功能) · [安装](#安装) · [首次设置](#首次设置) · [摄像头](#摄像头是可选的) · [隐私](#隐私) · [已知限制](#已知限制) · [自己编译](#自己编译)
+[功能](#功能) · [安装](#安装) · [首次设置](#首次设置) · [摄像头](#摄像头是可选的) · [怎么实现的](#怎么实现的) · [隐私](#隐私) · [已知限制](#已知限制) · [自己编译](#自己编译)
 
 ## 功能
 
@@ -118,6 +118,37 @@ Get-FileHash .\*-setup.exe
 
 打开后请校准一次，约一分钟。没校准时，距离、房间亮度和副屏的判断都不准。每个摄像头的校准结果分开保存。
 
+## 怎么实现的
+
+屏幕分析和摄像头都没有用大语言模型，也不连任何在线服务。画面先在你的电脑上变成数字，后面的判断只用这些数字。
+
+**屏幕分析：怎么认出你在写代码**
+1. 大约每秒取一次你正在用的窗口。显卡在上面均匀地取 96 个小块，算出亮度、对比度、文字疏密、行高和画面变化。这部分是自己写的 C++ 程序，用的是 Windows 自带的 DXGI 和 Direct3D 11，没有用现成的识别库。
+2. 一个很小的神经网络用 38 个数，判断页面像代码、文档、聊天还是表格，一共九类。它是为这个软件单独训练的，参数不到 700 个，[权重](eyecare/core/scene_weights.json)和[训练脚本](tools/scenes)都在仓库里。
+3. 只看画面，没见过的网站大约三次能认对两次。所以还要看你用的是什么软件、打字和滚动的节奏，以及你以前纠正过什么。
+
+**摄像头：怎么量出距离和眨眼**
+1. [MediaPipe](https://github.com/google-ai-edge/mediapipe) 的 Face Landmarker 模型每秒看大约 15 张画面，标出脸上的 478 个点，同时给出眼皮合上的程度和头转向哪边。
+2. **距离：** 人的虹膜都差不多宽，约 11.7 毫米。它在画面里越宽，你离屏幕越近。校准时量过一次，才知道你这个摄像头里多宽算多远。
+3. **眨眼：** 眼皮比你平时合得更低，又很快张开，算一次。画面太少、数不准时就不数。
+4. **人在不在：** 看不到脸，或者很久没眨眼，就用另一个模型 EfficientDet-Lite0 看座位上有没有人。
+5. **房间亮度：** 摄像头支持的话，每分钟左右固定一次曝光，看画面有多亮。
+
+最后，这些数字和用眼时间、键鼠操作合在一起，估算这一轮该多长。估算用的是写在代码里的规则，主要在 [`engine.py`](eyecare/core/engine.py)、[`vision.py`](eyecare/core/vision.py) 和 [`camera.py`](eyecare/core/camera.py)。
+
+**用到的开源项目**
+
+| 项目 | 用来做什么 | 许可证 |
+| --- | --- | --- |
+| [MediaPipe](https://github.com/google-ai-edge/mediapipe) | 在本机运行下面两个模型 | Apache-2.0 |
+| [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker)、[EfficientDet-Lite0](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) | 识别人脸、找座位上的人。模型随软件附带 | Apache-2.0 |
+| [Tauri](https://github.com/tauri-apps/tauri) | 窗口、托盘和软件内更新，用 Rust 写成 | MIT 或 Apache-2.0 |
+| [Python](https://www.python.org/) | 后台的计时和估算，只用标准库 | PSF-2.0 |
+| [Vite](https://github.com/vitejs/vite) | 打包界面和产品页 | MIT |
+| [NSIS](https://nsis.sourceforge.io/) | 制作安装包 | zlib |
+
+这里只列了主要的。完整清单和许可证原文在安装目录的 `THIRD-PARTY-NOTICES.txt` 里。
+
 ## 隐私
 
 - **不上传。** 软件不向外发送你的任何内容，没有账号、广告和使用统计。它只为更新联网：你点了“检查”，或者打开了“自动检查新版本”（默认关闭），它才会问 GitHub 有没有新版本，点了更新才下载。和打开网页一样，GitHub 会看到你的 IP 地址。
@@ -126,7 +157,7 @@ Get-FileHash .\*-setup.exe
 - **键盘和鼠标**只统计次数和按键类别，不记录按了什么键。
 - **保存的内容**都在 `%LOCALAPPDATA%\AdaptiveEyeCare`：设置、待办、随手记和用眼统计。
 
-想自己核对的话：识别人脸和座位上有没有人，用的是 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，模型随软件附带。它本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。检查更新的代码在 [`update.rs`](tauri-app/src-tauri/src/update.rs)。
+想自己核对的话：摄像头用的 [MediaPipe](#怎么实现的) 本来会向 Google 发送使用统计（不含画面）。软件限制了摄像头窗口只能连接本机，所以发不出去，并有[测试](tauri-app/test/offline.test.mjs)检查这一点。WebView2 也同样被限制在本机，写在 [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json) 里。检查更新的代码在 [`update.rs`](tauri-app/src-tauri/src/update.rs)。
 
 ## 已知限制
 

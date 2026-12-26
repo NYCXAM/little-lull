@@ -18,7 +18,7 @@ Most break reminders go off on a fixed schedule, often in the middle of a senten
 
 It is a personal project. The estimate is a rough guide, **not a medical measurement** ([disclaimer](#disclaimer)).
 
-[Features](#features) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
+[Features](#features) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [How it works](#how-it-works) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
 
 ## Features
 
@@ -118,6 +118,37 @@ Everything else works without it. With the camera on, the reminders have more to
 
 Calibrate it once after turning it on, which takes about a minute. Distance, room light and the second screen are unreliable before that. Each camera keeps its own calibration.
 
+## How it works
+
+Neither screen analysis nor the camera uses a large language model or any online service. Pictures become numbers on your own computer, and everything after that works with the numbers only.
+
+**Screen analysis: how it can tell that you are coding**
+1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library.
+2. A very small neural network takes 38 numbers and says which of nine kinds the page looks like: code, a document, a chat, a spreadsheet and so on. It was trained for this app and has fewer than 700 parameters. The [weights](eyecare/core/scene_weights.json) and the [training scripts](tools/scenes) are in this repository.
+3. From the picture alone it is right about two times in three on websites it has never seen. So the app you are in, the rhythm of your typing and scrolling, and your earlier corrections count as well.
+
+**Camera: how it measures distance and blinks**
+1. The Face Landmarker model of [MediaPipe](https://github.com/google-ai-edge/mediapipe) looks at about 15 pictures a second. It marks 478 points on the face and tells how far the lids are closed and which way the head is turned.
+2. **Distance:** an iris is about 11.7 mm wide in nearly everyone. The wider it is in the picture, the closer you sit. The calibration measures this once, because every camera has a different lens.
+3. **Blinks:** lids that drop below their usual level and open again quickly count as one. When there are too few pictures to count reliably, it does not count.
+4. **Somebody there:** when no face is in view, or a face has not blinked for a long time, a second model, EfficientDet-Lite0, looks for a person in the seat.
+5. **Room light:** about once a minute, if the camera allows it, the exposure is held fixed to see how bright the picture is.
+
+These numbers, your screen time and your keyboard and mouse activity together decide how long a round lasts. That part is plain rules in the code, mostly in [`engine.py`](eyecare/core/engine.py), [`vision.py`](eyecare/core/vision.py) and [`camera.py`](eyecare/core/camera.py).
+
+**Open-source projects it is built on**
+
+| Project | What it does here | Licence |
+| --- | --- | --- |
+| [MediaPipe](https://github.com/google-ai-edge/mediapipe) | Runs the two models below on your computer | Apache-2.0 |
+| [Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), [EfficientDet-Lite0](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) | Find the face, and a person in the seat. The models ship with the app | Apache-2.0 |
+| [Tauri](https://github.com/tauri-apps/tauri) | Windows, tray and updates, written in Rust | MIT or Apache-2.0 |
+| [Python](https://www.python.org/) | Timing and estimates in the background, standard library only | PSF-2.0 |
+| [Vite](https://github.com/vitejs/vite) | Bundles the interface and the product page | MIT |
+| [NSIS](https://nsis.sourceforge.io/) | Makes the installer | zlib |
+
+These are the main ones. The full list with the licence texts is in `THIRD-PARTY-NOTICES.txt` in the installation folder.
+
 ## Privacy
 
 - **Nothing is uploaded.** The app sends nothing of yours and has no account, no ads and no usage statistics. It goes online for updates only: when you click **Check**, or have turned on "Look for new versions by itself" (off by default), it asks GitHub for the latest version, and it downloads only when you click update. GitHub sees your IP address, as it does when you open a web page.
@@ -126,7 +157,7 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
 - **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
 
-For those who want to check: faces, and whether somebody is in the seat, are recognised by [MediaPipe](https://github.com/google-ai-edge/mediapipe), whose models ship with the app. MediaPipe would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
+For those who want to check: [MediaPipe](#how-it-works), which the camera uses, would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
 
 ## Known limits
 
