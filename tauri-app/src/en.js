@@ -1177,7 +1177,8 @@ export const EN = {
   "坐姿提示": "Tips on posture",
   "太近、字太小或检测不到头部时提示，同一种提示至少隔 10 分钟；玩游戏和全屏时不弹": "When you sit too close, text is too small or your head is out of view. Each tip at most once in 10 minutes, never in games or full screen",
   "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点": "Blinks and distance count too, for up to 40%. A little later when you are fine, a little sooner when you are tired",
-  "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。摄像头：开会或直播要用时，让给那个应用。自动调暗在 Mac 版还不支持。": "No reminders: no pop-ups and no chimes. No analysis: it does not look at the screen or guess what you do; screen time still counts. Camera: leaves it to that app, for calls or streaming. Auto-dimming is not supported on Mac yet.",
+  "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗": "Only in the evening, on bright pages, and never by day. It begins very slowly and then gathers pace. All displays change together, and macOS screenshots and screen recordings come out darker too",
+  "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭": "Also dims over games and full-screen video; leave this off when you want unmodified colour or less distraction",
 
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",

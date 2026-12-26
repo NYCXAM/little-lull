@@ -151,7 +151,7 @@ function mountNote(body, _kind, { dispatch }) {
 function mountCharts(body, kind, { note }) {
   return (state) => {
     const { dim } = state; // beside the title, so that the four readings keep their room
-    note(!isMac(state) && dim && dim.state !== "off" ? `◐ ${dimCell(dim)}` : "", "屏幕现在调暗了多少");
+    note(dim && dim.state !== "off" ? `◐ ${dimCell(dim)}` : "", "屏幕现在调暗了多少");
     const vals = state.signals?.values || [];
     const theme = themeId(state.desk.theme);
     const colors = sparkColors(theme).map((c) => liftForPier(theme, c));

@@ -950,8 +950,6 @@ function updateMainBody(state) {
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
   const grid = document.getElementById("signals-grid");
   grid.classList.toggle("hidden", !showCharts);
-  grid.classList.toggle("no-dim", mac);
-  document.getElementById("m-box-4").classList.toggle("hidden", mac);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
@@ -974,9 +972,9 @@ function updateMainBody(state) {
     document.getElementById("m-val-1").textContent = pctStr(vals[1]);
     document.getElementById("m-val-2").textContent = pctStr(vals[2]);
     document.getElementById("m-val-3").textContent = pctStr(vals[3]);
-    if (!mac) document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
+    document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
     const colors = sparkColors(theme);
-    for (let i = 0; i < (mac ? 4 : 5); i++) {
+    for (let i = 0; i < 5; i++) {
       setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
     }
   }
@@ -1782,24 +1780,19 @@ function renderSettingsView(state) {
         </section>
       </div>
       <div class="set-col">
-        ${mac ? `
-        <section class="desk-card">
-          <div class="desk-head"><h3>自动调暗屏幕</h3><small>Mac 版还不支持</small></div>
-          <div class="scene-sub">Mac 版还不支持。</div>
-        </section>` : `
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
-            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), mac ? "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭" : "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
           </div>
           <div class="form-row">
             <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
             <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
           </div>
-        </section>`}
+        </section>
       </div>`)}
     ${page("camera", cameraCard(state, { stepField, checkField }))}
     ${page("apps", `
@@ -1820,7 +1813,7 @@ function renderSettingsView(state) {
             : ""
         }
         <details class="set-more"><summary>这些开关是什么意思</summary>
-          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。摄像头：开会或直播要用时，让给那个应用。自动调暗在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
+          <div class="scene-sub">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
           <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         </details>
       </section>`)}
@@ -2128,7 +2121,7 @@ function renderApps(c) {
   const off = c?.app_off || {};
   const mac = isMac(ui.state);
   const names = knownAppNames(ui.state);
-  const switches = mac ? OFF.filter(([k]) => k === "remind" || k === "watch") : OFF;
+  const switches = OFF;
   document.getElementById("off-list").innerHTML = say([...new Set([...Object.keys(kinds), ...Object.keys(off)])]
     .sort((a, b) => (mac ? appLabel(a, names).localeCompare(appLabel(b, names)) : a.localeCompare(b)))
     .map((app) => {
