@@ -155,44 +155,26 @@ const playSlide = (theme, at) => {
 
 /*
  * The focus timer's ring. Every minute is a quiet tick a little higher than the last, all the way to three hours.
- * Over the ticks lies a tune, one note every five minutes: up, up, and a step back down to rest on the quarter,
- * so that the climb breathes out on its way. From 5 to 60 minutes it goes from a fourth below the theme's note
- * to the octave above it.
+ * On each quarter of an hour the same climb is heard in a fuller voice, with its octave below, to confirm the place.
+ * From 5 to 60 minutes it goes from a fourth below the theme's note to the octave above it.
  */
-const TUNES = { // the notes at 5, 10 ... 60 minutes
-  major: [0.75, 1.125, 1, 1.125, 1.5, 1.25, 1.5, 1.667, 1.5, 1.667, 2.25, 2],
-  minor: [0.75, 1.2, 1, 1.125, 1.5, 1.2, 1.333, 1.778, 1.5, 1.778, 2.25, 2],
-  miyako: [0.75, 1.067, 1, 1.067, 1.5, 1.333, 1.5, 1.6, 1.5, 1.6, 2.133, 2], // the scale of Kyoto
-};
-const TUNE = ["major", "major", "minor", "major", "major", "major", "minor", "major", "miyako", "major", "major"]; // one per theme
-const tuneOf = (theme) => TUNES[TUNE[theme] || "major"];
+const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25]; // what gives each theme its mood
 const DIAL_GAP_MS = 40; // a fast turn ticks no quicker than this, or the ticks run together into a whirr
 let dialAt = -Infinity;
 
-/** The pitch of a minute's tick: a smooth climb through the notes the tune rests on. */
+/** The pitch of a minute: a smooth climb through the notes of a chord, one for each quarter of the first hour. */
 function climb(theme, minute) {
-  const tune = tuneOf(theme);
-  const rests = [[5, tune[0]], [15, tune[2]], [30, tune[5]], [45, tune[8]], [60, tune[11]], [180, 3]];
-  const k = Math.max(1, rests.findIndex(([m]) => minute <= m));
-  const [[m0, p0], [m1, p1]] = [rests[k - 1], rests[k]];
+  const chord = [[5, 0.75], [15, 1], [30, HALF_HOUR[theme] ?? 1.25], [45, 1.5], [60, 2], [180, 3]];
+  const k = Math.max(1, chord.findIndex(([m]) => minute <= m));
+  const [[m0, p0], [m1, p1]] = [chord[k - 1], chord[k]];
   return p0 * (p1 / p0) ** ((minute - m0) / (m1 - m0));
 }
-/** The pitch of a five-minute mark. Past the hour the tune is over, and the marks keep to the notes nearest the climb. */
-function markPitch(theme, minute) {
-  const tune = tuneOf(theme);
-  if (minute <= 60) return tune[minute / 5 - 1];
-  const at = climb(theme, minute);
-  return [2, tune[10], 2 * tune[5], 3].reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a));
-}
 
-/** What is heard on the way from one minute to another: the pitch, and its weight from 0 (a minute) to 3 (an hour). */
+/** What is heard on the way from one minute to another: the pitch, and whether a quarter of an hour was reached. */
 export function dialStep(theme, from, to) {
   const [low, high] = from < to ? [from + 1, to] : [to, from - 1];
-  for (const [every, weight] of [[60, 3], [15, 2], [5, 1]]) {
-    const mark = Math.floor(high / every) * every; // a quick turn skips minutes, but not their marks
-    if (mark >= low) return { pitch: markPitch(theme, mark), weight };
-  }
-  return { pitch: climb(theme, to), weight: 0 };
+  const mark = Math.floor(high / 15) * 15; // a quick turn skips minutes, but not the quarters
+  return mark >= low ? { pitch: climb(theme, mark), quarter: true } : { pitch: climb(theme, to), quarter: false };
 }
 
 /**
@@ -208,19 +190,21 @@ function dialTouch(theme, pitch, { gain, ...how }) {
 /** The ring turned from one minute to another. False if it came too soon after the last tick to be heard. */
 export function playDialTick(theme, from, to) {
   const now = performance.now();
-  if (now - dialAt < DIAL_GAP_MS) return false;
+  const { pitch, quarter } = dialStep(theme, from, to);
+  if (!quarter && now - dialAt < DIAL_GAP_MS) return false;
   dialAt = now;
   heard("dial");
-  const { pitch, weight } = dialStep(theme, from, to);
-  dialTouch(theme, pitch, { gain: [0.029, 0.052, 0.06, 0.06][weight], long: [0.8, 1.6, 2.2, 2.6][weight] });
-  if (weight === 3) dialTouch(theme, pitch / 2, { gain: 0.03, long: 3 });
+  if (quarter) {
+    dialTouch(theme, pitch, { gain: 0.06, long: 2.4 });
+    dialTouch(theme, pitch / 2, { gain: 0.034, long: 2.8 });
+  } else dialTouch(theme, pitch, { gain: 0.029, long: 0.8 });
   return true;
 }
-/** The ring let go at a new length: one step down to the theme's note, in the octave the ring had climbed to. */
+/** The ring let go at a new length: one step down to the theme's note, in the octave the ring had climbed to. Kyoto has its own scale. */
 export function playDialSet(theme, minutes) {
   heard("dial set");
   const home = minutes < 50 ? 1 : 2;
-  dialTouch(theme, home * (tuneOf(theme)[10] / 2), { start: 0.03, gain: 0.032, long: 1.2 });
+  dialTouch(theme, home * (theme === 8 ? 1.067 : 1.125), { start: 0.03, gain: 0.032, long: 1.2 });
   dialTouch(theme, home, { start: 0.12, gain: 0.048, long: 2.6 });
   dialTouch(theme, home / 2, { start: 0.12, gain: 0.026, long: 3 });
 }
