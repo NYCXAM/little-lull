@@ -1571,6 +1571,9 @@ class HeadlessController:
 
 def make_handler(ctrl, token):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 5
+
         def log_message(self, fmt_str, *args):
             return
 
@@ -1579,6 +1582,7 @@ def make_handler(ctrl, token):
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-EyeCare-Token")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "86400")
 
         def _send_json(self, code, obj):
             def _json_default(v):
@@ -1601,6 +1605,7 @@ def make_handler(ctrl, token):
         def do_OPTIONS(self):
             self.send_response(204)
             self._cors_headers()
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def do_GET(self):
@@ -1675,6 +1680,7 @@ def run_server(port=0, token=None, *, demo=False, attached=False):
     ctrl = HeadlessController(testing=False, demo=demo)
     ctrl.start_background()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ctrl, tok))
+    server.daemon_threads = True
     actual_port = server.server_address[1]
     print(f"READY {actual_port} {tok}", flush=True)
     try:
