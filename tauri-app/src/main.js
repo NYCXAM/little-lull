@@ -1824,7 +1824,7 @@ function renderSettingsView(state) {
           ${checkField("startup", mac ? "登录时自动启动" : "开机时自动启动", startupChecked, startupSub)}
           ${mac && (macStartupExternalOff || macStatus === "requiresApproval") ? `<div class="form-row"><span></span><button type="button" class="btn-ghost" id="btn-open-login-items">打开登录项设置</button></div>` : ""}
         </section>
-        ${mac ? "" : updateCard(c, checkField)}
+        ${updateCard(c, checkField)}
       </div>
       <div class="set-col">
         <section class="desk-card">

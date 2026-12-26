@@ -1695,6 +1695,16 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
                 .status();
         }
         let _ = c.stdin.take();
+        #[cfg(target_os = "macos")]
+        {
+            // Give the attached Python bridge a brief window to notice stdin EOF, persist state, and exit EyeCareHelper children cleanly.
+            for _ in 0..50 {
+                if !matches!(c.try_wait(), Ok(None)) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        }
         let _ = c.kill();
         #[cfg(not(target_os = "windows"))]
         let _ = c.wait();
@@ -1723,11 +1733,17 @@ pub fn run() {
 
     // The check in tools/installer: this copy keeps its data apart, also when the installer starts it.
     if option_env!("EYECARE_CHECK").is_some() {
+        #[cfg(target_os = "windows")]
         std::env::set_var("LOCALAPPDATA", std::env::temp_dir().join("eyecare-installer-test"));
+        #[cfg(target_os = "macos")]
+        if std::env::var_os("EYECARE_DATA").is_none() {
+            std::env::set_var("EYECARE_DATA", std::env::temp_dir().join("eyecare-installer-test"));
+        }
     }
     // Started at sign-in: stay in the tray / menu bar until asked for.
     let told = |word: &str| std::env::args().any(|a| a == word);
-    let quiet = told("--tray") && !told(update::AFTER);
+    let updated = told(update::AFTER);
+    let quiet = told("--tray") && !updated;
     #[cfg(target_os = "macos")]
     let login_detect: Arc<Mutex<(bool, bool)>> = Arc::new(Mutex::new((false, false)));
     #[cfg(target_os = "macos")]
@@ -1749,7 +1765,7 @@ pub fn run() {
             }
         }));
     }
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
@@ -2000,7 +2016,7 @@ pub fn run() {
                 guard.0 = guard.0 || ae_now;
                 let launched_at_login = guard.0 || guard.1;
                 drop(guard);
-                if !quiet && !launched_at_login {
+                if updated || (!quiet && !launched_at_login) {
                     open_main(handle.clone());
                 } else if let Some(mtm) = MainThreadMarker::new() {
                     NSApplication::sharedApplication(mtm).deactivate();

@@ -1209,6 +1209,9 @@ export const EN = {
   "Mac 不支持": "Not on Mac",
   "房间亮度：Mac 不支持": "Room light: not on Mac",
   "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）": "The camera looks at three things: how far you sit, how often you blink, and whether you are there (room light: not on Mac)",
+  "未能完成更新，旧版本不受影响。请去下载页手动下载安装": "Could not finish the update; your current version is untouched. Please download it manually from the download page",
+  "有新版本 {v}。先把「歇一会」拖进「应用程序」文件夹，再从那里打开就能直接更新，或去下载页下载": "Version {v} is out. Move Little Lull into Applications and open it from there to update in place, or get it from the download page",
+  "有新版本 {v}。当前账号无法改写「应用程序」里的软件，请去下载页手动下载安装": "Version {v} is out. This account cannot replace the app in Applications; please download it manually from the download page",
 
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",
