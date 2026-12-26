@@ -11,6 +11,18 @@ export const esc = (s) =>
 /** Themes are numbered 0-9; anything else falls back to the first. */
 export const THEMES = 11;
 export const themeId = (t) => (Number.isInteger(Number(t)) && t >= 0 && t < THEMES ? Number(t) : 0);
+export const isMac = (state) => state?.platform === "macos";
+export const appLabel = (app, names) => (names && names[app]) || app;
+
+const MAC_TEXT = {
+  "Windows 正在演示或已锁屏": "系统正在演示或已锁屏",
+  "系统忙碌或演示，采样暂停": "系统忙碌或正在演示，采样暂停",
+  "屏幕分析程序不可用，请运行 native/build.cmd": "屏幕分析助手不可用，请重新安装或编译 Mac 助手",
+  "采样协议异常，请重新编译 native": "采样协议异常，请重新编译 Mac 助手",
+  "HDR 暂不可用 · 输入与时间估算，自动重试": "画面色彩空间未确认",
+  "HDR 或色彩空间未确认": "画面色彩空间未确认",
+};
+export const macText = (text, mac) => (mac && MAC_TEXT[text]) || text;
 
 const whole = (sec) => Math.max(0, Math.round(Number(sec) || 0));
 

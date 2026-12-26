@@ -1,12 +1,14 @@
 """Something covering one screen must not stop the look at the window in use on another."""
 from datetime import datetime, timedelta
+import sys
 import unittest
 from unittest.mock import MagicMock
 
 from eyecare.bridge import OWN_EXE, HeadlessController
 from eyecare.core.inputs import Summary
 from eyecare.platforms import Availability, WindowInfo
-from eyecare.platforms.windows.window import State
+if sys.platform == "win32":
+    from eyecare.platforms.windows.window import State
 
 
 class Sampler:
@@ -56,6 +58,7 @@ class FullScreen(unittest.TestCase):
         self.look(Availability.BLOCKED, n=5)
         self.assertEqual(paused(), "Windows 正在演示或已锁屏")
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows window geometry test")
     def test_a_window_slightly_larger_than_its_screen(self):
         screen = (0, 0, 3440, 1440)
         full = lambda bounds, style: State(1, bounds, bounds, "d", (), screen, style, 96).full

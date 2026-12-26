@@ -132,11 +132,17 @@ class HeadlessController:
         self._ensure_desk_extensions()
         self.app_exe = "" if testing else os.environ.get("EYECARE_EXE", "")  # set by the desktop shell
         self.startup_error = ""
-        if self.live.c["startup"]:  # keeps the entry right after the app was moved
+        self.startup_status = "" if testing else os.environ.get("EYECARE_STARTUP_STATUS", "")
+        self.startup_disabled_externally = False
+        if sys.platform == "darwin":
+            if self.live.c["startup"] and self.startup_status and self.startup_status != "enabled":
+                self.startup_disabled_externally = True
+        elif self.live.c["startup"]:  # keeps the entry right after the app was moved
             self._set_startup(True)
 
         self.monitor = None
         self.capture_requested = False
+        self.early = None  # (window, reading) from the second of a change of apps
         self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
         self.aside_monitor = None
         self.border, self.beside = .5, ""  # see WindowInfo
@@ -576,14 +582,15 @@ class HeadlessController:
         blocked = (
             not safe_shell
             or game_block
-            or ctx in {"locked", "missing", "muted", "unknown"}
+            or ctx in {"locked", "missing", "muted"}
+            or (ctx == "unknown" and not self.monitor)
             or self._off(exe, "watch")
         )
         if self.monitor and (blocked or not self.monitor.running()):
             running = self.monitor.running()
             reason = "system_busy" if blocked and running else self.monitor.sample()[2]
             retry = (
-                reason not in ("capture_disabled", "sustained_overhead", "excluded_app", "invalid_exclusions", "missing_exclusions")
+                reason not in ("capture_disabled", "sustained_overhead", "excluded_app", "invalid_exclusions", "missing_exclusions", "screen_permission")
                 and (not self.backend or not self.backend.capture_stopped())
             )
             suspended = blocked and running and retry
@@ -599,6 +606,13 @@ class HeadlessController:
         ):
             self._start_monitor()
         sample = self.monitor.sample(self.window_id) if self.monitor else (0, None, self.off_reason)
+        # The first reading of a new window may come in the second of the change, which does not count. On a still page
+        # nothing but "no update" follows, so it is kept for the next second.
+        kept, self.early = self.early, None
+        if ctx == "unknown" and sample[1]:
+            self.early = self.window_id, sample[1]
+        elif sample[2] == "no_update" and kept and kept[0] == self.window_id and not self.signals.cached:
+            sample = (sample[0], kept[1], "")
         if sample[1] or sample[2] == "no_update":
             self.capture_health.success(time.monotonic())
         night = (now.hour - c["night_start"]) % 24 < (c["night_end"] - c["night_start"]) % 24
@@ -719,6 +733,15 @@ class HeadlessController:
         own = exe == OWN_EXE
         m.quiet_app = self._off(exe, "remind")
         ctx = category(exe, m.c)
+        if (
+            ctx not in GAMES
+            and exe
+            and exe not in m.c.get("app_kinds", {})
+            and self.backend is not None
+            and callable(getattr(self.backend, "is_game_app", None))
+            and self.backend.is_game_app(exe) is True
+        ):
+            ctx = "immersive"
         shell_state = self._allowed_shell()
         desktop_ok = shell_state in (Availability.BUSY, Availability.AVAILABLE)
         system_busy = shell_state in (Availability.BUSY, Availability.FULLSCREEN)
@@ -1009,12 +1032,15 @@ class HeadlessController:
             return f"连续用眼 {_secs(m.u.streak)}，目前没有额外负担。"
         return f"连续用眼 {_secs(m.u.streak)}，每 {m.c['fixed_s'] // 60} 分钟提醒一次。"
 
-    @staticmethod
-    def _program(name):
-        """A program's file name as it is compared, "" when it cannot be one."""
-        app = str(name or "").strip().casefold()
-        if app and "." not in app:
-            app += ".exe"
+    def _program(self, name):
+        """A program's identifier as it is compared, "" when it cannot be one."""
+        resolved = self.backend.resolve_app_input(name) if (self.backend and hasattr(self.backend, "resolve_app_input")) else None
+        if isinstance(resolved, str):
+            app = resolved
+        else:
+            app = str(name or "").strip().casefold()
+            if app and "." not in app:
+                app += ".exe"
         return "" if len(app) > 120 or app == OWN_EXE else app
 
     def perform(self, action, payload=None):
@@ -1209,7 +1235,7 @@ class HeadlessController:
                     self.camera_answer = ""  # switched on by hand: it opens now
                 if not new_c["camera_apps"]:
                     self.app_eyes = AppEyes()  # switched off means gone, not only hidden
-                if "startup" in updates:
+                if "startup" in updates and sys.platform != "darwin":
                     self._set_startup(new_c["startup"])
                 if not self.testing:
                     save(self.pref_path, new_c)
@@ -1217,6 +1243,19 @@ class HeadlessController:
                     self._remember_sound(new_c["sound_preset"])
                 self.persist()
                 return dict(ok=True)
+            elif action == "sync_startup":
+                status = str(p.get("status", ""))
+                error = str(p.get("error", ""))
+                self.startup_status = status
+                self.startup_error = error
+                if "startup" in p:
+                    new_c = deepcopy(m.c)
+                    new_c["startup"] = bool(p["startup"])
+                    m.change_settings(new_c)
+                    if not self.testing:
+                        save(self.pref_path, new_c)
+                self.startup_disabled_externally = bool(m.c["startup"] and status and status != "enabled")
+                return dict(ok=not error, startup_status=status, startup_error=error)
             # ---- Desk (Theme, Pomodoro, Todo, Quick Notes, Widget Customization) ----
             elif action == "desk_set_theme":
                 idx = int(p.get("theme", 0)) % THEMES
@@ -1421,6 +1460,7 @@ class HeadlessController:
                     scene=self.last_scene_card,
                     status=self.signals.status,
                     capture_requested=self.capture_requested,
+                    permission_denied=self.off_reason in ("screen_permission", REASONS["screen_permission"]),
                     paused=self.blind_why if self.blind_s >= 5 else "",
                     values=self.last_values,
                     history=self.history_60[-60:],
@@ -1484,6 +1524,17 @@ class HeadlessController:
                 scene_choices=CHOICES,
                 zones=zones(now.date()),
                 config=m.c,
+                platform="macos" if sys.platform == "darwin" else "windows" if sys.platform == "win32" else sys.platform,
+                app_names=(
+                    names
+                    if isinstance(
+                        (names := self.backend.app_names() if (self.backend and hasattr(self.backend, "app_names")) else {}),
+                        dict,
+                    )
+                    else {}
+                ),
+                startup_status=self.startup_status,
+                startup_disabled_externally=self.startup_disabled_externally,
                 startup_error=self.startup_error,
                 sound_presets=[dict(code=k, label=v) for k, v in PRESET_LABELS],
                 last_toast=self.last_toast,
@@ -1535,7 +1586,8 @@ def make_handler(ctrl, token):
                 self._send_json(200, ctrl.state_snapshot())
             elif path == "/api/apps":
                 apps = ctrl.backend.open_apps() if ctrl.backend else []
-                self._send_json(200, dict(apps=apps))
+                names = ctrl.backend.app_names() if (ctrl.backend and hasattr(ctrl.backend, "app_names")) else {}
+                self._send_json(200, dict(apps=apps, names=names if isinstance(names, dict) else {}))
             else:
                 self._send_json(404, dict(error="not_found"))
 

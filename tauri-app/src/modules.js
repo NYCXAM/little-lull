@@ -6,7 +6,7 @@
 import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
 import { own, say, t } from "./i18n.js";
 import { cameraCells, cameraLine } from "./camera-ui.js";
-import { dimCell, esc, fmtClock, fmtMins, loadName, setHTML, themeId } from "./format.js";
+import { dimCell, esc, fmtClock, fmtMins, isMac, loadName, setHTML, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
 const layout = (id, name, half = false) => ({ id, name, half });
@@ -151,7 +151,7 @@ function mountNote(body, _kind, { dispatch }) {
 function mountCharts(body, kind, { note }) {
   return (state) => {
     const { dim } = state; // beside the title, so that the four readings keep their room
-    note(dim && dim.state !== "off" ? `◐ ${dimCell(dim)}` : "", "屏幕现在调暗了多少");
+    note(!isMac(state) && dim && dim.state !== "off" ? `◐ ${dimCell(dim)}` : "", "屏幕现在调暗了多少");
     const vals = state.signals?.values || [];
     const theme = themeId(state.desk.theme);
     const colors = sparkColors(theme).map((c) => liftForPier(theme, c));

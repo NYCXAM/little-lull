@@ -3,7 +3,7 @@
  * spot; everything takes effect at once, so leaving half-way keeps what was chosen.
  */
 import { playCueMelody, playNav, playSnap, playThemeWarp } from "./audio.js";
-import { esc, themeId } from "./format.js";
+import { esc, isMac, themeId } from "./format.js";
 import { LANGS, getLang, say } from "./i18n.js";
 import { cameraClick, cameraPage } from "./camera-ui.js";
 import { MODULES, attachedModules } from "./modules.js";
@@ -39,6 +39,7 @@ const STEPS = [
     body: ({ signals }) => pick("capture", [["on", "打开"], ["off", "先不用"]], signals.capture_requested ? "on" : "off"),
   },
   {
+    macHide: true,
     title: "要不要加上摄像头",
     text: "这一步可选，不打开也能正常使用。打开后，休息提醒会更准，也能提醒你坐得太近。",
     body: cameraPage,
@@ -68,13 +69,17 @@ const STEPS = [
   {
     title: "最后几个习惯",
     text: "",
-    body: ({ config, sound_presets: sounds = [], zones = [], sky }) =>
-      field("提醒的声音", `<span class="tour-row"><select data-change="sound">${sounds.map((p) => `<option value="${p.code}" ${config.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select><button type="button" class="btn-ghost" data-listen>试听</button></span>`)
+    body: (state) => {
+      const { config, sound_presets: sounds = [], zones = [], sky } = state;
+      const mac = isMac(state);
+      const startupOn = mac && state.startup_status ? state.startup_status === "enabled" : Boolean(config.startup);
+      return field("提醒的声音", `<span class="tour-row"><select data-change="sound">${sounds.map((p) => `<option value="${p.code}" ${config.sound_preset === p.code ? "selected" : ""}>${esc(p.label)}</option>`).join("")}</select><button type="button" class="btn-ghost" data-listen>试听</button></span>`)
       + field("时区", `<select data-change="zone"><option value="">${sky?.local.here ? `自动（${sky.local.here}）` : "自动"}</option>${zones.map((z) => `<option value="${z.id}" ${config.zone === z.id ? "selected" : ""}>${z.label}</option>`).join("")}</select>`)
-      + `<div class="tour-ticks">${tick("startup", "开机时自动启动", config.startup, "安静地待在托盘里")}
+      + `<div class="tour-ticks">${tick("startup", mac ? "登录时自动启动" : "开机时自动启动", startupOn, mac ? "安静地待在菜单栏里" : "安静地待在托盘里")}
         ${tick("post_game", "打完一局游戏后建议休息", config.post_game !== false, "游戏进行中到了时间，也会在角落提醒")}
         ${tick("pet", "显示小动物", config.pet !== false, "你坐久了它会打哈欠")}
-        ${canUpdate() ? tick("update_check", "自动检查新版本", config.update_check, "每天问一次 GitHub，不带使用数据。装不装由你点") : ""}</div>`,
+        ${canUpdate() ? tick("update_check", "自动检查新版本", config.update_check, "每天问一次 GitHub，不带使用数据。装不装由你点") : ""}</div>`;
+    },
   },
   {
     title: "准备好了",
@@ -93,17 +98,18 @@ export function openTour(app, from = 0) {
   host.className = "tour";
   host.innerHTML = `<div class="tour-shade"></div><div class="tour-ring"></div><div class="tour-card" role="dialog" aria-modal="true" tabindex="-1"></div>`;
   const [shade, ring, card] = host.children;
-  let step = Math.max(0, Math.min(STEPS.length - 1, from));
+  const steps = isMac(app.state()) ? STEPS.filter((s) => !s.macHide) : STEPS;
+  let step = Math.max(0, Math.min(steps.length - 1, from));
   let timer = 0;
   const theme = () => themeId(app.state().desk.theme);
 
   function draw() {
-    const { title, text, body } = STEPS[step];
-    const last = step === STEPS.length - 1;
+    const { title, text, body } = steps[step];
+    const last = step === steps.length - 1;
     card.innerHTML = say(`
       <h2>${title}</h2>${text ? `<p>${text}</p>` : ""}
       <div class="tour-body">${body(app.state())}</div>
-      <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${STEPS.length} 步">${STEPS.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
+      <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${steps.length} 步">${steps.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
         ${last ? "" : `<button type="button" class="link-btn" data-go="close">跳过</button>`}
         ${step ? `<button type="button" class="btn-ghost" data-go="back">上一步</button>` : ""}
         <button type="button" class="btn-primary" data-go="${last ? "close" : "next"}">${last ? "开始用" : "下一步"}</button></footer>`);
@@ -113,7 +119,7 @@ export function openTour(app, from = 0) {
 
   /** Cut a hole around the part being explained and stand the card where most room is left. */
   function place() {
-    const target = STEPS[step].at && document.querySelector(STEPS[step].at);
+    const target = steps[step].at && document.querySelector(steps[step].at);
     const r = target?.getBoundingClientRect();
     const W = innerWidth;
     const H = innerHeight;
@@ -137,7 +143,7 @@ export function openTour(app, from = 0) {
   function go(to) {
     playNav(theme(), to - step);
     step = to;
-    document.querySelector(STEPS[step].at || null)?.scrollIntoView({ block: "center" });
+    document.querySelector(steps[step].at || null)?.scrollIntoView({ block: "center" });
     card.classList.remove("is-in");
     void card.offsetWidth;
     card.classList.add("is-in");
@@ -157,7 +163,12 @@ export function openTour(app, from = 0) {
   const set = async (key, value) => {
     playSnap(theme());
     if (key === "capture") {
-      if ((value === "on") !== Boolean(app.state().signals.capture_requested)) await app.dispatch("toggle_capture");
+      if ((value === "on") !== Boolean(app.state().signals.capture_requested)) {
+        if (value === "on" && isMac(app.state()) && app.requestScreenPermission) {
+          await app.requestScreenPermission();
+        }
+        await app.dispatch("toggle_capture");
+      }
     } else if (key === "adaptive_min") await app.dispatch("save_config", { config: { adaptive_s: value * 60, fixed_s: value * 60 } });
     else await app.dispatch("save_config", { config: { [key]: Number(value) || value } });
     draw();
@@ -193,7 +204,10 @@ export function openTour(app, from = 0) {
       playCueMelody(app.state().config, "start", { force: true });
     } else if (change === "zone") await app.dispatch("save_config", { config: { zone: ev.target.value } });
     else if (key === "widget") await app.widget(ev.target.checked);
-    else if (key) await app.dispatch("save_config", { config: { [key]: ev.target.checked } });
+    else if (key === "startup" && isMac(app.state()) && app.setStartup) {
+      await app.setStartup(ev.target.checked);
+      draw();
+    } else if (key) await app.dispatch("save_config", { config: { [key]: ev.target.checked } });
   });
   host.addEventListener("submit", async (ev) => {
     ev.preventDefault();

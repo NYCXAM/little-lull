@@ -76,4 +76,7 @@ def backend() -> DesktopServices:
     if sys.platform == "win32":
         from .windows import services
         return services
+    if sys.platform == "darwin":
+        from .mac import services
+        return services
     raise RuntimeError(f"No desktop adapter for {sys.platform}")

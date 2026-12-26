@@ -1,10 +1,12 @@
 from datetime import datetime,timedelta
+import sys
 import unittest
 from unittest.mock import patch
 from eyecare.core.engine import ORDINARY
 from eyecare.core.live import Live, defaults, category, options
 from eyecare.core.inputs import Baselines
-from eyecare.platforms.windows.inputs import Summary, library
+if sys.platform == "win32":
+    from eyecare.platforms.windows.inputs import Summary, library
 
 
 class LiveTests(unittest.TestCase):
@@ -185,6 +187,7 @@ class LiveTests(unittest.TestCase):
     def test_night(self):
         self.assertFalse(any("窗外" in a["name"] for a in options(self.c,datetime(2026,1,1,2))))
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows native input.dll controller test")
     def test_controller(self):
         self.assertEqual(library().checkController(),1)
         b=Baselines()
