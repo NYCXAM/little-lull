@@ -1585,7 +1585,7 @@ def make_handler(ctrl, token):
             self.send_header("Access-Control-Allow-Private-Network", "true")
             self.send_header("Access-Control-Max-Age", "86400")
 
-        def _send_json(self, code, obj):
+        def _send_json(self, code, obj, *, close=False):
             def _json_default(v):
                 if isinstance(v, (set, frozenset)):
                     return sorted(v)
@@ -1595,6 +1595,9 @@ def make_handler(ctrl, token):
             self._cors_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            if close:
+                self.close_connection = True
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(raw)
 
@@ -1611,7 +1614,7 @@ def make_handler(ctrl, token):
 
         def do_GET(self):
             if not self._authorized():
-                self._send_json(401, dict(error="unauthorized"))
+                self._send_json(401, dict(error="unauthorized"), close=True)
                 return
             path = urlparse(self.path).path
             if path == "/api/health":
@@ -1627,11 +1630,24 @@ def make_handler(ctrl, token):
 
         def do_POST(self):
             if not self._authorized():
-                self._send_json(401, dict(error="unauthorized"))
+                self._send_json(401, dict(error="unauthorized"), close=True)
                 return
             path = urlparse(self.path).path
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, 262144)) if length > 0 else b"{}"
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._send_json(400, dict(error="invalid_length"), close=True)
+                return
+            if length < 0:
+                self._send_json(400, dict(error="invalid_length"), close=True)
+                return
+            if length > 262144:
+                self._send_json(413, dict(error="payload_too_large"), close=True)
+                return
+            body = self.rfile.read(length) if length > 0 else b"{}"
+            if length > 0 and len(body) < length:
+                self._send_json(400, dict(error="incomplete_body"), close=True)
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
             except ValueError:
