@@ -108,6 +108,7 @@ struct Source{
     com_ptr<IDXGIOutputDuplication> dup;
     bool acquired=false;
     void open(Device& d,Output& o){
+        dup=nullptr;
         if(o.desc.ColorSpace==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020){
             DXGI_FORMAT format=DXGI_FORMAT_R16G16B16A16_FLOAT;
             if(FAILED(o.output->DuplicateOutput1(d.dev.get(),0,1,&format,dup.put())))

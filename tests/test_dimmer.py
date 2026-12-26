@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock
 
 from eyecare.bridge import HeadlessController
-from eyecare.core.dimmer import DIM_MAX, FIRST_SPEED, MOST_SPEED, Dimming, Glide, page_of, wanted
+from eyecare.core.dimmer import DIM_MAX, FIRST_SPEED, MOST_SPEED, Dimming, Glide, parts_of, wanted
 from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults, upgrade
@@ -277,13 +277,26 @@ class Beside(unittest.TestCase):
     f = staticmethod(lambda v, rest=-1, share=1.: Frame(v, v, v, 0, 0, 0, 0, 0, 0, 0, 0, 0, rest=rest, share=share))
 
     def test_a_split_screen_is_a_compromise(self):
-        self.assertIsNone(page_of(None))
-        self.assertAlmostEqual(page_of(self.f(.9)), .9)
-        light_, dark = page_of(self.f(.9, .1, .5)), page_of(self.f(.1, .9, .5))
-        self.assertAlmostEqual(light_, .58)
-        self.assertAlmostEqual(dark, .42)  # the window in use counts for more
-        self.assertAlmostEqual(page_of(self.f(.8, .8, .5)), .8)
-        self.assertLess(page_of(self.f(.95, .1, .05)), .2)  # our widget says little
+        self.assertEqual(parts_of(None), [])
+        mean = lambda parts: sum(s * v for s, v in parts)
+        self.assertAlmostEqual(mean(parts_of(self.f(.9))), .9)
+        self.assertAlmostEqual(mean(parts_of(self.f(.9, .1, .5))), .58)
+        self.assertAlmostEqual(mean(parts_of(self.f(.1, .9, .5))), .42)  # the window in use counts for more
+        self.assertAlmostEqual(mean(parts_of(self.f(.8, .8, .5))), .8)
+        self.assertLess(mean(parts_of(self.f(.95, .1, .05))), .2)  # our widget says little
+
+    def test_a_white_half_beside_a_dark_one_is_still_dimmed(self):
+        # Max, 2026-12-26: 7 % with Claude on the whole screen, 0 % with our dark settings beside it, whichever was in use
+        see = dict(night=False, dark=True, load=.6, monitor=.95, room=1)
+        def end(f, app):
+            d = Dimming()
+            for _ in range(60):
+                d.tick(defaults() | dict(auto_dim=True, dim_max=40), page=parts_of(f), app=app, **see)
+            return d.shown
+        whole, claude, ours = end(self.f(.96), "c"), end(self.f(.96, .13, .5), "c"), end(self.f(.13, .96, .5), "o")
+        self.assertAlmostEqual(whole, .078, delta=.01)
+        self.assertTrue(.02 < ours < claude < whole, (ours, claude, whole))
+        self.assertLess(claude - ours, .02)
 
     def test_lines_with_and_without_it(self):
         old = "0.1 " * 46
@@ -643,7 +656,7 @@ class InTheApp(unittest.TestCase):
         self.assertGreater(self.use("code.exe", 60)["amount"], .1)
         self.assertEqual(self.ctrl.last_values[4], self.ctrl.state_snapshot()["dim"]["amount"])
         self.ctrl.perform("set_app_off", dict(app="Photoshop", off=["dim"]))
-        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, screens=[], refused=False, problem=""))
+        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, screens=[], together=False, refused=False, problem=""))
         self.assertGreater(self.use("code.exe", 25)["amount"], .1)
         game = self.ctrl.live.c["apps"]["fps"][0].casefold()
         self.assertEqual(self.use(game)["state"], "full")
@@ -695,6 +708,7 @@ class InTheApp(unittest.TestCase):
         call = look(1, "code.exe", .95)
         self.assertGreater(call.args[0], .1)
         self.assertNotIn("each", call.kwargs)
+        self.assertTrue(self.ctrl.state_snapshot()["dim"]["together"])
         self.assertEqual(self.ctrl.state_snapshot()["dim"]["screens"], [])
         self.assertLess(look(2, "chrome.exe", .05).args[0], .01)
         look = self.two()

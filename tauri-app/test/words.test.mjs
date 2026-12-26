@@ -97,6 +97,7 @@ test("what the dimmed screen is said to do", () => {
   assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
   assert.ok(/software/.test(dimGuess({ state: "off", refused: true })) && !HAN.test(dimGuess({ state: "on", unknown: ["page"], refused: true })));
   assert.equal(dimEach({ state: "on", screens: [0.12, 0], problem: "" }), " (main screen 12%, second screen 0%)");
+  assert.match(dimGuess({ state: "on", together: true }), /^Dimmed by software, all/);
   assert.equal(dimEach({ state: "on", screens: [0.12] }) + dimEach({ state: "off", screens: [0, 0] }), "");
   assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));

@@ -116,8 +116,8 @@ export const dimEach = ({ state, screens = [], problem }) =>
 export const dimCell = (dim) => (!dim || dim.state === "off" ? "未开" : `${Math.round(dim.amount * 100)}%`);
 
 /** What had to be guessed about the screen, so that it is dimmed less than it might be. */
-export function dimGuess({ state, unknown = [], refused }) {
-  const no = refused ? t("有显示器不支持屏幕调光，现在用的是软件调光。") : "";
+export function dimGuess({ state, unknown = [], refused, together }) {
+  const no = refused ? t("有显示器不支持屏幕调光，现在用的是软件调光。") : together && state !== "off" ? t("现在是软件调光，所有显示器一起变。想让每块屏分开调，请改成屏幕调光。") : "";
   if (state === "off" || !unknown.length) return no;
   const what = { page: "现在没有画面读数，不知道画面有多亮", monitor: "读不到显示器的亮度，可以在「屏幕亮度」里自己选一档" };
   return [no, ...[...unknown.map((k) => what[k]), "先调得轻一些"].map((s) => t(`${s}。`))].filter(Boolean).join(getLang() === "en" ? " " : "");

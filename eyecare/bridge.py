@@ -21,7 +21,7 @@ from eyecare.core.beside import Beside, mix, mix_frames, share
 from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
-from eyecare.core.dimmer import PREVIEW_S, Dimming, page_of
+from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of
 from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
@@ -502,7 +502,6 @@ class HeadlessController:
         cam = self.camera
         hold = "off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep") else ""
         part, small = self.aside_part, bool(state and state.part < .15)
-        here, side = page_of(self.signals.cached), page_of(self.aside.cached) if part else None
         if self.signals.cached and self.signals.cached.rest >= 0:
             small = False  # the rest of the screen was measured with it
         st = m.stamina_state()
@@ -531,15 +530,18 @@ class HeadlessController:
             if part and self.aside_exe:
                 self.dim_exe[beside] = self.aside_exe, False
             each = {}
+            here, side = parts_of(self.signals.cached), parts_of(self.aside.cached) if part else []
             for s, d in self.dims.items():
-                page, fresh = (here, not small) if s == self.screen else (side, side is not None)
+                page, fresh = (here, not small) if s == self.screen else (side, bool(side))
                 app, busy = self.dim_exe.get(s, ("", False))
                 each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, monitor=self.backlight_level(s), **seen)
             self.dimming = self.dims[beside if part == 1 and beside else self.screen]
             if self.dimmer:
                 self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
             return
-        page = side if part == 1 else here if not part or side is None else side if here is None else (1 - part) * here + part * side
+        side = self.aside.cached if part else None
+        here = self.signals.cached if part < 1 else None
+        page = parts_of(here, 1 - part if side else 1.) + parts_of(side, part if here else 1.)
         self.dimming = self.dims[None]
         amount = self.dimming.tick(
             c, hold=held(exe, full) or (held(self.aside_exe, False) if part else ""), page=page, monitor=self.backlight_level(),
@@ -1558,6 +1560,7 @@ class HeadlessController:
                 dim=dict(
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
                     lamp=getattr(self.dimmer, "lamp", False), screens=[round(self.dims[s].shown, 3) for s in self.screens if s in self.dims],
+                    together=len(self.screens) > 1 and m.c["dim_by"] == "picture",
                     refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),

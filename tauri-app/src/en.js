@@ -811,6 +811,7 @@ export const EN = {
   "软件调光": "By software",
   "屏幕调光": "By the monitor",
   "有显示器不支持屏幕调光，现在用的是软件调光。": "A monitor does not support being dimmed itself, so it is done by software for now.",
+  "现在是软件调光，所有显示器一起变。想让每块屏分开调，请改成屏幕调光。": "Dimmed by software, all monitors change together. For each screen by itself, choose By the monitor.",
   "最多调暗": "Dim by at most",
   "玩游戏和全屏时也调": "In games and full screen too",
   "用软件调光时，画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开": "Dimmed by software, the picture may arrive about 0.01 s later, so better not for games of quick reactions",

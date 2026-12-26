@@ -22,14 +22,14 @@ STAYS,STAYS_S=.01,12  # but a difference of this much that stays this long is
 FOCUS=1.5  # the window in use counts for this much more than its area says
 
 
-def page_of(f):
-    """How bright the screen of this picture is, None without one. Next to a second window it is a compromise, as a screen
-    has only one light: going back and forth between a light and a dark half then changes little."""
-    if not f:return None
+def parts_of(f,share=1.):
+    """What the screen of this picture shows as [(share, brightness)], [] without one: the window in use and, if it leaves room,
+    the rest of the screen."""
+    if not f:return []
     own=(f.p10+f.median+f.p90)/3
-    if f.rest<0 or not 0<f.share<1:return own
+    if f.rest<0 or not 0<f.share<1:return [(share,own)]
     part=FOCUS*f.share/(FOCUS*f.share+1-f.share)
-    return part*own+(1-part)*f.rest
+    return [(share*part,own),(share*(1-part),f.rest)]
 
 
 def wanted(*,night,dark,load,page=None,monitor=None,room=None,eyes=None):
@@ -77,7 +77,7 @@ class Dimming:
     def __init__(self):
         self.glide=Glide()
         self.target=self.shown=0.
-        self.page=None  # average brightness of what is in front
+        self.parts=[]  # what the screen shows: [(share, average brightness)], [] when unknown
         self.app=None
         self.settle=0
         self.last,self.jumps=None,0.  # the picture a second ago, and how often it changed a lot lately
@@ -90,33 +90,45 @@ class Dimming:
         self.apart=0  # seconds the target has been a little off
         self.lamp=self.frozen=False  # the lamps of the monitors do it; they should be left alone for a while
 
-    def _look(self,page,app):
+    @property
+    def page(self):
+        return sum(s*v for s,v in self.parts) if self.parts else None
+
+    def _look(self,parts,app):
         """The average brightness of the app in front. A new page is followed soon, a picture that keeps changing, such as
         a film, only by the average of a whole minute. Another app starts anew."""
         if app and app!=self.app:
             self.app,self.settle,self.jumps=app,SETTLE_S,0.
-        if page is None:
+        if not parts:
             self.blind+=1
-            if self.blind>=BLIND_S:self.page=None
+            if self.blind>=BLIND_S:self.parts=[]
             return
         self.blind=0
-        if self.page is None or self.settle==SETTLE_S:self.page=page
-        else:self.page+=(.7 if self.settle else RESTLESS if self.jumps>JUMPS else AVERAGE)*(page-self.page)
+        if len(parts)!=len(self.parts) or self.settle==SETTLE_S:self.parts=parts
+        else:
+            k=.7 if self.settle else RESTLESS if self.jumps>JUMPS else AVERAGE
+            self.parts=[(s0+k*(s-s0),v0+k*(v-v0)) for (s0,v0),(s,v) in zip(self.parts,parts)]
+        page=sum(s*v for s,v in parts)
         self.jumps=self.jumps*(1-1/60)+(self.last is not None and not self.settle and abs(page-self.last)>JUMP)
         self.last=page
         self.settle=max(0,self.settle-1)
 
     def tick(self,c,*,hold="",page=None,app=None,small=False,**seen):
-        """Once a second. `app` is what `page` was read from; a `small` window, such as our own widget, says little about
+        """Once a second. `page` is the brightness shown, or the parts of it: a bright half asks for its share of dimming whatever
+        is beside it, though the average of both may ask for none. `app` is what `page` was read from; a `small` window, such as our own widget, says little about
         the light of the screen, and what was there before it still counts. `hold` names what forbids dimming at the
         moment; afterwards the light goes down again from full."""
         glide,most=self.glide,min(DIM_MAX,c["dim_max"])/100
         room=seen.get("room")
         if room is not None and self.room is not None and abs(room-self.room)>.25:glide.sudden=True
         self.room=room
-        if not small:self._look(page,app)
+        if not small:self._look(page if isinstance(page,list) else [] if page is None else [(1.,page)],app)
         self.unknown=[k for k,v in (("page",self.page),("monitor",seen.get("monitor"))) if v is None]
-        need,causes=wanted(page=self.page,**seen)
+        need,causes=0.,{}
+        for share,value in self.parts or [(1.,None)]:
+            more,why=wanted(page=value,**seen)
+            need+=share*more
+            causes={k:max(v,causes.get(k,0)) for k,v in why.items()}
         if hold=="off":need,causes=0.,{}
         far=abs(need*most-self.target)
         # From nothing the first step is a small one: otherwise the same page would be dimmed or not by what was seen before it.
