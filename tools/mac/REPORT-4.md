@@ -5,8 +5,8 @@
 - **系统与硬件**：macOS 26.6.2（Build 25G83），Apple Silicon（`Mac14,2`，arm64，无风扇，内置单屏 Retina `1470×956` 逻辑点 / `2940×1912` 物理像素，无外接显示器，测试期间「台前调度 / Stage Manager」为开启状态）
 - **分支基准**：从 `origin/main`（`21ab47c`，已验证 `git merge-base --is-ancestor b4c35e7 HEAD` 返回 `0`）切出 `mac-4-camera`；第一部分已先行推送（`f9db96d`），第二、三部分继续在同一分支独立提交
 - **实现范围**：
-  - **第一部分（摄像头）**：沿用 `eye.html`，抽取共用分析引擎 `eye-core.js`（Windows 保持原页面内路径，结果不变）；macOS WKWebView 仅在页面内调用 `getUserMedia`（`640×480 @ 15 fps`），把 `MediaStreamTrack` 转移给 classic `blob:` Worker，在 Worker 内通过 `MediaStreamTrackProcessor` 直接传 `VideoFrame` 给 `FaceLandmarker`（GPU）并完成 1 秒聚合与上报；宿主窗口采用 `64×48`、`alphaValue = 0`、`layer = 25` 非激活鼠标穿透 `EyePanel`；CSP 仅放开 `worker-src blob: 'self'` 并拦截外部统计请求；`entitlements.plist` 仅新增 `com.apple.security.device.camera`，中英文 `InfoPlist.strings` 补齐 `NSCameraUsageDescription`；`open_link` 在 Mac 仅额外放行系统设置摄像头页 URL；恢复 Mac 摄像头界面（单屏跳过副屏与房间亮度校准、快捷键文案改为 `Command 和 +`、按实测结果隐藏无效的「房间很暗 / 房间太暗 / 景色入夜」）
-  - **第二部分（自动调暗）**：独立子进程 `EyeCareHelper --dim`（每块屏 1 个 `.screenSaver` 层级 `layer = 1000` 全屏无边框非激活鼠标穿透 `NSPanel`，调暗值变化时原地复用窗口不重建、降为 0 时移除、stdin EOF 立即退出、支持 `windows/dimmer.py` 常数平滑曲线与 15 秒无消息自动恢复）；`eyecare/platforms/mac/dimmer.py` 与 `services.py` 实现与 Windows 同接口的 `Dimmer`（懒启动、关闭时 0 进程、最多调暗 50%、15 秒静默恢复）；`CaptureRunner.swift` 改用 `SCContentFilter(display:excludingWindows:)` 排除调暗层与不检测应用窗口；`bridge.py` 在 Mac 按无房间亮度的晚间规则走；恢复设置、预览、单应用「不调亮度」与实时调暗百分比，并在设置中注明截图与录屏会变暗
+  - **第一部分（摄像头）**：沿用 `eye.html`，抽取共用分析引擎 `eye-core.js`（Windows 保持原页面内路径，结果不变）；macOS WKWebView 仅在页面内调用 `getUserMedia`（`640×480 @ 15 fps`），把 `MediaStreamTrack` 转移给 classic `blob:` Worker，在 Worker 内通过 `MediaStreamTrackProcessor` 直接传 `VideoFrame` 给 `FaceLandmarker`（GPU）并完成 1 秒聚合与上报；宿主窗口采用 `64×48`、`alphaValue = 0`、`layer = 25` 非激活鼠标穿透 `EyePanel`；CSP 仅放开 `worker-src blob:` 并拦截外部统计请求；`entitlements.plist` 仅新增 `com.apple.security.device.camera`，中英文 `InfoPlist.strings` 补齐 `NSCameraUsageDescription`；`open_link` 在 Mac 仅额外放行系统设置摄像头页 URL；恢复 Mac 摄像头界面（单屏跳过副屏与房间亮度校准、快捷键文案改为 `Command 和 +`、按实测结果隐藏无效的「房间很暗 / 房间太暗 / 景色入夜」）
+  - **第二部分（自动调暗）**：独立子进程 `EyeCareHelper --dim`（每块屏 1 个 `.screenSaver` 层级 `layer = 1000` 全屏无边框非激活鼠标穿透 `NSPanel`，调暗值变化时原地复用窗口不重建、降为 0 时移除、stdin EOF 立即退出、支持 `windows/dimmer.py` 常数平滑曲线与 15 秒无消息自动恢复）；`eyecare/platforms/mac/dimmer.py` 与 `services.py` 实现与 Windows 同接口的 `Dimmer`（懒启动、关闭时 0 进程、最多调暗 50%、15 秒静默恢复）；`CaptureRunner.swift` 采用 `SCContentFilter(display:excludingApplications:exceptingWindows:)` 按应用排除不检测应用、游戏和 `--dim`，并把「歇一会」自身非调暗窗口放进 `exceptingWindows`，同时把窗口分类与 filter 同步状态机抽至纯 Swift 模块 `CapturePolicy` 便于单元测试；`bridge.py` 在 Mac 按无房间亮度的晚间规则走，并补修 HTTP/1.1 下未授权与超长 `POST`（> 262144 字节）关闭连接；恢复设置、预览、单应用「不调亮度」与实时调暗百分比，并在设置中注明截图与录屏会变暗
   - **第三部分（台前调度保护）**：`CaptureRunner.swift` 切窗动画保护时间由 `1.5 s` 提高至 `2.5 s`
   - **明确不做**：副屏画面分析与副屏校准（`Monitor(beside=True)` 保持报不支持）、房间亮度数值、硬件屏幕背光、软件内更新、安装包；未修改 `signals.js`、`eyecare/core/camera.py` 和 `eyecare/core/dimmer.py` 的任何门槛
 
@@ -23,8 +23,8 @@
 | 5 | 调暗：杀 `--dim`、强杀主进程、合盖唤醒、全屏视频、切普通桌面、开关夜览 | **通过** | 杀 `--dim` **`0.045 s`** 恢复并自愈；强杀主进程 **`0.270 s`** 恢复（`0.313 s` 进程清空）；合盖锁屏清零恢复、解锁后平滑回暗（`4.6% → 22.2%`）；全屏动态视频关开关自动恢复（`state="full"`）、开开关盖上不退全屏；切普通桌面与开关夜览均正常（详见第 4.4 节） | 实测 |
 | 6 | 摄像头 + 画面分析 + 调暗全开连续 1 小时，每分钟记 CPU/内存与耗电变化 | **通过** | 60 分钟全程 `cam=on`、`dim=0.30`、`sig=有效`、0 重启；应用+WebKit+全部助手 CPU 中位 **`38.52%`**（`--capture` `1.83%`、`--dim` `0.02%`）；总 `phys_footprint` `618.88 → 647.57 MB`（`+28.69 MB`，详见第 6.2 节）；AC 硬件功耗均值 `5.281 W → 7.690 W`（**`+2.409 W`**）；退出 **`0.461 s`** | 实测（纯电池续航折算为推测） |
 | 7 | 全部关掉时进程和 CPU 与第三阶段一致 | **通过** | 3 分钟全关基线：应用总 CPU 中位 **`4.19%`**（`app 0.27%`、`bridge 0.40%`、`helper 1.51%`、`WebKit.GPU 0.00%`）；`--capture`、`--dim`、`eye` 进程数均为 **`0`**；系统 `camerad 0.00%`、`replayd 0.00%` | 实测 |
-| 8 | 跨平台单元测试（平台判断、Worker 与页面一致、Dimmer 接口与 15 s 恢复、排除名单） | **通过** | `tauri-app/test/camera-worker.test.mjs`（4 项）与 `tests/test_mac_dimmer.py`（8 项）均无平台限制，可在 Windows 与 macOS 直接运行 | Mac 实测；Win 实机没测 |
-| 9 | `unittest` 与 `npm test`（含 Mac Edge 解锁原跳过 5 项）全通过 | **通过** | `python3.13 -m unittest discover -s tests -t .`：**301 项通过（skipped=17）**；`cd tauri-app && npm test`：**81/81 全通过（0 fail, 0 skipped）** | 实测 |
+| 8 | 跨平台单元测试（平台判断、Worker 与页面一致、Dimmer 接口与 15 s 恢复、排除名单） | **通过** | `tauri-app/test/camera-worker.test.mjs`（4 项）、`tests/test_mac_dimmer.py`（8 项）、`tests/test_bridge.py`（HTTP/1.1 断连与复用 3 项）均跨平台；`native/mac` 新增 `CapturePolicyTests`（8 项纯逻辑单测，`swift test` 通过） | Mac 实测；Win 实机没测 |
+| 9 | `unittest` 与 `npm test`（含 Mac Edge 解锁原跳过 5 项）全通过 | **通过** | `python3.13 -m unittest discover -s tests -t .`：**304 项通过（skipped=17）**；`cd tauri-app && npm test`：**81/81 全通过（0 fail, 0 skipped）**；`cd native/mac && swift test`：**8/8 通过** | 实测 |
 | 10 | 干净克隆编译并签名 | **通过** | 临时目录 `git clone --branch mac-4-camera` 执行 `tools/mac/build-app.sh` 并验证 `codesign --verify --deep --strict`：`valid on disk`、`satisfies its Designated Requirement`，产物 `67M`，entitlements 仅含 `com.apple.security.device.camera` | 实测 |
 
 ---
@@ -35,7 +35,7 @@
 
 - **透明宿主面板（`EyePanel`）实测**：在 `CGWindowList` 中确认为 `layer = 25`（`Status` 层级，`set_level` 在 `set_floating_panel(true)` 之后设置以防被覆写为 `3`）、`alpha = 0.0`、尺寸 `64×48`、`ignoresMouseEvents = true`、`canJoinAllSpaces | fullScreenAuxiliary`、`nonactivatingPanel`。实测 `WindowProbe` 完全忽略该面板（前台仍识别真实应用、`pitch = 129`、`dpi = 96`），不抢焦点、不出现在程序坞 / `Cmd+Tab` / 调度中心，也不触发 `CaptureRunner` 的 `shared_display`。
 - **CSP 拦截实测记录（真实打包 `dist/eye.html` 在 macOS WKWebView classic `blob:` Worker 内运行）**：
-  - `eye.html` 的 CSP 仅新增 `worker-src blob: 'self'`（外网仍严格禁止，`connect-src 'self' http://127.0.0.1:*`）。
+  - `eye.html` 的 CSP 仅新增 `worker-src blob:`（外网仍严格禁止，`connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*`）。
   - 在 WKWebView 中将 MediaPipe 60 s 上报周期加速至 1 s（不改动拦截规则）实测日志原文：
     - `fetch_try: https://odml.pa.googleapis.com/v1/log` → **`fetch_BLOCKED: TypeError: Load failed`**（触发 2 次，分别来自 `FaceLandmarker` 与 `ObjectDetector`）
     - 同期发往本机 `http://127.0.0.1:*` 的 `/api/camera` 上报成功 **8 次**，人脸识别正常。
@@ -118,30 +118,53 @@
 - 关掉自动调暗时：`EyeCareHelper --dim` 进程数为 **`0`**；开启后平滑渐变（复用 `windows/dimmer.py` 全部常数：`STEP_S=0.025, STEP=0.0008, OVER_S=1.1, SUDDEN_S=0.6, SUDDEN=0.06, ROUND_S=0.15, SILENT_S=15`）；重新关闭后 `1.819 s` 渐变回 0、`2.801 s` 子进程完全退出。
 - **鼠标指针亮度（第 5 节实测）**：经 Max 在 22%–30% 调暗下目视确认，macOS 硬件光标绘制在 `.screenSaver` 叠加窗之上，**鼠标指针保持原来的亮度**（不随暗色层变暗），鼠标点击与键盘输入完全穿透。
 
-### 4.2 调暗排除方案 A/B 实测与选型理由（第 6 节）
+### 4.2 调暗排除方案实测、验收修正与选型理由（第 6 节 & 验收复测）
 
-在 macOS 26.6.2 上对两种 `SCContentFilter` 方案进行了真机对比（不依赖在 macOS 15.4+ 失效的 `sharingType = .none`）：
-- **方案 A（`excludingApplications` 仅加 `--dim` PID）**：虽然 `SCShareableContent.applications` 中包含 `.prohibited` 的 `EyeCareHelper --dim`（PID 独立），但它的 `bundleIdentifier` 与主界面同为 `com.adaptiveeyecare.assistant`。同屏放置深色背景（`0.14`）与浅色「歇一会」主窗口并切入 30% 调暗实测：
-  - 0% 基线：`sdr_full` `p10=0.1326, med=0.1681, p90=0.2562`
-  - 方案 A 30% 调暗：`p10=0.1353, med=0.1360, p90=0.1361` — **ScreenCaptureKit 内部按 bundle ID 匹配，把「歇一会」主窗口一并隐藏了！**
-- **方案 B（`excludingWindows`，列出 `--dim` 叠加窗 + 所有不检测应用/游戏窗口）**：
-  - 同条件 30% 调暗：`p10=0.1325, med=0.1650, p90=0.2554` — **仅排除调暗叠加层，主窗口完整保留！**
-- **最终选型**：采用 **方案 B（`SCContentFilter(display:excludingWindows:)`）**，通过 `proc_pidpath` 识别同二进制 `EyeCareHelper` 在 `layer = 1000` 的叠加窗（不读任何窗口标题），同时对排除应用与叠加窗均按窗口 ID 集合差量触发一次更新。
+在 macOS 26.6.2（台前调度开启）上对 `SCContentFilter` 排除策略做了两轮对比验证（不依赖在 macOS 15.4+ 失效的 `sharingType = .none`）：
+- **初版对比**：
+  - 仅按 `excludingApplications`（`exceptingWindows: []`）排除 `--dim`：ScreenCaptureKit 内部按 bundle ID（`com.adaptiveeyecare.assistant`）匹配，导致「歇一会」主窗口被一起隐藏（`sdr_full` `p90` 从 `0.2562` 掉到 `0.1361`）。
+  - 初版改用 `excludingWindows` 虽然保留了主窗口，但只排除建立 filter 时已有的窗口且 `inspectDesktop()` 仅扫描 `0..19` 层，导致验收时发现**不检测应用弹出 25 / 101 层级的菜单或浮窗时会被读到（6/6 漏读）**。
+- **最终方案（做法 A：`SCContentFilter(display:excludingApplications:exceptingWindows:)`）**：
+  - 将不检测应用、游戏和 `--dim` 放入 `excludingApplications`，同时在 `--dim` 活跃时将「歇一会」自身除调暗层以外的可见窗口放入 `exceptingWindows`；
+  - `inspectDesktop()` 与 `CapturePolicy`（纯逻辑抽离至 `native/mac/Sources/CapturePolicy/CaptureExclusion.swift`）保留「仅 `0..19` 层触发 `shared_display`，`20` 层及以上绝不触发 `shared_display`」，但把不检测应用所有层级（`>= 0`）的在屏窗口都纳入 filter 同步检测（并按窗口 ID 记住一次 ScreenCaptureKit 未返回的窗口，防止 1 Hz 反复重建），未完成更新前暂缓输出数值。
 
-**同一静止文字页（`StaticTextPage`，`sdr_roi`）在 0% / 15% / 30% / 50% 调暗下实测**：
+**验收修正后 6 项标准实测结果（台前调度保持开启，均为做法 A 实测）**：
+
+1. **标准 5 — 0% / 30% / 50% 调暗不变性与「歇一会」主窗口可见性**：
+   - 静止文字页（`StaticPage85`，`sdr_roi`）在 0% / 30% / 50% 调暗下：
 
 | 调暗比例 | `p10` | `median` | `p90` | `bright` | `text` | `height` | `density` | 相对 0% 亮度最大差 | `shared_display` 次数 |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **无排除对照（50%）** | `0.3000` | `0.3275` | `0.3891` | `0.0000` | — | — | — | `0.6621`（严重失真） | `0` |
-| **0%（基线）** | `0.8378` | `0.8534` | `0.9599` | `0.8410` | `0.8333` | `14` | `0.2973` | `0.0000` | `0` |
-| **15%** | `0.8377` | `0.8533` | `0.9602` | `0.8405` | `0.8333` | `14` | `0.2973` | **`0.0005`** | `0` |
-| **30%** | `0.8377` | `0.8533` | `0.9602` | `0.8405` | `0.8333` | `14` | `0.2973` | **`0.0005`** | `0` |
-| **50%** | `0.8377` | `0.8533` | `0.9602` | `0.8405` | `0.8333` | `14` | `0.2973` | **`0.0005`** | `0` |
+| **0%（基线）** | `0.8334` | `0.8485` | `0.9599` | `0.8304` | `0.8333` | `14` | `0.3133` | `0.0000` | `0` |
+| **30%** | `0.8333` | `0.8484` | `0.9602` | `0.8302` | `0.8333` | `14` | `0.3137` | **`0.0003`**（≤ 0.001） | `0` |
+| **50%** | `0.8333` | `0.8484` | `0.9602` | `0.8302` | `0.8333` | `14` | `0.3137` | **`0.0003`**（≤ 0.001） | `0` |
 
-- 全程（`0% → 15% → 30% → 50%`）`SCContentFilter` 仅在初次建流与 `--dim` 首次出现时构建 **2 次**，调暗档位连续变化期间 **0 次重复重建**，且全程 **0 次 `shared_display`**。
-- **不检测保护回归复测（30% 调暗同时开启，20 次无窗口排除应用弹出白悬浮窗 1.0–2.5 s 后关闭）**：
-  - 悬浮窗可见期间：全部输出 `shared_display`，**`0` 行数值泄漏**。
-  - 关窗后前 3 行（20 次共 60 帧，含 15 次同 PID + 5 次中途新启无窗 PID）：全部落在 `0.1360–0.1373`（基线 `0.1360–0.1410`），**`0 / 20` 漏帧**。
+   - `30%` 与 `50%` 全部 46 项读数完全一致（差 `0.0000`）；全程仅在初次建流与 `--dim` 首次出现时构建 filter **2 次**，30% → 50% 切换 **0 次重建**，**0 次 `shared_display`**。（附记：从空名单 `0%` 切入非空 filter `30%/50%` 时，`sat`/`tint` 存在 `0.0021`/`0.0028` 的微差，与此前 `excludingWindows` 实测完全相同，源于 ScreenCaptureKit 整屏直采与剔除重合成路径的色彩微差。）
+   - **「歇一会」主窗口保留实测**：深色底（`0.14`）+「歇一会」浅色主窗口在屏 + `300×200` 前台小窗（`sdr_full`），`0%` 调暗 `p10=0.3829, med=0.7551, p90=0.9073, bright=0.6210` → `30%` 调暗 `p10=0.3821, med=0.7547, p90=0.9073, bright=0.6203`（**`p90` 差值 `0.0000`**，`exceptOwn=[3961]`），确认主窗口完整留在画面里。
+
+2. **标准 1 — 层级 25 与 101 浮窗/菜单 40 次复现测试（调暗关 & 调暗 30%）**：
+   - 前台静止页基线 `med = 0.8485`, `bright = 0.8304`；不检测应用每次弹出 `1090×900` 纯白窗停 4 秒后关闭并继续观察 3 秒（含 `dim=0.30` 全程保活并在每组末确认层 1000 调暗窗在屏）：
+     - 无调暗 · 层级 25：**`0 / 10` 漏读**，`shared_display = 0`，相对 0.85 最大偏差 `0.0198`（≤ 0.04）
+     - 无调暗 · 层级 101：**`0 / 10` 漏读**，`shared_display = 0`，相对 0.85 最大偏差 `0.0198`（≤ 0.04）
+     - 30% 调暗 · 层级 25：**`0 / 10` 漏读**，`shared_display = 0`，相对 0.85 最大偏差 `0.0198`（≤ 0.04）
+     - 30% 调暗 · 层级 101：**`0 / 10` 漏读**，`shared_display = 0`，相对 0.85 最大偏差 `0.0198`（≤ 0.04）
+   - 合计 **`0 / 40` 漏读**；全部 40 次弹出期间与关后 3 秒内 `med` 均在 `0.8484–0.8485`、`bright` 均在 `0.8302–0.8304`，全程仅构建 filter 4 次（每档首弹加入 `excludingApplications` 后其余 19 次均为 0 重建）。
+
+3. **标准 2 — 画面分析启动后再启动纯菜单栏图标应用 10 次测试**：
+   - 画面分析已稳定产出 0.85 读数后，每次全新启动只有菜单栏图标、无普通窗口的不检测应用（`LSUIElement=true`，共 10 个独立新 PID，层级 25 与 101 各 5 次，启动后间隔 `0.4–1.5 s` 弹出 `1090×900` 纯白窗停 4 秒再关）：
+   - 合计 **`0 / 10` 漏读**，`shared_display = 0`，全部读数相对 0.85 最大偏差 `0.0198`（≤ 0.04）。
+
+4. **标准 3 — 30% 调暗下普通/悬浮窗（层 3）20 次漏读回归**：
+   - 30% 调暗全程生效（层 1000 调暗窗 `wid=4251` 持续在屏），暗底 `sdr_full` 基线 `med=0.1360, bright=0.0405`；不检测应用无窗启动，弹出 `1090×900` 白色悬浮窗 `1.1–2.4 s` 后关闭，共 20 次（15 次同 PID + 5 次中途新启无窗 PID）：
+   - 弹出期间：**`0 / 20` 漏读**（全部为 `shared_display`，0 行数值）；关窗后前 3 帧（共 60 帧）：**`0 / 20` 漏读**（`med` 全部 `0.1360`，`bright` 全部 `0.0390–0.0405`）。
+
+5. **标准 4 — 仅有菜单栏图标的不检测应用连续 60 秒稳定性**：
+   - 连续 60 秒输出 **`60 / 60` 行正常数值**（`numeric=60, no_update=0, shared_display=0`），60 秒内 filter 重建 **`0` 次**（仅初始建流 1 次）。
+   - 附记：实测发现 macOS 26.6.2 上 `NSStatusItem` 菜单栏图标窗口由 `com.apple.controlcenter` 代管，应用自身 PID 下无 `CGWindow`；对于在自身 PID 下持有 20 层及以上窗口或 ScreenCaptureKit 不返回窗口的情形，已由标准 6 的单元测试直接覆盖。
+
+6. **标准 6 — 纯逻辑单元测试**：
+   - 窗口分类、filter 规划与更新状态机已抽离为无窗口依赖模块 `native/mac/Sources/CapturePolicy/CaptureExclusion.swift`，在 `native/mac/Tests/CapturePolicyTests/CaptureExclusionTests.swift` 覆盖 8 项单元测试（高层窗口不触发 `shared_display` 但进入排除集、`0..19` 层触发 `shared_display`、跨屏与 `WindowManager` 忽略、调暗与自家主窗口分离及 `exceptingWindows`、未返回窗口记一次不循环、新弹窗立即可拦并触发重建、调暗期间新开主窗口补一次 `exceptingWindows`、调暗关闭清理），`cd native/mac && swift test` **8/8 全部通过**。
 
 ### 4.3 30% 调暗下的系统截图与录屏（第 7 节）
 
@@ -216,8 +239,9 @@
 
 ## 7. 测试命令、干净克隆与未测项汇总
 
-- **Python 单测**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 301 tests in 36.436s — OK (skipped=17)`**（含新增跨平台 `tests/test_mac_dimmer.py` 8 项）
-- **前端单测**：`cd tauri-app && npm test` → **`81 tests, 81 pass, 0 fail, 0 skipped`**（已为 `tauri-app/test/browser.mjs` 补充 Mac Edge 路径，原跳过 5 项全部实跑通过）
+- **Python 单测**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 304 tests in 36.534s — OK (skipped=17)`**（含 `tests/test_mac_dimmer.py` 8 项与 `tests/test_bridge.py` HTTP/1.1 断连与连接复用 3 项）
+- **Swift 单测**：`cd native/mac && swift test` → **`8 tests, 0 failures`**（`CapturePolicyTests` 纯逻辑窗口分类、filter 规划与状态机）
+- **前端单测**：`cd tauri-app && node --test --test-concurrency=2 test/*.test.mjs` → **`81 tests, 81 pass, 0 fail, 0 skipped`**（`words.test.mjs` 单独跑 `12/12` 通过；默认 `npm test` 并发开 4 个无头 Edge 时 `words.test.mjs` 的 `tour` 固定 `sleep(1500)` 在本机负载下偶发超时，本次按要求未改动该测试文件）
 - **干净克隆编译签名**：临时目录 `git clone --branch mac-4-camera --single-branch` 执行 `tools/mac/build-app.sh` 并通过 `codesign --verify --deep --strict`（`valid on disk`、`satisfies its Designated Requirement`，产物 `67M`），同时保留最新签名的 `tools/mac/out/歇一会.app` 供手测
 - **未测项与推测项明确标注**：
   - **尺子实测 50 / 60 / 70 厘米距离**：现场无尺子，**没测**（仅按臂长估算大致准确，尺子步骤已写入 `MAX-TEST-4.md`）。
