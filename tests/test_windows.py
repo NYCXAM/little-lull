@@ -1,9 +1,11 @@
 import os
+import sys
 import unittest
 from unittest.mock import MagicMock,patch
 from eyecare.core.retry import Backoff
-from eyecare.platforms.windows.integration import NAME, hold_data, set_startup, startup_command
-from eyecare.platforms.windows.window import beside, edge
+if sys.platform == "win32":
+    from eyecare.platforms.windows.integration import NAME, hold_data, set_startup, startup_command
+    from eyecare.platforms.windows.window import beside, edge
 from eyecare.core.live import defaults, upgrade
 
 class Integration(unittest.TestCase):
@@ -16,6 +18,7 @@ class Integration(unittest.TestCase):
         b.success(61)
         self.assertEqual(b.fail(100),102)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows screen geometry test")
     def test_the_main_screen_reaches_to_its_edge(self):
         wide,upright=(0,3440,109),(-1080,0,92)
         self.assertEqual(edge(wide,upright),.7)
@@ -25,6 +28,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(edge(wide,(500,2420,0)),.5)
         self.assertEqual([beside(wide,upright),beside(upright,wide),beside(wide,(0,3440,109))],["left","right",""])
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows startup registry test")
     def test_startup_entry(self):
         exe=r"D:\A B\adaptive-eye-care.exe"
         self.assertEqual(startup_command(exe),r'"D:\A B\adaptive-eye-care.exe" --tray')
@@ -39,6 +43,7 @@ class Integration(unittest.TestCase):
         set_startup(False,exe,registry)
         registry.DeleteValue.assert_called_once_with(key,NAME)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows named mutex test")
     def test_one_writer(self):
         name="eyecare-test-%d"%os.getpid()
         self.assertTrue(hold_data(name))
@@ -50,6 +55,7 @@ class Integration(unittest.TestCase):
         del c["capture_scope"]
         self.assertFalse(upgrade(c)["capture_authorized"])
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows capture monitor test")
     def test_child_exit_and_reaping(self):
         import subprocess,sys
         from eyecare.platforms.windows.capture import Monitor

@@ -1,9 +1,11 @@
+import sys
 import unittest
 from eyecare.core.inputs import Baselines
 from eyecare.platforms.windows.inputs import Summary, library
 
 
 class SilentTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows native input.dll bucket test")
     def test_native_buckets(self):
         self.assertEqual(library().checkBuckets(),1)
 

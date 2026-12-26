@@ -11,16 +11,256 @@ use std::sync::{
 };
 use tauri::{
     menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::TrayIconBuilder,
     window::Color,
-    Emitter, LogicalPosition, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
+#[cfg(not(target_os = "macos"))]
+use tauri::LogicalPosition;
+#[cfg(not(target_os = "macos"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(target_os = "macos")]
+use tauri::menu::{PredefinedMenuItem, Submenu};
+
+#[cfg(target_os = "macos")]
+use objc2::runtime::AnyClass;
+#[cfg(target_os = "macos")]
+use objc2_app_kit::{NSApplication, NSRunningApplication, NSWindowCollectionBehavior};
+#[cfg(target_os = "macos")]
+use objc2_foundation::{NSAppleEventManager, NSError, NSString};
+#[cfg(target_os = "macos")]
+use tauri_nspanel::{
+    tauri_panel, CollectionBehavior, ManagerExt as PanelManagerExt, PanelLevel, StyleMask,
+    WebviewWindowExt as PanelWindowExt,
+};
+
+#[cfg(target_os = "macos")]
+#[link(name = "ServiceManagement", kind = "framework")]
+extern "C" {}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+#[cfg(target_os = "macos")]
+tauri_panel! {
+    panel!(CuePanel {
+        config: {
+            can_become_key_window: false,
+            is_floating_panel: true
+        }
+    })
+}
+
+#[derive(Clone, Serialize)]
+struct StartupStatus {
+    status: String,
+    raw: isize,
+    error: String,
+    launched_at_login: bool,
+    method_ae: bool,
+    method_login_window: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn sm_status_name(raw: isize) -> &'static str {
+    match raw {
+        0 => "notRegistered",
+        1 => "enabled",
+        2 => "requiresApproval",
+        3 => "notFound",
+        _ => "unknown",
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sm_main_app_status() -> (String, isize) {
+    unsafe {
+        let Some(cls) = AnyClass::get(c"SMAppService") else {
+            return ("unavailable".to_string(), -1);
+        };
+        let svc: *mut AnyObject = msg_send![cls, mainAppService];
+        if svc.is_null() {
+            return ("unavailable".to_string(), -1);
+        }
+        let raw: isize = msg_send![svc, status];
+        (sm_status_name(raw).to_string(), raw)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sm_set_main_app(enabled: bool) -> (String, isize, String) {
+    unsafe {
+        let Some(cls) = AnyClass::get(c"SMAppService") else {
+            return ("unavailable".to_string(), -1, "SMAppService unavailable".to_string());
+        };
+        let svc: *mut AnyObject = msg_send![cls, mainAppService];
+        if svc.is_null() {
+            return ("unavailable".to_string(), -1, "SMAppService mainAppService null".to_string());
+        }
+        let mut err: *mut NSError = std::ptr::null_mut();
+        let ok: bool = if enabled {
+            msg_send![svc, registerAndReturnError: &mut err]
+        } else {
+            msg_send![svc, unregisterAndReturnError: &mut err]
+        };
+        let raw: isize = msg_send![svc, status];
+        let status = sm_status_name(raw).to_string();
+        let err_msg = if !ok && !err.is_null() {
+            let desc = (*err).localizedDescription();
+            desc.to_string()
+        } else {
+            String::new()
+        };
+        (status, raw, err_msg)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sm_open_login_items() {
+    unsafe {
+        if let Some(cls) = AnyClass::get(c"SMAppService") {
+            let _: () = msg_send![cls, openSystemSettingsLoginItems];
+        }
+    }
+}
+
+/// Method 1: Apple Event kAEOpenApplication ('oapp') carrying keyAEPropData ('prdt') == keyAELaunchedAsLogInItem ('lgit').
+#[cfg(target_os = "macos")]
+fn detect_login_launch_ae() -> bool {
+    const K_AE_OPEN_APPLICATION: u32 = 0x6f61_7070; // 'oapp'
+    const KEY_AE_PROP_DATA: u32 = 0x7072_6474; // 'prdt'
+    const KEY_AE_LAUNCHED_AS_LOGIN_ITEM: u32 = 0x6c67_6974; // 'lgit'
+    unsafe {
+        let mgr = NSAppleEventManager::sharedAppleEventManager();
+        let Some(ev) = mgr.currentAppleEvent() else {
+            return false;
+        };
+        let event_id: u32 = msg_send![&*ev, eventID];
+        if event_id != K_AE_OPEN_APPLICATION {
+            return false;
+        }
+        let prop: *mut AnyObject = msg_send![&*ev, paramDescriptorForKeyword: KEY_AE_PROP_DATA];
+        if prop.is_null() {
+            return false;
+        }
+        let code: u32 = msg_send![prop, enumCodeValue];
+        code == KEY_AE_LAUNCHED_AS_LOGIN_ITEM
+    }
+}
+
+/// Method 2: Check whether macOS launched this app shortly after the console user logged in
+/// (via `/dev/console` modification time, covering both reboot and logout->login, falling back
+/// to `NSProcessInfo.systemUptime`), without activating it, while `SMAppService.mainApp` is enabled.
+#[cfg(target_os = "macos")]
+fn detect_login_launch_session_window() -> bool {
+    let (status, _) = sm_main_app_status();
+    if status != "enabled" {
+        return false;
+    }
+    let active = NSRunningApplication::currentApplication().isActive();
+    if active {
+        return false;
+    }
+    if let Ok(meta) = std::fs::metadata("/dev/console") {
+        if let Ok(mtime) = meta.modified() {
+            if let Ok(age) = std::time::SystemTime::now().duration_since(mtime) {
+                return age.as_secs() < 90;
+            }
+        }
+    }
+    let uptime_s: f64 = unsafe {
+        if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
+            let info: *mut AnyObject = msg_send![cls, processInfo];
+            if !info.is_null() {
+                msg_send![info, systemUptime]
+            } else {
+                9999.0
+            }
+        } else {
+            9999.0
+        }
+    };
+    uptime_s < 90.0
+}
+
+#[cfg(target_os = "macos")]
+fn mac_widget_behavior(hide: bool) -> NSWindowCollectionBehavior {
+    if hide {
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenNone
+    } else {
+        NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn configure_mac_widget(win: &WebviewWindow, hide: bool) {
+    if let Ok(ptr) = win.ns_window() {
+        unsafe {
+            let ns_win = &*(ptr as *const NSWindow);
+            ns_win.setCollectionBehavior(mac_widget_behavior(hide));
+            ns_win.setHidesOnDeactivate(false);
+            ns_win.setHasShadow(false);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn activate_mac_app() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        let ns_app = NSApplication::sharedApplication(mtm);
+        #[allow(deprecated)]
+        ns_app.activateIgnoringOtherApps(true);
+    }
+}
+
+/// Disable macOS App Nap so hidden-window reminders stay on schedule, while still allowing
+/// idle system and display sleep (`NSActivityUserInitiatedAllowingIdleSystemSleep`).
+#[cfg(target_os = "macos")]
+fn begin_mac_activity() {
+    const NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP: u64 = 0x00EF_FFFF;
+    unsafe {
+        if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
+            let info: *mut AnyObject = msg_send![cls, processInfo];
+            if !info.is_null() {
+                let reason = NSString::from_str("Eye care timer and reminder delivery");
+                let token: *mut AnyObject = msg_send![
+                    info,
+                    beginActivityWithOptions: NS_ACTIVITY_USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP,
+                    reason: &*reason
+                ];
+                if !token.is_null() {
+                    // Intentionally retain for the lifetime of the app process.
+                    let _: *mut AnyObject = msg_send![token, retain];
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Serialize)]
 struct BridgeInfo {
     port: u16,
     token: String,
     ready: bool,
+}
+
+#[cfg(target_os = "macos")]
+struct MacPointerState {
+    on: bool,
+    told: bool,
+    last: (i32, i32),
+    still: u32,
+}
+
+#[cfg(target_os = "macos")]
+impl Default for MacPointerState {
+    fn default() -> Self {
+        Self { on: false, told: true, last: (i32::MIN, i32::MIN), still: 0 }
+    }
 }
 
 struct AppState {
@@ -32,6 +272,10 @@ struct AppState {
     widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
     widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
     widget_size: Mutex<Option<PhysicalSize<u32>>>, // what its page asked for last
+    #[cfg(target_os = "macos")]
+    widget_pointer: Mutex<MacPointerState>,
+    #[cfg(target_os = "macos")]
+    login_detect: Arc<Mutex<(bool, bool)>>,
 }
 
 /// Where the user left the widget: its centre line and top edge, plus the corner we last set.
@@ -50,8 +294,27 @@ struct SavedPlace {
 }
 
 fn place_file() -> Option<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(base).join("AdaptiveEyeCare").join("widget-place.json"))
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(custom) = std::env::var_os("EYECARE_DATA") {
+            if !custom.is_empty() {
+                return Some(PathBuf::from(custom).join("widget-place.json"));
+            }
+        }
+        let home = std::env::var_os("HOME")?;
+        return Some(
+            PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("AdaptiveEyeCare")
+                .join("widget-place.json"),
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")?;
+        Some(PathBuf::from(base).join("AdaptiveEyeCare").join("widget-place.json"))
+    }
 }
 
 fn load_place() -> Option<SavedPlace> {
@@ -90,6 +353,19 @@ const OWN_PYTHON: &str = "runtime/python.exe";
 const OWN_PYTHON: &str = "runtime/bin/python3";
 
 fn find_repo_root() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        // Inside .app bundle: Python runtime and eyecare/ live in Contents/Resources/
+        // so codesign --verify --deep --strict passes with hardened runtime.
+        if let Some(resources) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().and_then(|p| p.parent()).map(|c| c.join("Resources")))
+        {
+            if resources.join(OWN_PYTHON).exists() || resources.join("eyecare").join("bridge.py").exists() {
+                return resources;
+            }
+        }
+    }
     // Installed: everything lies next to the program, whatever folder it was started from.
     if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) {
         if dir.join(OWN_PYTHON).exists() {
@@ -118,7 +394,11 @@ fn find_repo_root() -> PathBuf {
     }
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(PathBuf::from);
-        for _ in 0..6 {
+        #[cfg(target_os = "macos")]
+        let depth = 10;
+        #[cfg(not(target_os = "macos"))]
+        let depth = 6;
+        for _ in 0..depth {
             if let Some(dir) = cur {
                 if dir.join("eyecare").join("bridge.py").exists() {
                     return dir;
@@ -130,10 +410,38 @@ fn find_repo_root() -> PathBuf {
     PathBuf::from(".")
 }
 
+#[cfg(target_os = "macos")]
+fn find_mac_helper(root: &PathBuf) -> Option<PathBuf> {
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) {
+        let bundled = dir.join("EyeCareHelper");
+        if bundled.exists() {
+            return Some(bundled);
+        }
+    }
+    for mode in ["release", "debug"] {
+        let dev = root.join("native").join("mac").join(".build").join(mode).join("EyeCareHelper");
+        if dev.exists() {
+            return Some(dev);
+        }
+    }
+    None
+}
+
 fn find_python(root: &PathBuf) -> PathBuf {
     let own = root.join(OWN_PYTHON);
     if own.exists() {
         return own;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(res_py) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().and_then(|p| p.parent()).map(|c| c.join("Resources").join(OWN_PYTHON)))
+        {
+            if res_py.exists() {
+                return res_py;
+            }
+        }
     }
     #[cfg(target_os = "windows")]
     let venv = root.join(".venv").join("Scripts").join("python.exe");
@@ -144,7 +452,20 @@ fn find_python(root: &PathBuf) -> PathBuf {
     }
     #[cfg(target_os = "windows")]
     return PathBuf::from("python");
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        for candidate in [
+            "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+            "/opt/homebrew/bin/python3.13",
+        ] {
+            let p = PathBuf::from(candidate);
+            if p.exists() {
+                return p;
+            }
+        }
+        return PathBuf::from("python3");
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     return PathBuf::from("python3");
 }
 
@@ -162,6 +483,16 @@ fn spawn_bridge(bridge_arc: Arc<Mutex<BridgeInfo>>, child_arc: Arc<Mutex<Option<
         .stdin(Stdio::piped()) // stays open as long as this process lives; the bridge ends with it
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+
+    #[cfg(target_os = "macos")]
+    {
+        cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+        let (startup_status, _) = sm_main_app_status();
+        cmd.env("EYECARE_STARTUP_STATUS", startup_status);
+        if let Some(helper) = find_mac_helper(&root) {
+            cmd.env("EYECARE_HELPER", helper);
+        }
+    }
 
     #[cfg(target_os = "windows")]
     {
@@ -220,10 +551,124 @@ fn get_bridge(state: State<AppState>) -> BridgeInfo {
 
 #[tauri::command]
 fn open_main(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_clone.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+                activate_mac_app();
+            }
+        });
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
+    }
+}
+
+#[tauri::command]
+fn get_startup_status(state: State<AppState>) -> StartupStatus {
+    #[cfg(target_os = "macos")]
+    {
+        let (status, raw) = sm_main_app_status();
+        let (method_ae, method_login_window) = *state.login_detect.lock().unwrap();
+        return StartupStatus {
+            status,
+            raw,
+            error: String::new(),
+            launched_at_login: method_ae || method_login_window,
+            method_ae,
+            method_login_window,
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        StartupStatus {
+            status: String::new(),
+            raw: 0,
+            error: String::new(),
+            launched_at_login: false,
+            method_ae: false,
+            method_login_window: false,
+        }
+    }
+}
+
+#[tauri::command]
+fn set_startup_enabled(state: State<AppState>, enabled: bool) -> StartupStatus {
+    #[cfg(target_os = "macos")]
+    {
+        let (status, raw, error) = sm_set_main_app(enabled);
+        let (method_ae, method_login_window) = *state.login_detect.lock().unwrap();
+        return StartupStatus {
+            status,
+            raw,
+            error,
+            launched_at_login: method_ae || method_login_window,
+            method_ae,
+            method_login_window,
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (state, enabled);
+        StartupStatus {
+            status: String::new(),
+            raw: 0,
+            error: String::new(),
+            launched_at_login: false,
+            method_ae: false,
+            method_login_window: false,
+        }
+    }
+}
+
+#[tauri::command]
+fn open_login_items_settings() {
+    #[cfg(target_os = "macos")]
+    sm_open_login_items();
+}
+
+/// Query macOS Screen Recording permission status without ever prompting.
+#[tauri::command]
+fn screen_permission_status() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        CGPreflightScreenCaptureAccess()
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Request macOS Screen Recording permission — must only be invoked on explicit user action.
+#[tauri::command]
+fn request_screen_permission() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        if CGPreflightScreenCaptureAccess() {
+            true
+        } else {
+            CGRequestScreenCaptureAccess()
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+#[tauri::command]
+fn open_screen_recording_settings() {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .spawn();
     }
 }
 
@@ -246,6 +691,25 @@ fn restore_place(win: &WebviewWindow) -> bool {
 }
 
 /// Put the widget into the upper right corner of the main screen.
+#[cfg(target_os = "macos")]
+fn to_corner(win: &WebviewWindow) {
+    if let Ok(Some(mon)) = win.primary_monitor() {
+        let scale = mon.scale_factor();
+        let area = mon.work_area();
+        let sz = win
+            .outer_size()
+            .unwrap_or(PhysicalSize::new((320.0 * scale) as u32, (276.0 * scale) as u32));
+        let max_x = (area.position.x + area.size.width as i32 - sz.width as i32).max(area.position.x);
+        let max_y = (area.position.y + area.size.height as i32 - sz.height as i32).max(area.position.y);
+        let px_x = (area.position.x + area.size.width as i32 - sz.width as i32 - (28.0 * scale) as i32)
+            .clamp(area.position.x, max_x);
+        let px_y = (area.position.y + (36.0 * scale) as i32).clamp(area.position.y, max_y);
+        let _ = win.set_position(PhysicalPosition::new(px_x, px_y));
+    }
+}
+
+/// Put the widget into the upper right corner of the main screen.
+#[cfg(not(target_os = "macos"))]
 fn to_corner(win: &WebviewWindow) {
     if let Ok(Some(mon)) = win.primary_monitor() {
         let scale = mon.scale_factor();
@@ -261,19 +725,56 @@ fn to_corner(win: &WebviewWindow) {
 /// in its first place.
 #[tauri::command]
 fn reset_widget(app: tauri::AppHandle) {
-    let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
-    state.widget_tucked.lock().unwrap().take();
-    if win.is_minimized().unwrap_or(false) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let (Some(win), state) = (app_clone.get_webview_window("widget"), app_clone.state::<AppState>()) else { return };
+            state.widget_tucked.lock().unwrap().take();
+            if win.is_minimized().unwrap_or(false) {
+                let was_active = NSRunningApplication::currentApplication().isActive();
+                let _ = win.unminimize();
+                if !was_active {
+                    if let Some(mtm) = MainThreadMarker::new() {
+                        NSApplication::sharedApplication(mtm).deactivate();
+                    }
+                }
+            }
+            if let Some(size) = *state.widget_size.lock().unwrap() {
+                let _ = win.set_size(size);
+            }
+            *state.widget_home.lock().unwrap() = None;
+            to_corner(&win);
+            let hide = state.widget_hides.load(Ordering::Relaxed);
+            configure_mac_widget(&win, hide);
+            if let Ok(ptr) = win.ns_window() {
+                unsafe {
+                    (&*(ptr as *const NSWindow)).orderFrontRegardless();
+                }
+            } else {
+                let _ = win.show();
+            }
+            let _ = step_mac_pointer(&app_clone);
+            let _ = app_clone.emit("widget-visible", true);
+        });
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (Some(win), state) = (app.get_webview_window("widget"), app.state::<AppState>()) else { return };
+        state.widget_tucked.lock().unwrap().take();
+        if win.is_minimized().unwrap_or(false) {
+            show_quietly(&win, true);
+        }
+        // One that was minimized may have come back as a small strip, which its page does not notice.
+        if let Some(size) = *state.widget_size.lock().unwrap() {
+            let _ = win.set_size(size);
+        }
+        *state.widget_home.lock().unwrap() = None;
+        to_corner(&win);
         show_quietly(&win, true);
+        let _ = app.emit("widget-visible", true);
     }
-    // One that was minimized may have come back as a small strip, which its page does not notice.
-    if let Some(size) = *state.widget_size.lock().unwrap() {
-        let _ = win.set_size(size);
-    }
-    *state.widget_home.lock().unwrap() = None;
-    to_corner(&win);
-    show_quietly(&win, true);
-    let _ = app.emit("widget-visible", true);
 }
 
 #[tauri::command]
@@ -286,6 +787,25 @@ fn toggle_widget(app: tauri::AppHandle, open: Option<bool>) -> bool {
             if !cur && !restore_place(&win) {
                 to_corner(&win);
             }
+            #[cfg(target_os = "macos")]
+            {
+                let app_clone = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(w) = app_clone.get_webview_window("widget") {
+                        let hide = app_clone.state::<AppState>().widget_hides.load(Ordering::Relaxed);
+                        configure_mac_widget(&w, hide);
+                        if let Ok(ptr) = w.ns_window() {
+                            unsafe {
+                                (&*(ptr as *const NSWindow)).orderFrontRegardless();
+                            }
+                        } else {
+                            let _ = w.show();
+                        }
+                        let _ = step_mac_pointer(&app_clone);
+                    }
+                });
+            }
+            #[cfg(not(target_os = "macos"))]
             let _ = win.show();
         } else {
             let _ = win.hide();
@@ -389,7 +909,14 @@ fn widget_click_through(app: tauri::AppHandle, state: State<AppState>, on: bool)
     let Some(win) = app.get_webview_window("widget") else { return false };
     let want = on && over_front_window(&win);
     let _before = state.widget_through.swap(want, Ordering::Relaxed);
-    #[cfg(not(target_os = "windows"))] // there `watch_pointer` sees to it
+    #[cfg(target_os = "macos")]
+    if _before != want {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = step_mac_pointer(&app_clone);
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))] // there `watch_pointer` sees to it
     if _before != want {
         let _ = win.set_ignore_cursor_events(want);
     }
@@ -417,9 +944,119 @@ impl Solid {
 
 /// The page's map of the widget. Until the first one comes the whole window counts.
 #[tauri::command]
-fn widget_solid(state: State<AppState>, cell: f64, cols: usize, map: String) {
+fn widget_solid(app: tauri::AppHandle, state: State<AppState>, cell: f64, cols: usize, map: String) {
     if cell.is_finite() && cell >= 1.0 && cols > 0 {
         *state.widget_solid.lock().unwrap() = Some(Solid { cell, cols, map: map.into_bytes() });
+        #[cfg(target_os = "macos")]
+        {
+            let app_clone = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = step_mac_pointer(&app_clone);
+            });
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Evaluate widget mouse pass-through on the macOS main thread using `NSEvent.mouseLocation`,
+/// `NSEvent.pressedMouseButtons`, and the `widget_solid` map (no system permissions required).
+/// Unifies game click-through (`widget_through`) and transparent-air click-through into one
+/// `setIgnoresMouseEvents:` decision so neither overwrites the other. Returns the next poll delay (ms).
+#[cfg(target_os = "macos")]
+fn step_mac_pointer(app: &tauri::AppHandle) -> u64 {
+    const NEAR: i32 = 80;
+    let Some(win) = app.get_webview_window("widget") else { return 200 };
+    if !win.is_visible().unwrap_or(false) {
+        return 200;
+    }
+    let Ok(ptr) = win.ns_window() else { return 200 };
+    let state = app.state::<AppState>();
+    let (mouse, held, frame, scale, cur_ignore) = unsafe {
+        let ns_win = &*(ptr as *const NSWindow);
+        let mouse = NSEvent::mouseLocation();
+        let held = NSEvent::pressedMouseButtons() != 0;
+        let frame = ns_win.frame();
+        let scale = ns_win.backingScaleFactor().max(1.0);
+        let cur_ignore = ns_win.ignoresMouseEvents();
+        (mouse, held, frame, scale, cur_ignore)
+    };
+    // AppKit uses bottom-left origin (Y up); Solid map uses top-left origin in physical pixels.
+    let dx_pt = mouse.x - frame.origin.x;
+    let dy_pt = (frame.origin.y + frame.size.height) - mouse.y;
+    let away_pt = (frame.origin.x - mouse.x)
+        .max(mouse.x - (frame.origin.x + frame.size.width))
+        .max(frame.origin.y - mouse.y)
+        .max(mouse.y - (frame.origin.y + frame.size.height));
+    let x_px = (dx_pt * scale).floor() as i32;
+    let y_px = (dy_pt * scale).floor() as i32;
+    let away_px = (away_pt * scale).ceil() as i32;
+    let p_key = ((mouse.x * scale).round() as i32, (mouse.y * scale).round() as i32);
+
+    let (emit_touched, want_ignore, next_ms) = {
+        let mut ps = state.widget_pointer.lock().unwrap();
+        let mut want = None;
+        if !held {
+            let through = state.widget_through.load(Ordering::Relaxed);
+            let air = match &*state.widget_solid.lock().unwrap() {
+                Some(solid) => {
+                    ps.on = solid.holds(x_px, y_px, ps.on);
+                    !ps.on && away_px < NEAR
+                }
+                None => false,
+            };
+            want = Some(through || air);
+        }
+        let emit = if ps.on != ps.told {
+            ps.told = ps.on;
+            Some(ps.on)
+        } else {
+            None
+        };
+        ps.still = if p_key == ps.last { ps.still.saturating_add(1) } else { 0 };
+        ps.last = p_key;
+        let delay = if away_px > 400 {
+            60
+        } else if ps.still > 100 {
+            30
+        } else {
+            10
+        };
+        (emit, want, delay)
+    };
+
+    if let Some(want) = want_ignore {
+        if want != cur_ignore {
+            unsafe {
+                let ns_win = &*(ptr as *const NSWindow);
+                ns_win.setIgnoresMouseEvents(want);
+            }
+        }
+    }
+    if let Some(touched) = emit_touched {
+        let _ = app.emit_to("widget", "widget-touched", touched);
+    }
+    next_ms
+}
+
+#[cfg(target_os = "macos")]
+fn watch_pointer_mac(app: tauri::AppHandle) {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    loop {
+        let (tx, rx) = mpsc::sync_channel::<u64>(1);
+        let app_clone = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                let delay = step_mac_pointer(&app_clone);
+                let _ = tx.try_send(delay);
+            })
+            .is_err()
+        {
+            break;
+        }
+        let delay = rx.recv_timeout(Duration::from_millis(500)).unwrap_or(200);
+        std::thread::sleep(Duration::from_millis(delay));
     }
 }
 
@@ -552,11 +1189,47 @@ fn tuck_widget(app: &tauri::AppHandle) {
 /// itself, otherwise it shows there as anywhere else. Called by the widget's page at the start and at each change.
 #[tauri::command]
 fn widget_full_screen(app: tauri::AppHandle, state: State<AppState>, hide: bool) {
-    state.widget_hides.store(hide, Ordering::Relaxed);
+    let before = state.widget_hides.swap(hide, Ordering::Relaxed);
     #[cfg(target_os = "windows")]
-    tuck_widget(&app);
-    #[cfg(not(target_os = "windows"))]
-    let _ = app;
+    {
+        let _ = before;
+        tuck_widget(&app);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if before == hide {
+            return;
+        }
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let Some(win) = app_clone.get_webview_window("widget") else { return };
+            let Ok(ptr) = win.ns_window() else { return };
+            let behavior = mac_widget_behavior(hide);
+            let open = win.is_visible().unwrap_or(false);
+            unsafe {
+                let ns_win = &*(ptr as *const NSWindow);
+                if !open {
+                    ns_win.setCollectionBehavior(behavior);
+                    return;
+                }
+                // Changing collectionBehavior alone does not move an already-ordered window across a
+                // fullscreen Space; re-ordering on the main thread makes the choice take effect at once
+                // without moving the window or activating our app.
+                if hide {
+                    ns_win.orderOut(None);
+                    ns_win.setCollectionBehavior(behavior);
+                    ns_win.orderFrontRegardless();
+                } else {
+                    ns_win.setCollectionBehavior(behavior);
+                    ns_win.orderFrontRegardless();
+                }
+            }
+        });
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = (app, before);
+    }
 }
 
 #[tauri::command]
@@ -592,11 +1265,30 @@ fn win_toggle_maximize(app: tauri::AppHandle) -> bool {
 fn win_close(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.hide();
+        #[cfg(target_os = "macos")]
+        {
+            let _ = app.run_on_main_thread(|| {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    NSApplication::sharedApplication(mtm).deactivate();
+                }
+            });
+        }
     }
 }
 
 #[tauri::command]
 fn fit_cue(app: tauri::AppHandle, width: f64, height: f64, ratio: f64) {
+    #[cfg(target_os = "macos")]
+    {
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_clone.get_webview_window("cue") {
+                place_cue(&win, width, height, ratio);
+            }
+        });
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(win) = app.get_webview_window("cue") {
         place_cue(&win, width, height, ratio);
     }
@@ -636,13 +1328,70 @@ fn show_quietly(win: &WebviewWindow, show: bool) {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+fn show_quietly(win: &WebviewWindow, show: bool) {
+    let app = win.app_handle().clone();
+    let label = win.label().to_string();
+    let _ = app.clone().run_on_main_thread(move || {
+        if label == "cue" {
+            if let Ok(panel) = app.get_webview_panel("cue") {
+                if show {
+                    panel.set_level(PanelLevel::Status.value());
+                    panel.order_front_regardless();
+                } else {
+                    panel.hide();
+                }
+                return;
+            }
+        }
+        if let Some(w) = app.get_webview_window(&label) {
+            if let Ok(ptr) = w.ns_window() {
+                unsafe {
+                    let ns_win = &*(ptr as *const NSWindow);
+                    if show {
+                        ns_win.orderFrontRegardless();
+                    } else {
+                        ns_win.orderOut(None);
+                    }
+                }
+            } else {
+                let _ = if show { w.show() } else { w.hide() };
+            }
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn show_quietly(win: &WebviewWindow, show: bool) {
     let _ = if show { win.show() } else { win.hide() };
 }
 
 #[tauri::command]
 fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Option<f64>, ratio: Option<f64>) {
+    #[cfg(target_os = "macos")]
+    {
+        if show {
+            if let (Some(w), Some(h)) = (width, height) {
+                let app_clone = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    if let Some(win) = app_clone.get_webview_window("cue") {
+                        let r = ratio.unwrap_or_else(|| win.scale_factor().unwrap_or(1.0));
+                        place_cue(&win, w, h, r);
+                    }
+                    if let Ok(panel) = app_clone.get_webview_panel("cue") {
+                        panel.set_level(PanelLevel::Status.value());
+                        panel.order_front_regardless();
+                    }
+                });
+                return;
+            }
+        }
+        if let Some(win) = app.get_webview_window("cue") {
+            show_quietly(&win, show);
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(win) = app.get_webview_window("cue") {
         if show {
             if let (Some(w), Some(h)) = (width, height) {
@@ -803,7 +1552,10 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
                 .stderr(Stdio::null())
                 .status();
         }
+        let _ = c.stdin.take();
         let _ = c.kill();
+        #[cfg(not(target_os = "windows"))]
+        let _ = c.wait();
         #[cfg(target_os = "windows")]
         release_pointer();
     }
@@ -831,10 +1583,22 @@ pub fn run() {
     if option_env!("EYECARE_CHECK").is_some() {
         std::env::set_var("LOCALAPPDATA", std::env::temp_dir().join("eyecare-installer-test"));
     }
-    // Started by Windows at sign-in: stay in the tray until asked for.
+    // Started at sign-in: stay in the tray / menu bar until asked for.
     let told = |word: &str| std::env::args().any(|a| a == word);
     let quiet = told("--tray") && !told(update::AFTER);
+    #[cfg(target_os = "macos")]
+    let login_detect: Arc<Mutex<(bool, bool)>> = Arc::new(Mutex::new((false, false)));
+    #[cfg(target_os = "macos")]
+    let login_detect_for_setup = login_detect.clone();
+    #[cfg(target_os = "macos")]
+    let login_detect_for_run = login_detect.clone();
     let mut builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .activate_ignoring_other_apps(false)
+            .plugin(tauri_nspanel::init());
+    }
     if std::env::var_os("EYECARE_TEST").is_none() {
         // A second start only brings the running app to the front.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -847,13 +1611,33 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
-    let app = builder
+    #[allow(unused_mut)]
+    let mut app = builder
         .manage(update::Found::default())
-        .manage(AppState { bridge, child, widget_home: Mutex::new(None), widget_through: AtomicBool::new(false), widget_solid: Mutex::new(None), widget_hides: AtomicBool::new(false), widget_tucked: Mutex::new(None), widget_size: Mutex::new(None) })
+        .manage(AppState {
+            bridge,
+            child,
+            widget_home: Mutex::new(None),
+            widget_through: AtomicBool::new(false),
+            widget_solid: Mutex::new(None),
+            widget_hides: AtomicBool::new(false),
+            widget_tucked: Mutex::new(None),
+            widget_size: Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            widget_pointer: Mutex::new(MacPointerState::default()),
+            #[cfg(target_os = "macos")]
+            login_detect,
+        })
         .invoke_handler(tauri::generate_handler![
             get_bridge,
             set_words,
             open_main,
+            get_startup_status,
+            set_startup_enabled,
+            open_login_items_settings,
+            screen_permission_status,
+            request_screen_permission,
+            open_screen_recording_settings,
             toggle_widget,
             reset_widget,
             resize_widget,
@@ -878,6 +1662,54 @@ pub fn run() {
             update::install_update,
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                begin_mac_activity();
+                let ae = detect_login_launch_ae();
+                let win_flag = detect_login_launch_session_window();
+                *login_detect_for_setup.lock().unwrap() = (ae, win_flag);
+
+                // Standard macOS app menu so Cmd+C, Cmd+V, Cmd+X, Cmd+A, Cmd+W, Cmd+Q work natively.
+                let app_quit = MenuItem::with_id(app, "app_quit", "退出歇一会", true, Some("CmdOrCtrl+Q"))?;
+                let app_sub = Submenu::with_items(app, "歇一会", true, &[&app_quit])?;
+                let win_close_i = MenuItem::with_id(app, "win_close", "关闭窗口", true, Some("CmdOrCtrl+W"))?;
+                let file_sub = Submenu::with_items(app, "窗口", true, &[&win_close_i])?;
+                let edit_sub = Submenu::with_items(
+                    app,
+                    "编辑",
+                    true,
+                    &[
+                        &PredefinedMenuItem::undo(app, None)?,
+                        &PredefinedMenuItem::redo(app, None)?,
+                        &PredefinedMenuItem::separator(app)?,
+                        &PredefinedMenuItem::cut(app, None)?,
+                        &PredefinedMenuItem::copy(app, None)?,
+                        &PredefinedMenuItem::paste(app, None)?,
+                        &PredefinedMenuItem::select_all(app, None)?,
+                    ],
+                )?;
+                let app_menu = Menu::with_items(app, &[&app_sub, &file_sub, &edit_sub])?;
+                app.set_menu(app_menu)?;
+                app.on_menu_event(|app, event| match event.id.as_ref() {
+                    "win_close" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.hide();
+                        }
+                        if let Some(mtm) = MainThreadMarker::new() {
+                            NSApplication::sharedApplication(mtm).deactivate();
+                        }
+                    }
+                    "app_quit" => {
+                        save_place(app, &mut load_place());
+                        if let Some(st) = app.try_state::<AppState>() {
+                            kill_bridge_child(&st.child);
+                        }
+                        app.exit(0);
+                    }
+                    _ => {}
+                });
+            }
+
             spawn_bridge(bridge_for_setup.clone(), child_for_setup.clone());
 
             let open_i = MenuItem::with_id(app, "open", "打开主界面", true, None::<&str>)?;
@@ -905,8 +1737,15 @@ pub fn run() {
                         app.exit(0);
                     }
                     _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
+                });
+
+            #[cfg(target_os = "macos")]
+            {
+                tray_builder = tray_builder.show_menu_on_left_click(true);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                tray_builder = tray_builder.on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
@@ -916,6 +1755,7 @@ pub fn run() {
                         open_main(tray.app_handle().clone());
                     }
                 });
+            }
 
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
@@ -924,6 +1764,12 @@ pub fn run() {
 
             if let Some(w) = app.get_webview_window("widget") {
                 let _ = w.set_background_color(Some(Color(0, 0, 0, 0)));
+                #[cfg(target_os = "macos")]
+                {
+                    configure_mac_widget(&w, app.state::<AppState>().widget_hides.load(Ordering::Relaxed));
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || watch_pointer_mac(handle));
+                }
                 #[cfg(target_os = "windows")]
                 if let Ok(hwnd) = w.hwnd() {
                     let (app, hwnd) = (app.handle().clone(), hwnd.0 as isize);
@@ -932,6 +1778,23 @@ pub fn run() {
             }
             if let Some(c) = app.get_webview_window("cue") {
                 let _ = c.set_background_color(Some(Color(0, 0, 0, 0)));
+                #[cfg(target_os = "macos")]
+                if let Ok(panel) = c.to_panel::<CuePanel>() {
+                    panel.set_level(PanelLevel::Status.value());
+                    panel.set_floating_panel(true);
+                    panel.set_hides_on_deactivate(false);
+                    panel.set_has_shadow(false);
+                    panel.set_opaque(false);
+                    let _ = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into());
+                    panel.set_collection_behavior(
+                        CollectionBehavior::new()
+                            .can_join_all_spaces()
+                            .full_screen_auxiliary()
+                            .ignores_cycle()
+                            .into(),
+                    );
+                    panel.hide();
+                }
             }
 
             if let Some(main_win) = app.get_webview_window("main") {
@@ -942,6 +1805,7 @@ pub fn run() {
                         let _ = win_clone.hide();
                     }
                 });
+                #[cfg(not(target_os = "macos"))]
                 if !quiet {
                     let _ = main_win.show();
                     let _ = main_win.set_focus();
@@ -971,9 +1835,43 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(move |_handle, event| {
-        if let RunEvent::Exit = event {
+    #[cfg(target_os = "macos")]
+    {
+        // Set Prohibited BEFORE app.run() so neither tao's launched() nor wry's
+        // initial hidden-webview creation can queue an activation on macOS.
+        // We switch to Accessory in RunEvent::Ready immediately afterward.
+        app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+    }
+
+    #[cfg(target_os = "macos")]
+    let mut shown_at_ready = false;
+
+    app.run(move |handle, event| match event {
+        #[cfg(target_os = "macos")]
+        RunEvent::Ready => {
+            if !shown_at_ready {
+                shown_at_ready = true;
+                let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                let ae_now = detect_login_launch_ae();
+                let mut guard = login_detect_for_run.lock().unwrap();
+                guard.0 = guard.0 || ae_now;
+                let launched_at_login = guard.0 || guard.1;
+                drop(guard);
+                if !quiet && !launched_at_login {
+                    open_main(handle.clone());
+                } else if let Some(mtm) = MainThreadMarker::new() {
+                    NSApplication::sharedApplication(mtm).deactivate();
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            open_main(handle.clone());
+        }
+        RunEvent::Exit => {
+            save_place(handle, &mut load_place());
             kill_bridge_child(&child_for_exit);
         }
+        _ => {}
     });
 }

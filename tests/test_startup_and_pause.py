@@ -12,7 +12,8 @@ from eyecare.bridge import SHARED_SOUNDS, THEME_SOUNDS, HeadlessController
 from eyecare.core.config import ROOT
 from eyecare.core.live import Live, defaults
 from eyecare.core.workspace import Desk
-from eyecare.platforms.windows.integration import startup_command
+if sys.platform == "win32":
+    from eyecare.platforms.windows.integration import startup_command
 
 NOW = datetime(2026, 12, 22, 10, 0)
 
@@ -111,21 +112,27 @@ class DeskTests(unittest.TestCase):
 
 
 class LifetimeTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows startup registry command test")
     def test_sign_in_entry_is_quoted_and_quiet(self):
         self.assertEqual(startup_command(r"C:\My Apps\eye.exe"), r'"C:\My Apps\eye.exe" --tray')
 
     def test_bridge_ends_with_its_shell(self):
-        env = os.environ | {"PYTHONUTF8": "1"}
-        p = subprocess.Popen([sys.executable, "-m", "eyecare.bridge", "--demo", "--attached"], cwd=ROOT.parent, env=env,
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        try:
-            self.assertTrue(p.stdout.readline())
-            p.stdin.close()
-            p.wait(12)
-        finally:
-            if p.poll() is None:
-                p.kill()
-            p.stdout.close()
+        with tempfile.TemporaryDirectory() as folder:
+            env = os.environ | {
+                "PYTHONUTF8": "1",
+                "EYECARE_DATA": folder,
+                "LOCALAPPDATA": folder,
+            }
+            p = subprocess.Popen([sys.executable, "-m", "eyecare.bridge", "--demo", "--attached"], cwd=ROOT.parent, env=env,
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                self.assertTrue(p.stdout.readline())
+                p.stdin.close()
+                p.wait(12)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                p.stdout.close()
 
 
 if __name__ == "__main__":

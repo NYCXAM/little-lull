@@ -3,7 +3,7 @@
  * The camera itself runs in a window of its own (eye.js); this file only switches it on and shows its numbers.
  */
 import { isTauri, onPeer, tauriCall, tellPeers } from "./api.js";
-import { esc } from "./format.js";
+import { appLabel, esc, isMac } from "./format.js";
 import { own, say, t } from "./i18n.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -220,8 +220,11 @@ export function cameraStrip(cam) {
 const APPS = 6; // so many before the rest is asked for
 /** A card of the statistics: how much less than usual the user blinks in each app, and how much closer they sit.
  *  `colours` are those for easier and harder, `all` shows every app. Without a camera there is only what it saw before, if anything. */
-export function appsCard({ camera, config }, colours, all) {
+export function appsCard(state, colours, all, names) {
+  const { camera, config } = state || {};
   const { rows = [], rate, cm } = camera?.apps || {};
+  const mac = isMac(state);
+  if (mac && rows.length < 2) return "";
   if (!config?.camera && rows.length < 2) return "";
   const head = (small) => `<div class="desk-head"><h3>哪个应用最费眼</h3><small>${small}</small></div>`;
   if (!config.camera_apps) {
@@ -232,8 +235,9 @@ export function appsCard({ camera, config }, colours, all) {
   const most = Math.max(0.25, ...rows.flatMap((r) => [Math.abs(r.less), Math.abs(r.near)]));
   const share = (v) => `${Math.round(Math.abs(v) * 100)}%`;
   const bar = (v, tip) => `<span class="app-eyes-bar" title="${tip}"><i class="${v > 0 ? "hard" : ""}" style="width:${((Math.abs(v) / most) * 50).toFixed(1)}%"></i></span>`;
+  const label = (app) => (mac ? appLabel(app, names).replace(/\.exe$/i, "") : app.replace(/\.exe$/i, ""));
   const list = (all ? rows : rows.slice(0, APPS)).map((r) => `<div class="app-eyes-row">
-      <span class="app-eyes-name"><b>${own(esc(r.app.replace(/\.exe$/i, "")))}</b><span class="scene-sub">${r.minutes} 分钟</span></span>
+      <span class="app-eyes-name"><b>${own(esc(label(r.app)))}</b><span class="scene-sub">${r.minutes} 分钟</span></span>
       ${bar(r.less, Math.abs(r.less) < 0.005 ? "和平均一样" : r.less > 0 ? `眨眼比平均少 ${share(r.less)}` : `眨眼比平均多 ${share(r.less)}`)}<span>${r.rate} 次/分</span>
       ${r.cm ? `${bar(r.near, Math.abs(r.near) < 0.005 ? "和平均一样" : r.near > 0 ? `比平均近 ${share(r.near)}` : `比平均远 ${share(r.near)}`)}<span>${r.cm} 厘米</span>` : "<span></span><span>—</span>"}
     </div>`).join("");

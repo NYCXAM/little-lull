@@ -3,9 +3,9 @@
  * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
  */
 import { limitFrames } from "./frames.js";
-import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, tellPeers } from "./api.js";
+import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, tellPeers, onPeer, startTicker } from "./api.js";
 import { followLang, say, startLang } from "./i18n.js";
-import { themeId } from "./format.js";
+import { isMac, themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
 import { TIP } from "./camera-ui.js";
 import { wireTouch, onSound, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
@@ -30,7 +30,7 @@ let lastFit = "";
 function fitWindow() {
   const card = document.getElementById("cue-card");
   if (!inTauri || !card) return;
-  const height = Math.ceil(card.offsetHeight + 2 * CUE_MARGIN);
+  const height = Math.ceil(card.offsetHeight + 2 * CUE_MARGIN + (isMac(currentState) ? 6 : 0));
   const key = `${height}@${window.devicePixelRatio}`;
   if (key === lastFit) return;
   lastFit = key;
@@ -242,14 +242,18 @@ async function boot() {
   wire();
   inTauri = await isTauri();
   await initBridge();
-  render(await fetchState());
+  const initial = await fetchState();
+  render(initial);
   window.addEventListener("resize", fitWindow);
   document.addEventListener("visibilitychange", async () => {
     if (!document.hidden) render(await fetchState());
   });
-  setInterval(async () => {
+  onPeer(async (msg) => {
+    if (msg?.type === "cue" || msg?.type === "changed") render(await fetchState());
+  });
+  startTicker(async () => {
     render(await fetchState());
-  }, 1000);
+  }, 1000, isMac(initial));
 }
 
 boot();

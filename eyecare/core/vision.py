@@ -223,6 +223,7 @@ REASONS={"switching":"等待前台屏幕稳定","hdr_fallback":"HDR 暂不可用
          "black":"全黑或保护画面","shared_display":"排除窗口或无法隔离",
          "protected_content":"受保护内容","hdr_or_unknown":"HDR 或色彩空间未确认",
          "capture_disabled":"已停止采样","sustained_overhead":"处理超时，已停止",
+         "screen_permission":"没有录屏权限，其他功能照常",
          "display_changed":"显示器已改变","off":"采样关闭","waiting":"等待样本"}
 
 

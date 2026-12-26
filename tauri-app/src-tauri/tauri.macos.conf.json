@@ -1,0 +1,70 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "歇一会",
+        "url": "index.html",
+        "width": 1240,
+        "height": 760,
+        "minWidth": 960,
+        "minHeight": 660,
+        "resizable": true,
+        "decorations": false,
+        "shadow": true,
+        "transparent": false,
+        "center": true,
+        "visible": false,
+        "focus": false,
+        "backgroundThrottling": "disabled"
+      },
+      {
+        "label": "widget",
+        "title": "歇一会 · 桌面摆件",
+        "url": "widget.html",
+        "width": 320,
+        "height": 276,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "backgroundThrottling": "disabled"
+      },
+      {
+        "label": "cue",
+        "title": "歇一会 · 轻提醒",
+        "url": "cue.html",
+        "width": 410,
+        "height": 210,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focusable": false,
+        "focus": false,
+        "backgroundThrottling": "disabled"
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png"
+    ],
+    "macOS": {
+      "infoPlist": "Info.plist",
+      "entitlements": "entitlements.plist",
+      "minimumSystemVersion": "14.0"
+    }
+  }
+}
