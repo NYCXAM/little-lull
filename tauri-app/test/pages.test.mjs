@@ -538,6 +538,19 @@ test("pages", opts, async (t) => {
     assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 
+  await t.test("the camera's readings push no button out of the card", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&camera");
+    for (const [w, h] of [[1240, 760], [1240, 700], [1300, 899], [1480, 860], [1600, 1000]]) {
+      await page.size(w, h);
+      await sleep(120);
+      const [over, hit, picture] = await page.run(`(() => {
+        const b = document.getElementById("btn-start-rest"), r = b.getBoundingClientRect();
+        return [r.bottom - document.getElementById("main-card").getBoundingClientRect().bottom, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), document.getElementById("hero-map").offsetHeight];
+      })()`);
+      assert.ok(over < -8 && hit && picture >= 216, `${w}x${h}: ${over}, ${hit}, ${picture}`);
+    }
+  });
   await t.test("the card about a new camera leads to the calibration", async () => {
     const main = await browser.page(1180, 900);
     await main.open("index.html?camera");

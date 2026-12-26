@@ -1896,6 +1896,16 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 #view-main[data-layout="view"] .hero-map { flex: none; aspect-ratio: 800 / 280; max-height: max(270px, 100vh - 316px); }
 #view-main[data-layout="view"] :is(.signals-grid, #cam-strip, .reason-box, .stats-strip, .load-legend, #btn-toggle-charts) { display: none; }
 #view-main[data-layout="view"] .card-body { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 34px; align-items: center; }
+/* 均衡 fits the window. With the camera's readings or a banner there may be too much for a low one: the picture gives way
+   first, then the readings scroll, and the buttons at the bottom stay in sight. */
+@media (min-width: 1020px) {
+  #view-main[data-layout="even"] .hero-map { flex-shrink: 1000; min-height: 216px; } /* room for the menu of 免打扰 */
+  #view-main[data-layout="even"] .card-body { flex-shrink: 1; min-height: 0; overflow: hidden auto; }
+  #view-main[data-layout="even"] .card-body > * { flex-shrink: 0; }
+}
+@media (min-width: 1020px) and (max-height: 820px) {
+  #view-main[data-layout="even"] .card-body:has(.cam-grid) { gap: 8px; padding: 12px 22px 8px; }
+}
 /* 信息: the picture is a band; hours and timeline join the page at any size */
 #view-main[data-layout="info"] .hero-map { flex: 0 0 158px; }
 #view-main[data-layout="info"] .hero-digits { font-size: 44px; margin: 0; }
