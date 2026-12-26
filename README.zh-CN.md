@@ -49,7 +49,7 @@
 <tr>
 <td width="41%"><img src="docs/images/zh/immerse.webp" alt="沉浸布局：夕阳下窗边的黑胶唱机"></td>
 <td width="41%"><img src="docs/images/zh/stats.webp" alt="统计页：时间线和分时用眼"></td>
-<td width="18%"><img src="docs/images/zh/widget.webp" alt="桌面摆件：小木屋上显示 16:03，下面挂着摄像头读数"></td>
+<td width="18%"><img src="docs/images/zh/widget.webp" alt="桌面摆件：小木屋上显示 13:33，下面挂着摄像头读数"></td>
 </tr>
 <tr>
 <td align="center">沉浸布局，五种布局之一</td>
