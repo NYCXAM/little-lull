@@ -1117,7 +1117,7 @@ export const EN = {
   "摄像头没有打开，请再试一次。": "The camera did not open. Please try again.",
   "没有看清你的脸。坐到摄像头前面，光线亮一点，再试一次。": "Your face was not clear. Sit in front of the camera with a bit more light and try again.",
   "先记住你平时的位置": "First, where you usually sit",
-  "坐成平时的样子，看着主屏中间，头别动。用尺子量一下眼睛到屏幕多远，不方便量就估一下，手臂伸直大约是 60 厘米。": "Sit as usual, look at the middle of the main screen and keep still. Measure how far your eyes are from it, or guess: an outstretched arm is about 60 cm.",
+  "坐成平时的样子，看着主屏中间，头别动。用尺子量一下眼睛到屏幕多远，不方便量就估一下，手臂伸直大约是 60 厘米。以后坐得比这近，就算更费眼。": "Sit as usual, look at the middle of the main screen and keep still. Measure how far your eyes are from it, or guess: an outstretched arm is about 60 cm. From then on, sitting closer than this counts as harder on the eyes.",
   "眼睛离屏幕": "Eyes to screen",
   "开始，看着主屏": "Start, look at the main screen",
   "看着主屏中间，约 4 秒…": "Look at the middle of the main screen for about 4 s…",

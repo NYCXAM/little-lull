@@ -19,6 +19,9 @@ SLOW_S = 10  # the camera sends too few pictures to count blinks for this long: 
 PAN_S = 5  # the whole picture shifted this close to losing the face: the screen was tilted, nobody left
 STATUE_S = 90  # a face that has not blinked for this long, from somebody who does: a chair or a picture taken for one
 WEIGHT = .4  # the camera's say in how fast the load grows; the screen and the hands keep the rest
+USUAL = 56  # centimetres to the screen, for somebody who has not calibrated
+REACH = 2 / 7  # this share nearer than usual strains as much as distance can, as much farther is as easy as it gets
+TOO_NEAR = 50  # below this it strains whatever is usual, fully from ten centimetres less
 SCREEN = .4  # a page of ordinary brightness, while the screen is not being read
 SMALL_TEXT = 22  # minutes of arc from the top to the bottom of a line. Below it capitals are under 16, the usual minimum
 SIDES = ("main", "both", "second")
@@ -200,7 +203,7 @@ class Camera:
                 (self.first if len(self.first) < 240 else self.last).append(r["cm"])
         shining = (SCREEN if page is None else page) * (1 if monitor is None else monitor) * (1 - dimmed)
         self._light(r, cal, shining, monitor)
-        self.parts = self._parts(shining) if here else {}
+        self.parts = self._parts(shining, cal) if here else {}
         r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
         r["room"], r["pan"], r["person"] = None, False, None
         if self.testing or not c["camera_tips"]:
@@ -272,20 +275,29 @@ class Camera:
         """The room as `room` above, or a guess from a lamp that went out."""
         return self.room if self.room is not None else .1 if self.dark else None
 
-    def _parts(self, shining):
+    def _near(self, cal):
+        """How near the screen is, against where the user sat at the calibration."""
+        known = "k" in cal and "cm" in cal
+        usual = cal["cm"] if known else USUAL
+        near = .5 + .5 * (usual - self.cm) / (usual * REACH)
+        if self.cm < TOO_NEAR:  # somebody who always sits this near is not at ease there either
+            near = max(near, .5 + .05 * (TOO_NEAR - self.cm))
+        if not known and self.closer is not None and self.closer > 0:  # the centimetres may be off by a third, coming nearer shows all the same
+            near = max(near, .5 + 2.5 * self.closer)
+        return unit(near)
+
+    def _parts(self, shining, cal):
         """Signs of strain, 0 none, .5 ordinary, 1 much. Only what was measured is in the list."""
         parts, lit = {}, self.lit()
         if self.rate is not None:
             parts["blink"] = unit((19 - self.rate) / 14)
         if self.cm is not None:
-            parts["near"] = unit((72 - self.cm) / 32)
-        if self.closer is not None:
-            parts["closer"] = .35 + .65 * unit(self.closer / .2)
+            parts["near"] = self._near(cal)
         if lit is not None:
             parts["light"] = .3 + .7 * (1 - lit) * unit(shining / .5)
         return parts
 
-    SHARE = dict(blink=.35, near=.25, closer=.15, light=.25)
+    SHARE = dict(blink=.4, near=.38, light=.22)
 
     def strain(self):
         """(how strained, how much of it was measured)"""
@@ -296,11 +308,11 @@ class Camera:
         """(weight, extra load a second) for the estimate. An ordinary face gives what an ordinary page does, so that
         the camera moves the reminder both ways instead of only bringing it forward. What it cannot see has no say."""
         strain, sure = self.strain()
-        return WEIGHT * sure, 1.2 * strain - .35
+        return WEIGHT * sure, 1.4 * strain - .45
 
     def why(self):
         """What stands out, strongest first."""
-        words = dict(blink="眨眼偏少", near="离屏幕偏近", closer="越坐越近", light="房间比屏幕暗很多")
+        words = dict(blink="眨眼偏少", near="越坐越近" if (self.closer or 0) >= .1 else "离屏幕偏近", light="房间比屏幕暗很多")
         return [words[k] for k, v in sorted(self.parts.items(), key=lambda kv: -kv[1]) if v >= .7]
 
     def _tips(self, c, cal, here, shining, text, dpi):

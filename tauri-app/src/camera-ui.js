@@ -361,7 +361,7 @@ const EDGE = {
 const CAL = [
   {
     title: "先记住你平时的位置",
-    text: "坐成平时的样子，看着主屏中间，头别动。用尺子量一下眼睛到屏幕多远，不方便量就估一下，手臂伸直大约是 60 厘米。",
+    text: "坐成平时的样子，看着主屏中间，头别动。用尺子量一下眼睛到屏幕多远，不方便量就估一下，手臂伸直大约是 60 厘米。以后坐得比这近，就算更费眼。",
     body: (cal) => `<label class="cam-row"><span>眼睛离屏幕</span><input type="number" class="field-input cam-cm" min="35" max="110" step="1" value="${cal.cm ?? 60}" /><span>厘米</span></label>`,
     go: "开始，看着主屏", busy: "看着主屏中间，约 4 秒…",
     async run(cal, card) {
