@@ -142,6 +142,7 @@ class HeadlessController:
 
         self.monitor = None
         self.capture_requested = False
+        self.early = None  # (window, reading) from the second of a change of apps
         self.aside = Beside()  # the screen without the window in front, read while the head is turned to it
         self.aside_monitor = None
         self.border, self.beside = .5, ""  # see WindowInfo
@@ -605,6 +606,13 @@ class HeadlessController:
         ):
             self._start_monitor()
         sample = self.monitor.sample(self.window_id) if self.monitor else (0, None, self.off_reason)
+        # The first reading of a new window may come in the second of the change, which does not count. On a still page
+        # nothing but "no update" follows, so it is kept for the next second.
+        kept, self.early = self.early, None
+        if ctx == "unknown" and sample[1]:
+            self.early = self.window_id, sample[1]
+        elif sample[2] == "no_update" and kept and kept[0] == self.window_id and not self.signals.cached:
+            sample = (sample[0], kept[1], "")
         if sample[1] or sample[2] == "no_update":
             self.capture_health.success(time.monotonic())
         night = (now.hour - c["night_start"]) % 24 < (c["night_end"] - c["night_start"]) % 24

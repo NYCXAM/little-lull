@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 from eyecare.bridge import HeadlessController, make_handler
 from eyecare.core.inputs import Summary
+from eyecare.core.vision import Frame
 from eyecare.platforms import Availability, WindowInfo
 
 
@@ -193,6 +194,26 @@ class TestBridgeCaptureSwitch(unittest.TestCase):
         self.assertIs(ctrl.monitor, mon)
         self.assertFalse(mon.closed)
         self.assertEqual(len(created), 0)
+
+    def test_first_reading_in_the_second_of_the_switch_is_kept(self):
+        """On a still page the helper says `no_update` after its first reading, so that one must not get lost."""
+        page = Frame(.9, .95, 1, .8, .02, 0, .8, .3, 12, 0, .2, 3, 0, 1)
+        ctrl, b, mon, _, now = self._make_controller()
+        self._tick(ctrl, b, now + timedelta(seconds=1), "code.exe", "code.exe", 101)
+        mon.sample = lambda window_id=None: (1.0, page, "")
+        self._tick(ctrl, b, now + timedelta(seconds=2), "code.exe", "msedge.exe", 202)
+        self.assertIsNone(ctrl.signals.cached)  # the second of the switch itself does not count
+        mon.sample = lambda window_id=None: (2.0, None, "no_update")
+        self._tick(ctrl, b, now + timedelta(seconds=3), "msedge.exe", "msedge.exe", 202)
+        self.assertEqual(ctrl.signals.cached, page)
+
+        # But never for another window than the one it was taken from.
+        ctrl, b, mon, _, now = self._make_controller()
+        mon.sample = lambda window_id=None: (1.0, page, "")
+        self._tick(ctrl, b, now + timedelta(seconds=1), "code.exe", "msedge.exe", 202)
+        mon.sample = lambda window_id=None: (2.0, None, "no_update")
+        self._tick(ctrl, b, now + timedelta(seconds=2), "msedge.exe", "msedge.exe", 303)
+        self.assertIsNone(ctrl.signals.cached)
 
     def test_unknown_without_running_monitor_does_not_start_prematurely(self):
         ctrl, b, _mon, created, now = self._make_controller()
