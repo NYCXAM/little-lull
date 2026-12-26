@@ -1,4 +1,5 @@
 import AppKit
+import CapturePolicy
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -27,6 +28,10 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     // Main-thread PID cache populated once at startup + via launch/terminate notifications
     // so inspectDesktop() never polls NSWorkspace.shared.runningApplications every tick.
     private var pidInfoCache: [Int32: (bid: String, excluded: Bool)] = [:]
+    private var ownHelperPidCache: [Int32: Bool] = [:]
+    private let ownPid: Int32 = getpid()
+    private let ownExecutablePath: String = CaptureRunner.processPath(pid: getpid())
+    private let ownBundleID: String = Bundle.main.bundleIdentifier?.lowercased() ?? ""
 
     // Documented + supplemental lock/sleep state
     private var screenAsleep = false
@@ -73,10 +78,11 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     private var streamDisplayID: CGDirectDisplayID = 0
     private var streamWidth: Int = 0
     private var streamHeight: Int = 0
-    private var filterExcludedPids: Set<Int32> = []
+    private var filterSync = FilterSyncTracker()
     private var currentFilter: SCContentFilter?
     private var currentConfig: SCStreamConfiguration?
     private var filterUpdating = false
+    private var filterUpdateHoldsOutput = false
     private var permissionLost = false
 
     private var tickTimer: Timer?
@@ -85,6 +91,16 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private static let loginWindowBundle = "com.apple.loginwindow"
     private static let windowManagerBundle = "com.apple.WindowManager"
+    private static let screenSaverLayer = Int(CGWindowLevelForKey(.screenSaverWindow))
+    private static let settleGuardMs: Double = 2500.0
+
+    private static func processPath(pid: Int32) -> String {
+        guard pid > 0 else { return "" }
+        var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        let len = proc_pidpath(pid, &buf, UInt32(buf.count))
+        guard len > 0 else { return "" }
+        return String(cString: buf)
+    }
 
     private static let machTimebase: mach_timebase_info_data_t = {
         var info = mach_timebase_info_data_t()
@@ -199,12 +215,26 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private struct DesktopSnapshot {
-        let frontWinID: UInt32
-        let frontBoundsCG: CGRect?
+        let exclusion: DesktopExclusionSummary
         let displayID: CGDirectDisplayID
         let displayRectCG: CGRect
-        let excludedVisibleOnDisplay: Bool
-        let visibleExcludedPids: Set<Int32>
+
+        var frontWinID: UInt32 { exclusion.frontWinID }
+        var frontBoundsCG: CGRect? { exclusion.frontBounds }
+        var excludedVisibleOnDisplay: Bool { exclusion.excludedVisibleOnDisplay }
+    }
+
+    private func isOwnHelperPid(_ pid: Int32) -> Bool {
+        guard pid > 0, pid != ownPid, !ownExecutablePath.isEmpty else { return false }
+        if let cached = ownHelperPidCache[pid] {
+            return cached
+        }
+        let match = (Self.processPath(pid: pid) == ownExecutablePath)
+        if ownHelperPidCache.count > 256 {
+            ownHelperPidCache.removeAll(keepingCapacity: true)
+        }
+        ownHelperPidCache[pid] = match
+        return match
     }
 
     private func cacheApp(_ app: NSRunningApplication) -> (bid: String, excluded: Bool) {
@@ -229,29 +259,54 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             return hit
         }
         guard pid > 0, let app = NSRunningApplication(processIdentifier: pid) else {
-            if pid > 0 {
-                pidInfoCache[pid] = ("", false)
-            }
+            // Do not poison cache if LaunchServices has not registered a newly launched PID yet.
             return ("", false)
         }
-        return cacheApp(app)
+        if pidInfoCache.count > 512 {
+            pidInfoCache.removeAll(keepingCapacity: true)
+        }
+        let info = cacheApp(app)
+        if info.bid.isEmpty && !app.isFinishedLaunching {
+            pidInfoCache.removeValue(forKey: pid)
+        }
+        return info
     }
 
-    /// Lightweight front-window ID + bounds lookup (no NSWorkspace.runningApplications scan, no NSScreen lookup).
-    private func frontWindowInfoOnly(frontPidOverride: Int32? = nil) -> (id: UInt32, bounds: CGRect?) {
+    /// Lightweight front-window ID + bounds lookup plus fast check for unhandled excluded/dimmer windows.
+    private func pollFrontAndExclusions(frontPidOverride: Int32? = nil) -> (id: UInt32, bounds: CGRect?, needsFilterCheck: Bool) {
         let frontPid = frontPidOverride ?? (NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)
-        guard frontPid > 0 else { return (0, nil) }
         let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
         var bestID: UInt32 = 0
         var bestBounds: CGRect?
         var bestArea: CGFloat = -1
+        let checkExclusions = !excludedBundles.isEmpty || excludeCategoryGames
+        let wmLower = Self.windowManagerBundle.lowercased()
+        let (hasStream, updating, syncState): (Bool, Bool, FilterSyncTracker) = lock.withLock {
+            (self.stream != nil && !self.streamStarting, self.filterUpdating, self.filterSync)
+        }
+        var needsFilterCheck = false
         for info in rawList {
             let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
-            if ownerPid != frontPid { continue }
             let layer = info[kCGWindowLayer as String] as? Int ?? -1
-            if layer != 0 { continue }
             let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
-            if alpha <= 0.01 { continue }
+            let winID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+
+            if hasStream && !updating && !needsFilterCheck && winID > 0 && ownerPid > 0 {
+                if layer == Self.screenSaverLayer && alpha > 0.0001 && isOwnHelperPid(ownerPid) {
+                    if !syncState.isDimmerWindowCovered(windowID: winID, ownerPid: ownerPid) {
+                        needsFilterCheck = true
+                    }
+                } else if checkExclusions && layer >= 0 && alpha > 0.01 {
+                    let (bid, isExcl) = cachedAppInfo(pid: ownerPid)
+                    if isExcl && bid != wmLower {
+                        if !syncState.isExcludedWindowCovered(windowID: winID, ownerPid: ownerPid) {
+                            needsFilterCheck = true
+                        }
+                    }
+                }
+            }
+
+            if frontPid <= 0 || ownerPid != frontPid || layer != 0 || alpha <= 0.01 { continue }
             guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary else { continue }
             var rect = CGRect.zero
             guard CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) else { continue }
@@ -259,16 +314,15 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 let area = rect.width * rect.height
                 if area > bestArea {
                     bestArea = area
-                    bestID = info[kCGWindowNumber as String] as? UInt32 ?? 0
+                    bestID = winID
                     bestBounds = rect
                 }
             }
         }
-        return (bestID, bestBounds)
+        return (bestID, bestBounds, needsFilterCheck)
     }
 
-    /// Inspect foreground window, its display, and whether any excluded app has a visible
-    /// normal/floating window on that display (ignoring menu bar layer 24 and status items layer 25).
+    /// Inspect foreground window, its display, and excluded/dimmer/own windows via CaptureExclusionPolicy.
     private func inspectDesktop() -> DesktopSnapshot {
         let frontApp = NSWorkspace.shared.frontmostApplication
         let frontPid = frontApp?.processIdentifier ?? -1
@@ -277,41 +331,51 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
 
         let rawList = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-        var frontWinID: UInt32 = 0
+        var entries: [DesktopWindowEntry] = []
+        entries.reserveCapacity(rawList.count)
         var frontBounds: CGRect?
         var frontArea: CGFloat = -1
-        var visibleExcludedWindows: [(pid: Int32, rect: CGRect)] = []
-        visibleExcludedWindows.reserveCapacity(rawList.count)
         let checkExclusions = !excludedBundles.isEmpty || excludeCategoryGames
         let wmLower = Self.windowManagerBundle.lowercased()
 
         for info in rawList {
             let layer = info[kCGWindowLayer as String] as? Int ?? -1
-            // Only count normal and floating windows (layers 0..19); ignore desktop (<0), menu bar (24), and status icons (25).
-            if layer < 0 || layer >= 20 { continue }
             let alpha = info[kCGWindowAlpha as String] as? Double ?? 1.0
-            if alpha <= 0.01 { continue }
+            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
+            let winID = info[kCGWindowNumber as String] as? UInt32 ?? 0
             guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary else { continue }
             var rect = CGRect.zero
             guard CGRectMakeWithDictionaryRepresentation(boundsDict, &rect) else { continue }
-            if rect.width < 20 || rect.height < 20 { continue }
 
-            let ownerPid = info[kCGWindowOwnerPID as String] as? Int32 ?? -1
-            let winID = info[kCGWindowNumber as String] as? UInt32 ?? 0
-            let (ownerBundle, isExcl) = cachedAppInfo(pid: ownerPid)
-            if ownerBundle == wmLower {
-                continue
+            let isDimmer = (layer == Self.screenSaverLayer) && isOwnHelperPid(ownerPid)
+            let (ownerBundle, isExcl): (String, Bool)
+            if isDimmer {
+                ownerBundle = ownBundleID
+                isExcl = false
+            } else if layer >= 0 && alpha > 0.01 {
+                (ownerBundle, isExcl) = cachedAppInfo(pid: ownerPid)
+            } else {
+                ownerBundle = ""
+                isExcl = false
             }
-            if checkExclusions && isExcl {
-                visibleExcludedWindows.append((ownerPid, rect))
-            }
+            let isOwn = !ownBundleID.isEmpty && !isDimmer && ownerBundle == ownBundleID
 
-            // Match WindowProbe.swift: largest layer-0 window of frontPid (>= 40x40).
-            if layer == 0 && ownerPid == frontPid && rect.width >= 40 && rect.height >= 40 {
+            entries.append(DesktopWindowEntry(
+                windowID: winID,
+                ownerPid: ownerPid,
+                ownerBundle: ownerBundle,
+                layer: layer,
+                alpha: alpha,
+                bounds: rect,
+                isExcludedApp: isExcl,
+                isOwnDimmerPid: isDimmer,
+                isOwnApp: isOwn
+            ))
+
+            if layer == 0 && alpha > 0.01 && ownerPid == frontPid && ownerBundle != wmLower && rect.width >= 40 && rect.height >= 40 {
                 let area = rect.width * rect.height
                 if area > frontArea {
                     frontArea = area
-                    frontWinID = winID
                     frontBounds = rect
                 }
             }
@@ -350,26 +414,19 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             height: CGFloat(CGDisplayPixelsHigh(displayID))
         )
 
-        var excludedVisible = false
-        var visibleExcludedPids = Set<Int32>()
-        if checkExclusions {
-            for (pid, rect) in visibleExcludedWindows {
-                if rect.intersects(displayRectCG) {
-                    excludedVisible = true
-                    if pid > 0 {
-                        visibleExcludedPids.insert(pid)
-                    }
-                }
-            }
-        }
+        let summary = CaptureExclusionPolicy.classifyDesktopWindows(
+            entries: entries,
+            frontPid: frontPid,
+            displayRect: displayRectCG,
+            checkExclusions: checkExclusions,
+            windowManagerBundle: Self.windowManagerBundle,
+            screenSaverLayer: Self.screenSaverLayer
+        )
 
         return DesktopSnapshot(
-            frontWinID: frontWinID,
-            frontBoundsCG: frontBounds,
+            exclusion: summary,
             displayID: displayID,
-            displayRectCG: displayRectCG,
-            excludedVisibleOnDisplay: excludedVisible,
-            visibleExcludedPids: visibleExcludedPids
+            displayRectCG: displayRectCG
         )
     }
 
@@ -399,7 +456,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let nowMach = mach_absolute_time()
         let size = FrontSize(bounds)
         let cutoffDelta = Self.msToMachTicks(120.0)
-        let settleDelta = Self.msToMachTicks(1500.0)
+        let settleDelta = Self.msToMachTicks(Self.settleGuardMs)
         lock.withLock {
             if wid != trackedFrontWinID {
                 trackedFrontWinID = wid
@@ -429,11 +486,11 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// Within 1.5s after switching windows, hold off analysis if the foreground window is still
+    /// Within 2.5s after switching windows, hold off analysis if the foreground window is still
     /// smaller than 320x240 or its size changed since the previous check (e.g., Stage Manager zoom-in).
-    /// Permanently small windows fall back to full-screen analysis once 1.5s has elapsed.
+    /// Permanently small windows fall back to full-screen analysis once 2.5s has elapsed.
     private func isWindowSettling(snap: DesktopSnapshot, nowMach: UInt64, updateTickSize: Bool) -> Bool {
-        let settleDelta = Self.msToMachTicks(1500.0)
+        let settleDelta = Self.msToMachTicks(Self.settleGuardMs)
         let cutoffDelta = Self.msToMachTicks(120.0)
         let curSize = FrontSize(snap.frontBoundsCG)
         let clippedSmall: Bool = {
@@ -508,14 +565,18 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let initialSnap = inspectDesktop()
         noteFrontWindow(initialSnap.frontWinID, bounds: initialSnap.frontBoundsCG)
         if !isLockedOrSleeping() && !initialSnap.excludedVisibleOnDisplay {
-            Task { await self.ensureStream(for: initialSnap.displayID) }
+            Task { await self.ensureStream(for: initialSnap.displayID, requested: initialSnap.exclusion) }
         }
 
-        // Lightweight 250ms front-window poll for intra-app switches and resize animations.
+        // Lightweight 250ms front-window + unhandled-exclusion poll.
         let poll = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let info = self.frontWindowInfoOnly()
+            let info = self.pollFrontAndExclusions()
             self.noteFrontWindow(info.id, bounds: info.bounds)
+            if info.needsFilterCheck {
+                let snap = self.inspectDesktop()
+                _ = self.refreshFilterIfNeeded(snap: snap)
+            }
         }
         poll.tolerance = 0.05
         RunLoop.main.add(poll, forMode: .common)
@@ -534,12 +595,17 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            _ = self.cacheApp(app)
+            let info = self.cacheApp(app)
+            if info.excluded {
+                let snap = self.inspectDesktop()
+                _ = self.refreshFilterIfNeeded(snap: snap)
+            }
         }
         ws.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self, let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             let pid = app.processIdentifier
             self.pidInfoCache.removeValue(forKey: pid)
+            self.ownHelperPidCache.removeValue(forKey: pid)
         }
         ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
@@ -547,8 +613,12 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             if let app {
                 _ = self.cacheApp(app)
             }
-            let info = self.frontWindowInfoOnly(frontPidOverride: app?.processIdentifier)
+            let info = self.pollFrontAndExclusions(frontPidOverride: app?.processIdentifier)
             self.noteFrontWindow(info.id, bounds: info.bounds)
+            if info.needsFilterCheck {
+                let snap = self.inspectDesktop()
+                _ = self.refreshFilterIfNeeded(snap: snap)
+            }
         }
         ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -616,7 +686,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             stream = nil
             currentFilter = nil
             currentConfig = nil
-            filterExcludedPids.removeAll()
+            filterSync.reset()
+            filterUpdateHoldsOutput = false
             latestPixelBuffer = nil
             latestFrameIsFresh = false
             return s
@@ -626,24 +697,78 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func buildFilterAndConfig(for targetDisplayID: CGDirectDisplayID) async throws -> (SCContentFilter, SCStreamConfiguration, Int, Int, Set<Int32>) {
+    private struct BuiltFilter {
+        let filter: SCContentFilter
+        let config: SCStreamConfiguration
+        let width: Int
+        let height: Int
+        let plan: FilterBuildPlan
+    }
+
+    /// Build an `SCContentFilter(display:excludingApplications:exceptingWindows:)` via
+    /// `CaptureExclusionPolicy.planFilter`:
+    /// - Excludes excluded apps, games, and our own `--dim` helper by application so newly opened
+    ///   windows at any layer (including layer 25 / 101 menus and popups) are excluded from frame 0.
+    /// - Places our own app's non-dimmer windows into `exceptingWindows` whenever `--dim` is active
+    ///   so macOS bundle-ID matching does not hide our main window.
+    private func buildFilterAndConfig(for targetDisplayID: CGDirectDisplayID, requested: DesktopExclusionSummary) async throws -> BuiltFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == targetDisplayID }) ?? content.displays.first else {
             throw NSError(domain: "EyeCareCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "display_changed"])
         }
 
-        var excludedApps: [SCRunningApplication] = []
-        var excludedPids = Set<Int32>()
+        // Collect unique SCRunningApplications from both content.applications and window owners.
+        var appByPid: [Int32: SCRunningApplication] = [:]
+        var uniqueSCApps: [SCRunningApplication] = []
         for app in content.applications {
-            let bid = app.bundleIdentifier.lowercased()
-            let nsApp = NSRunningApplication(processIdentifier: app.processID)
-            if (!bid.isEmpty && excludedBundles.contains(bid)) || isCategoryGame(nsApp) {
-                excludedApps.append(app)
-                excludedPids.insert(app.processID)
+            if appByPid[app.processID] == nil {
+                appByPid[app.processID] = app
+                uniqueSCApps.append(app)
+            }
+        }
+        for w in content.windows {
+            if let app = w.owningApplication, appByPid[app.processID] == nil {
+                appByPid[app.processID] = app
+                uniqueSCApps.append(app)
             }
         }
 
-        let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        var scAppEntries: [SCAppEntry] = []
+        scAppEntries.reserveCapacity(uniqueSCApps.count)
+        for app in uniqueSCApps {
+            let bid = app.bundleIdentifier.lowercased()
+            let nsApp = app.processID > 0 ? NSRunningApplication(processIdentifier: app.processID) : nil
+            let isExcl = isExcludedApp(nsApp, bundleID: bid)
+            scAppEntries.append(SCAppEntry(pid: app.processID, bundleID: bid, isExcludedApp: isExcl))
+        }
+
+        var scWinEntries: [SCWindowEntry] = []
+        scWinEntries.reserveCapacity(content.windows.count)
+        for w in content.windows {
+            let ownerPid = w.owningApplication?.processID ?? -1
+            let bid = w.owningApplication?.bundleIdentifier.lowercased() ?? ""
+            scWinEntries.append(SCWindowEntry(
+                windowID: w.windowID,
+                ownerPid: ownerPid,
+                ownerBundleID: bid,
+                layer: Int(w.windowLayer)
+            ))
+        }
+
+        let ownIsExcluded = !ownBundleID.isEmpty && excludedBundles.contains(ownBundleID)
+        let plan = CaptureExclusionPolicy.planFilter(
+            scApps: scAppEntries,
+            scWindows: scWinEntries,
+            dimmerPids: requested.dimmerPids,
+            dimmerWindowIDs: requested.dimmerWindowIDs,
+            ownAppBundleID: ownBundleID,
+            ownAppIsExcluded: ownIsExcluded
+        )
+
+        let exclAppSet = plan.excludedAppPids.union(plan.excludedDimmerPids)
+        let excludedApps = uniqueSCApps.filter { exclAppSet.contains($0.processID) }
+        let exceptedWindows = content.windows.filter { plan.exceptedOwnWindowIDs.contains($0.windowID) }
+        let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: exceptedWindows)
 
         // 1x logical point dimensions (system-downscaled) so features.h's 128x96 patches match 1x training data.
         let logicalW = max(128, Int(display.width))
@@ -661,7 +786,13 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         if #available(macOS 15.0, *) {
             cfg.captureDynamicRange = .SDR
         }
-        return (filter, cfg, logicalW, logicalH, excludedPids)
+        return BuiltFilter(
+            filter: filter,
+            config: cfg,
+            width: logicalW,
+            height: logicalH,
+            plan: plan
+        )
     }
 
     private func isPermissionError(_ error: Error) -> Bool {
@@ -675,7 +806,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         return false
     }
 
-    private func ensureStream(for displayID: CGDirectDisplayID) async {
+    private func ensureStream(for displayID: CGDirectDisplayID, requested: DesktopExclusionSummary) async {
         let shouldStart: Bool = lock.withLock {
             if streamStarting { return false }
             if stream != nil && !displayNeedsReset && streamDisplayID == displayID {
@@ -694,20 +825,18 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
         do {
-            let (filter, cfg, w, h, matchedPids) = try await buildFilterAndConfig(for: displayID)
-            let s = SCStream(filter: filter, configuration: cfg, delegate: self)
+            let built = try await buildFilterAndConfig(for: displayID, requested: requested)
+            let s = SCStream(filter: built.filter, configuration: built.config, delegate: self)
             try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
             try await s.startCapture()
             lock.withLock {
                 self.stream = s
                 self.streamDisplayID = displayID
-                self.streamWidth = w
-                self.streamHeight = h
-                // Record ONLY the PIDs actually excluded in SCContentFilter (SCShareableContent omits
-                // windowless apps, so unioning would prevent rebuilding when their window later appears).
-                self.filterExcludedPids = matchedPids
-                self.currentFilter = filter
-                self.currentConfig = cfg
+                self.streamWidth = built.width
+                self.streamHeight = built.height
+                self.filterSync.applyBuild(requested: requested, plan: built.plan)
+                self.currentFilter = built.filter
+                self.currentConfig = built.config
                 self.latestPixelBuffer = nil
                 self.latestFrameIsFresh = false
             }
@@ -718,35 +847,47 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    private func refreshFilterIfNeeded(displayID: CGDirectDisplayID, visibleExcludedPids: Set<Int32>) {
+    private func mustHoldForFilter(snap: DesktopSnapshot) -> Bool {
+        filterSync.evaluate(against: snap.exclusion).mustHoldOutput
+            || (filterUpdating && filterUpdateHoldsOutput)
+    }
+
+    private func refreshFilterIfNeeded(snap: DesktopSnapshot) -> Bool {
         let shouldUpdate: Bool = lock.withLock {
             guard stream != nil, !filterUpdating, !streamStarting else { return false }
-            // Rebuild filter whenever an excluded app with a visible window on this display
-            // is not yet in the active SCContentFilter.
-            if visibleExcludedPids.isSubset(of: filterExcludedPids) {
-                return false
-            }
+            let decision = filterSync.evaluate(against: snap.exclusion)
+            guard decision.needsUpdate else { return false }
             filterUpdating = true
-            latestPixelBuffer = nil
-            latestFrameIsFresh = false
+            filterUpdateHoldsOutput = decision.mustHoldOutput
+            if decision.mustHoldOutput {
+                latestPixelBuffer = nil
+                latestFrameIsFresh = false
+            }
             return true
         }
-        guard shouldUpdate else { return }
+        guard shouldUpdate else { return false }
+        let displayID = snap.displayID
+        let requested = snap.exclusion
         Task {
-            defer { self.lock.withLock { self.filterUpdating = false } }
+            defer {
+                self.lock.withLock {
+                    self.filterUpdating = false
+                    self.filterUpdateHoldsOutput = false
+                }
+            }
             do {
-                let (filter, cfg, w, h, matchedPids) = try await self.buildFilterAndConfig(for: displayID)
+                let built = try await self.buildFilterAndConfig(for: displayID, requested: requested)
                 let curStream: SCStream? = self.lock.withLock { self.stream }
                 guard let s = curStream else { return }
-                try await s.updateContentFilter(filter)
+                try await s.updateContentFilter(built.filter)
                 let doneMach = mach_absolute_time()
                 let nextCutoff = doneMach &+ Self.msToMachTicks(120.0)
                 self.lock.withLock {
-                    self.currentFilter = filter
-                    self.currentConfig = cfg
-                    self.streamWidth = w
-                    self.streamHeight = h
-                    self.filterExcludedPids = matchedPids
+                    self.currentFilter = built.filter
+                    self.currentConfig = built.config
+                    self.streamWidth = built.width
+                    self.streamHeight = built.height
+                    self.filterSync.applyBuild(requested: requested, plan: built.plan)
                     self.latestPixelBuffer = nil
                     self.latestFrameIsFresh = false
                     if doneMach > self.windowSwitchMach {
@@ -762,6 +903,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             }
         }
+        return true
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
@@ -842,6 +984,10 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         if snap.excludedVisibleOnDisplay || snap.frontWinID != expectedWinID || snap.displayID != expectedDisplayID {
             return
         }
+        if lock.withLock({ self.mustHoldForFilter(snap: snap) }) {
+            _ = refreshFilterIfNeeded(snap: snap)
+            return
+        }
         let nowMach = mach_absolute_time()
         if isWindowSettling(snap: snap, nowMach: nowMach, updateTickSize: false) {
             return
@@ -906,7 +1052,8 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 result = try analyzer.analyze(base: basePtr, width: w, height: h, bytesPerRow: useBpr, region: region)
             }
             let afterSnap = inspectDesktop()
-            if afterSnap.excludedVisibleOnDisplay || afterSnap.frontWinID != expectedWinID {
+            if afterSnap.excludedVisibleOnDisplay || afterSnap.frontWinID != expectedWinID
+                || lock.withLock({ self.mustHoldForFilter(snap: afterSnap) }) {
                 return
             }
             trackOverhead(result.computeMs)
@@ -958,22 +1105,35 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.latestFrameIsFresh = false
                 self.analyzedCurrentWindow = false
             }
-            refreshFilterIfNeeded(displayID: snap.displayID, visibleExcludedPids: snap.visibleExcludedPids)
+            _ = refreshFilterIfNeeded(snap: snap)
             writeStdout("shared_display")
             return
         }
 
-        // Ensure SCStream is running on the target display and up to date with any newly visible excluded apps.
+        // Ensure SCStream is running on the target display and up to date with any newly visible excluded apps or dimmer overlays.
         let needStream: Bool = lock.withLock {
             self.stream == nil || self.displayNeedsReset || self.streamDisplayID != snap.displayID
         }
         if needStream {
             analyzer.reset()
-            Task { await self.ensureStream(for: snap.displayID) }
+            Task { await self.ensureStream(for: snap.displayID, requested: snap.exclusion) }
             writeStdout("switching")
             return
         }
-        refreshFilterIfNeeded(displayID: snap.displayID, visibleExcludedPids: snap.visibleExcludedPids)
+        _ = refreshFilterIfNeeded(snap: snap)
+        let waitingForFilter: Bool = lock.withLock {
+            self.mustHoldForFilter(snap: snap)
+        }
+        if waitingForFilter {
+            if lock.withLock({ self.analyzedCurrentWindow && self.lastAnalyzedWinID == snap.frontWinID }) {
+                let (expectedW, expectedH): (Int, Int) = lock.withLock { (self.streamWidth, self.streamHeight) }
+                let (_, isROI) = visibleRegion(snap: snap, frameW: max(128, expectedW), frameH: max(128, expectedH))
+                writeStdout("@\(snap.frontWinID) \(isROI ? "sdr_roi" : "sdr_full") no_update")
+            } else {
+                writeStdout("switching")
+            }
+            return
+        }
 
         let nowMach = mach_absolute_time()
         if isWindowSettling(snap: snap, nowMach: nowMach, updateTickSize: true) {
@@ -1054,8 +1214,17 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                         self.latestFrameIsFresh = false
                         self.analyzedCurrentWindow = false
                     }
-                    refreshFilterIfNeeded(displayID: afterSnap.displayID, visibleExcludedPids: afterSnap.visibleExcludedPids)
+                    _ = refreshFilterIfNeeded(snap: afterSnap)
                     writeStdout("shared_display")
+                    return
+                }
+                if lock.withLock({ self.mustHoldForFilter(snap: afterSnap) }) {
+                    _ = refreshFilterIfNeeded(snap: afterSnap)
+                    if lock.withLock({ self.analyzedCurrentWindow && self.lastAnalyzedWinID == snap.frontWinID }) {
+                        writeStdout("@\(snap.frontWinID) \(isROI ? "sdr_roi" : "sdr_full") no_update")
+                    } else {
+                        writeStdout("switching")
+                    }
                     return
                 }
                 if afterSnap.frontWinID != snap.frontWinID || afterSnap.displayID != snap.displayID {
@@ -1066,7 +1235,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 if FrontSize(afterSnap.frontBoundsCG) != FrontSize(snap.frontBoundsCG) {
                     let afterMach = mach_absolute_time()
                     let stillSettling = lock.withLock {
-                        afterMach >= self.switchAnimStartMach && (afterMach &- self.switchAnimStartMach) < Self.msToMachTicks(1500.0)
+                        afterMach >= self.switchAnimStartMach && (afterMach &- self.switchAnimStartMach) < Self.msToMachTicks(Self.settleGuardMs)
                     }
                     if stillSettling {
                         analyzer.reset()

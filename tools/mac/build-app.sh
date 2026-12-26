@@ -81,6 +81,14 @@ mkdir -p "$RES_DIR"
 cp "$HELPER_BIN" "$MACOS_DIR/EyeCareHelper"
 chmod +x "$MACOS_DIR/EyeCareHelper"
 
+# Copy localized InfoPlist.strings (zh-Hans and en) into Contents/Resources.
+for lproj in zh-Hans.lproj en.lproj; do
+  if [[ -f "$TAURI_DIR/resources/$lproj/InfoPlist.strings" ]]; then
+    mkdir -p "$RES_DIR/$lproj"
+    cp "$TAURI_DIR/resources/$lproj/InfoPlist.strings" "$RES_DIR/$lproj/InfoPlist.strings"
+  fi
+done
+
 # Bundle tracked eyecare/ sources into Contents/Resources/eyecare, excluding Windows adapters and binaries.
 rm -rf "$RES_DIR/eyecare"
 (
@@ -149,10 +157,14 @@ codesign --force --options runtime --timestamp=none --entitlements "$ENTITLEMENT
 echo "==> [6/6] Verifying signature and standalone Python import..."
 codesign --verify --deep --strict --verbose=2 "$OUT_APP"
 
-# Verify zero camera or screen-recording entitlements on the app bundle.
+# Verify only the camera entitlement is present (no screen-capture or microphone entitlements).
 ENT_DUMP="$(codesign -d --entitlements - --xml "$OUT_APP" 2>/dev/null || true)"
-if echo "$ENT_DUMP" | grep -qiE "device\.camera|screen-capture|persistent-content-capture"; then
-  echo "ERROR: Unexpected camera/screen entitlement present on Phase 2 app!" >&2
+if ! echo "$ENT_DUMP" | grep -q "com.apple.security.device.camera"; then
+  echo "ERROR: Expected com.apple.security.device.camera entitlement missing on app!" >&2
+  exit 1
+fi
+if echo "$ENT_DUMP" | grep -qiE "screen-capture|persistent-content-capture|device\.audio-input|device\.microphone"; then
+  echo "ERROR: Unexpected screen-capture or microphone entitlement present on app!" >&2
   exit 1
 fi
 

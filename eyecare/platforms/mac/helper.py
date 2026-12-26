@@ -110,12 +110,14 @@ def parse_window_info(tick: dict[str, Any]) -> WindowInfo | None:
     beside = raw_beside if raw_beside in ("left", "right") else ""
     raw_part = win.get("window_part")
     part = max(0.0, min(1.0, float(raw_part))) if isinstance(raw_part, (int, float)) else 1.0
+    raw_pitch = win.get("screen_pitch", 0)
+    pitch = int(raw_pitch) if isinstance(raw_pitch, (int, float)) and 40 <= int(raw_pitch) <= 600 else 0
     return WindowInfo(
         window_id=int(wid),
         full=full,
         confined=False,
         dpi=96,
-        pitch=0,
+        pitch=pitch,
         primary=primary,
         pointer=pointer,
         border=0.5,
@@ -428,3 +430,10 @@ class HelperClient:
         if win.get("window_id") == window_id:
             return canonical_app_id(win.get("front_bundle_id") or ""), 96
         return "", 96
+
+    def screen_count(self) -> int | None:
+        tick, stale = self.latest()
+        if stale or tick is None:
+            return None
+        raw = (tick.get("window") or {}).get("screen_count")
+        return int(raw) if isinstance(raw, int) and raw > 0 else None

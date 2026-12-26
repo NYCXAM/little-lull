@@ -952,8 +952,6 @@ function updateMainBody(state) {
   document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
   const grid = document.getElementById("signals-grid");
   grid.classList.toggle("hidden", !showCharts);
-  grid.classList.toggle("no-dim", mac);
-  document.getElementById("m-box-4").classList.toggle("hidden", mac);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
@@ -967,7 +965,7 @@ function updateMainBody(state) {
     capBtn.textContent = t("屏幕分析暂停中");
   }
 
-  setHTML(document.getElementById("cam-strip"), !mac && showCharts ? cameraStrip(state.camera) : "");
+  setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
@@ -976,9 +974,9 @@ function updateMainBody(state) {
     document.getElementById("m-val-1").textContent = pctStr(vals[1]);
     document.getElementById("m-val-2").textContent = pctStr(vals[2]);
     document.getElementById("m-val-3").textContent = pctStr(vals[3]);
-    if (!mac) document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
+    document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
     const colors = sparkColors(theme);
-    for (let i = 0; i < (mac ? 4 : 5); i++) {
+    for (let i = 0; i < 5; i++) {
       setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
     }
   }
@@ -1093,9 +1091,8 @@ function updateBanners(state) {
 /** Used modules first and in their order on the widget; the rest follow. */
 function updateChips(desk) {
   if (ui.chipSorter?.active) return;
-  const mac = isMac(ui.state);
-  const cur = attachedModules(desk).filter((k) => !mac || k !== "camera");
-  const keys = [...cur, ...Object.keys(MODULES).filter((k) => (!mac || k !== "camera") && !cur.includes(k))];
+  const cur = attachedModules(desk);
+  const keys = [...cur, ...Object.keys(MODULES).filter((k) => !cur.includes(k))];
   const box = document.getElementById("widget-attach-chips");
   const html = keys
     .map((k) => `<button class="chip-toggle ${cur.includes(k) ? "on" : ""}" data-attach-chip="${k}">${cur.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
@@ -1776,34 +1773,25 @@ function renderSettingsView(state) {
         </section>
       </div>
       <div class="set-col">
-        ${mac ? `
-        <section class="desk-card">
-          <div class="desk-head"><h3>自动调暗屏幕</h3><small>Mac 版还不支持</small></div>
-          <div class="scene-sub">Mac 版还不支持。</div>
-        </section>` : `
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
-          <div class="form-row">
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
+          ${mac ? "" : `<div class="form-row">
             <div><div>调暗方式</div><div class="scene-sub">软件调光把所有显示器的画面一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，但要每台显示器都支持</div></div>
             <select id="cfg-dim_by">${[["picture", "软件调光"], ["lamp", "屏幕调光"]].map(([v, n]) => `<option value="${v}" ${(c.dim_by || "picture") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
-          </div>
+          </div>`}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
-            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), "用软件调光时，画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), mac ? "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭" : "用软件调光时，画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
           </div>
           <div class="form-row">
             <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
             <button type="button" class="btn-ghost" id="btn-dim-try">试一下</button>
           </div>
-        </section>`}
+        </section>
       </div>`)}
-    ${page("camera", mac ? `
-      <section class="desk-card wide-card">
-        <div class="desk-head"><h3>摄像头</h3><small>Mac 版还不支持</small></div>
-        <div class="scene-sub">Mac 版还不支持摄像头、眨眼距离检测与副屏视线识别，不会申请摄像头权限。</div>
-      </section>` : cameraCard(state, { stepField, checkField }))}
+    ${page("camera", cameraCard(state, { stepField, checkField }))}
     ${page("apps", `
       <section class="desk-card wide-card">
         <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
@@ -1822,7 +1810,7 @@ function renderSettingsView(state) {
             : ""
         }
         <details class="set-more"><summary>这些开关是什么意思</summary>
-          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。自动调暗与摄像头在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
+          <div class="scene-sub">不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。</div>
           <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         </details>
       </section>`)}
@@ -2130,7 +2118,7 @@ function renderApps(c) {
   const off = c?.app_off || {};
   const mac = isMac(ui.state);
   const names = knownAppNames(ui.state);
-  const switches = mac ? OFF.filter(([k]) => k === "remind" || k === "watch") : OFF;
+  const switches = OFF;
   document.getElementById("off-list").innerHTML = say([...new Set([...Object.keys(kinds), ...Object.keys(off)])]
     .sort((a, b) => (mac ? appLabel(a, names).localeCompare(appLabel(b, names)) : a.localeCompare(b)))
     .map((app) => {
@@ -2141,7 +2129,7 @@ function renderApps(c) {
         <span class="kind-set">
           <select data-kind-of="${esc(app)}" aria-label="${esc(shown)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
           ${switches.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
-          ${mac ? "" : `<select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>`}
+          <select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>
           <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(shown)}">×</button>
         </span>
       </div>`;
@@ -2211,6 +2199,36 @@ function applyState(state) {
   if (resting && ui.resting === false) showRest(); // only as it begins: during a break every page can be opened
   ui.resting = resting;
   const theme = themeId(state.desk?.theme);
+  const soundOn = state.desk?.sound !== false;
+  setAudioEnabled(soundOn);
+
+  if (state.last_toast && state.last_toast.id > ui.lastToastId) {
+    ui.lastToastId = state.last_toast.id;
+    if (state.last_toast.sound && state.config?.sound !== false) playCueMelody(state.config, state.last_toast.sound);
+  }
+
+  if (ui.inTauri) {
+    followCamera(state);
+    const cueKey = state.live.prompt
+      ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
+      : state.live.pending_return
+      ? `r:${state.live.pending_return.away_s}`
+      : state.live.checkin
+      ? "c"
+      : state.camera?.hold === "ask"
+      ? "a"
+      : state.camera?.tip
+      ? `t:${state.camera.tip.id}`
+      : "";
+    if (cueKey !== ui.lastCueKey) {
+      ui.lastCueKey = cueKey;
+      if (cueKey) tellPeers({ type: "cue" });
+      tauriCall("show_cue", { show: Boolean(cueKey) }); // the reminder sizes itself
+    }
+  }
+
+  if (document.hidden && isMac(state)) return;
+
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
   showDimming(state);
@@ -2222,35 +2240,7 @@ function applyState(state) {
   }
   document.body.dataset.theme = String(theme);
   document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
-
-  const soundOn = state.desk?.sound !== false;
-  setAudioEnabled(soundOn);
   document.getElementById("btn-sound-toggle").textContent = soundOn ? "🔊" : "🔇";
-
-  if (state.last_toast && state.last_toast.id > ui.lastToastId) {
-    ui.lastToastId = state.last_toast.id;
-    if (state.last_toast.sound && state.config?.sound !== false) playCueMelody(state.config, state.last_toast.sound);
-  }
-
-  if (ui.inTauri) {
-    if (!isMac(state)) followCamera(state);
-    const cueKey = state.live.prompt
-      ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
-      : state.live.pending_return
-      ? `r:${state.live.pending_return.away_s}`
-      : state.live.checkin
-      ? "c"
-      : !isMac(state) && state.camera?.hold === "ask"
-      ? "a"
-      : !isMac(state) && state.camera?.tip
-      ? `t:${state.camera.tip.id}`
-      : "";
-    if (cueKey !== ui.lastCueKey) {
-      ui.lastCueKey = cueKey;
-      if (cueKey) tellPeers({ type: "cue" });
-      tauriCall("show_cue", { show: Boolean(cueKey) }); // the reminder sizes itself
-    }
-  }
 
   updateMainBody(state);
   updateDesk(state);
@@ -2273,9 +2263,11 @@ async function boot() {
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
   new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
+  document.body.classList.toggle("asleep", document.hidden);
   document.addEventListener("visibilitychange", () => {
     document.body.classList.toggle("asleep", document.hidden);
     if (document.hidden) settle(); // next time it opens on the landscape again
+    else if (ui.state && isMac(ui.state)) applyState(ui.state);
   });
   wireTouch(() => themeId(ui.state?.desk?.theme));
   await initBridge();

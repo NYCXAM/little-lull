@@ -494,11 +494,12 @@ class HeadlessController:
         hold = ("off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep")
                 else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
         st = m.stamina_state()
+        room = None if sys.platform == "darwin" else cam.lit()
         self.dimming.lamp, self.dimming.frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
             self.dimmer.set(amount, pointer=not full, lamp=c["dim_by"] == "lamp")
 
@@ -553,7 +554,33 @@ class HeadlessController:
                         self.camera.clear()  # measured through the other lens
                     self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
-            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
+            stats_path = os.environ.get("EYECARE_CAMERA_STATS", "")
+            if stats_path and type(data) is dict:
+                try:
+                    with open(stats_path, "a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "ts": round(time.time(), 3),
+                                    "state": data.get("state"),
+                                    "diag": data.get("diag"),
+                                    "face": data.get("face"),
+                                    "blinks": data.get("blinks"),
+                                    "cm": data.get("cm"),
+                                    "luma": data.get("luma"),
+                                    "dark": data.get("dark"),
+                                    "person": data.get("person"),
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
+                except OSError:
+                    pass
+            out = dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
+            if stats_path:
+                out["diag"] = True
+            return out
 
     def persist(self):
         if self.testing:
@@ -1486,7 +1513,9 @@ class HeadlessController:
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
-                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside, aside=self._aside_card(),
+                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside,
+                    screens=self.backend.screen_count() if (self.backend and hasattr(self.backend, "screen_count")) else None,
+                    aside=self._aside_card(),
                     apps=self.app_eyes.table() if m.c["camera_apps"] else None,
                 ),
                 desk=dict(
@@ -1546,6 +1575,9 @@ class HeadlessController:
 
 def make_handler(ctrl, token):
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 5
+
         def log_message(self, fmt_str, *args):
             return
 
@@ -1554,8 +1586,9 @@ def make_handler(ctrl, token):
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-EyeCare-Token")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Private-Network", "true")
+            self.send_header("Access-Control-Max-Age", "86400")
 
-        def _send_json(self, code, obj):
+        def _send_json(self, code, obj, *, close=False):
             def _json_default(v):
                 if isinstance(v, (set, frozenset)):
                     return sorted(v)
@@ -1565,6 +1598,9 @@ def make_handler(ctrl, token):
             self._cors_headers()
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
+            if close:
+                self.close_connection = True
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(raw)
 
@@ -1576,11 +1612,12 @@ def make_handler(ctrl, token):
         def do_OPTIONS(self):
             self.send_response(204)
             self._cors_headers()
+            self.send_header("Content-Length", "0")
             self.end_headers()
 
         def do_GET(self):
             if not self._authorized():
-                self._send_json(401, dict(error="unauthorized"))
+                self._send_json(401, dict(error="unauthorized"), close=True)
                 return
             path = urlparse(self.path).path
             if path == "/api/health":
@@ -1596,11 +1633,24 @@ def make_handler(ctrl, token):
 
         def do_POST(self):
             if not self._authorized():
-                self._send_json(401, dict(error="unauthorized"))
+                self._send_json(401, dict(error="unauthorized"), close=True)
                 return
             path = urlparse(self.path).path
-            length = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(length, 262144)) if length > 0 else b"{}"
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._send_json(400, dict(error="invalid_length"), close=True)
+                return
+            if length < 0:
+                self._send_json(400, dict(error="invalid_length"), close=True)
+                return
+            if length > 262144:
+                self._send_json(413, dict(error="payload_too_large"), close=True)
+                return
+            body = self.rfile.read(length) if length > 0 else b"{}"
+            if length > 0 and len(body) < length:
+                self._send_json(400, dict(error="incomplete_body"), close=True)
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
             except ValueError:
@@ -1650,6 +1700,7 @@ def run_server(port=0, token=None, *, demo=False, attached=False):
     ctrl = HeadlessController(testing=False, demo=demo)
     ctrl.start_background()
     server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ctrl, tok))
+    server.daemon_threads = True
     actual_port = server.server_address[1]
     print(f"READY {actual_port} {tok}", flush=True)
     try:

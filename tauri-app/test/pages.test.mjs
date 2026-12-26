@@ -273,7 +273,7 @@ test("pages", opts, async (t) => {
     }
     // One pixel either side of where the note moves from beside the to-dos to below them: it stays in its card
     const sides = new Set();
-    for (const w of [1440, 1436, 1435, 1434, 1433, 1432, 1431, 1430, 1434, 1433]) {
+    for (const w of [1440, 1436, 1435, 1434, 1433, 1432, 1431, 1430, 1424, 1422, 1420, 1418, 1434, 1433]) {
       await size(w, 840);
       await page.run(fill);
       const [over, side] = await page.run(`[document.getElementById("quick-note").getBoundingClientRect().bottom - document.querySelector(".desk-notes").getBoundingClientRect().bottom, getComputedStyle(document.querySelector(".notes")).flexDirection]`);

@@ -39,7 +39,6 @@ const STEPS = [
     body: ({ signals }) => pick("capture", [["on", "打开"], ["off", "先不用"]], signals.capture_requested ? "on" : "off"),
   },
   {
-    macHide: true,
     title: "要不要加上摄像头",
     text: "这一步可选，不打开也能正常使用。打开后，休息提醒会更准，也能提醒你坐得太近。",
     body: cameraPage,

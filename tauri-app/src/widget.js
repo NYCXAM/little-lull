@@ -266,18 +266,24 @@ function patchEditor(desk, attached) {
   $("widget-stage").classList.toggle("is-editing", st.editing);
   $("w-hover-bar").classList.toggle("hidden", st.editing);
   if (!st.editing) return;
-  const available = Object.keys(MODULES).filter((k) => !isMac(st.state) || k !== "camera");
-  const chips = say(available
+  const chips = say(Object.keys(MODULES)
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
     .join(""));
   if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;
   $("w-hint").textContent = t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容");
 }
 
+const hiddenOnMac = () => Boolean(isMac(st.state) && (document.hidden || st.state?.desk?.widget_open === false));
+
 function render(state) {
   if (!state || followLang(state.config)) return;
   st.state = state;
   const { desk, live } = state;
+  document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
+  if (hiddenOnMac()) {
+    followFullScreen(state.config?.widget_fullscreen);
+    return;
+  }
   const theme = themeId(desk.theme);
   const attached = attachedModules(desk);
   document.body.dataset.theme = String(theme);
@@ -431,6 +437,12 @@ async function boot() {
   render(initial);
 
   const refresh = async () => render(await fetchState());
+  const syncAsleep = () => document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
+  syncAsleep();
+  document.addEventListener("visibilitychange", () => {
+    syncAsleep();
+    if (!document.hidden && isMac(st.state)) refresh();
+  });
   onPeer((msg) => {
     if (msg.type === "scale" && st.state) {
       st.scale = msg.value;
@@ -444,7 +456,10 @@ async function boot() {
     syncWindowSize();
     traceShape();
   });
-  startTicker(refresh, 1000, isMac(initial));
+  startTicker(() => {
+    if (hiddenOnMac()) return;
+    refresh();
+  }, 1000, isMac(initial));
   if (st.inTauri) {
     const { listen } = await import("@tauri-apps/api/event");
     listen("widget-touched", (ev) => $("widget-root").classList.toggle("is-left", !ev.payload));

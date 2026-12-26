@@ -1,7 +1,9 @@
 """Unit tests for the headless Tauri 2 local HTTP+JSON IPC bridge (eyecare.bridge)."""
 from datetime import datetime, timedelta
+from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
+import socket
 import threading
 import unittest
 from unittest.mock import MagicMock
@@ -123,6 +125,154 @@ class TestLocalBridge(unittest.TestCase):
         _, res = self._post("/api/action", {"action": "mark_rested", "payload": {"seconds": 120}}, token=self.token)
         self.assertTrue(res["ok"])
         self.assertIn("已", res["note"])
+
+    def _raw_exchange(self, raw_req):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as sock:
+            try:
+                sock.sendall(raw_req)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            chunks = []
+            try:
+                while True:
+                    data = sock.recv(4096)
+                    if not data:
+                        break
+                    chunks.append(data)
+            except ConnectionResetError:
+                pass
+        return b"".join(chunks)
+
+    def test_keep_alive_handles_multiple_normal_requests_on_one_connection(self):
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        self.addCleanup(conn.close)
+
+        conn.request("GET", "/api/health", headers={"X-EyeCare-Token": self.token})
+        r1 = conn.getresponse()
+        self.assertEqual(r1.status, 200)
+        self.assertNotEqual((r1.getheader("Connection") or "").lower(), "close")
+        self.assertTrue(json.loads(r1.read().decode("utf-8"))["ok"])
+        sock1 = conn.sock.getsockname()
+
+        body = json.dumps({"action": "desk_set_theme", "payload": {"theme": 2}}).encode("utf-8")
+        conn.request("POST", "/api/action", body=body, headers={"X-EyeCare-Token": self.token, "Content-Type": "application/json"})
+        r2 = conn.getresponse()
+        self.assertEqual(r2.status, 200)
+        self.assertNotEqual((r2.getheader("Connection") or "").lower(), "close")
+        self.assertEqual(json.loads(r2.read().decode("utf-8"))["state"]["desk"]["theme"], 2)
+        self.assertEqual(conn.sock.getsockname(), sock1)
+
+        conn.request("GET", "/api/state", headers={"X-EyeCare-Token": self.token})
+        r3 = conn.getresponse()
+        self.assertEqual(r3.status, 200)
+        self.assertEqual(json.loads(r3.read().decode("utf-8"))["desk"]["theme"], 2)
+        self.assertEqual(conn.sock.getsockname(), sock1)
+
+    def test_unauthorized_post_closes_connection_without_corrupting_stream(self):
+        payload = b'{"action": "start_rest"}\r\n'
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        self.addCleanup(conn.close)
+        conn.request(
+            "POST",
+            "/api/action",
+            body=payload,
+            headers={"X-EyeCare-Token": "wrong-token", "Content-Type": "application/json"},
+        )
+        r1 = conn.getresponse()
+        b1 = r1.read()
+        self.assertEqual(r1.status, 401)
+        self.assertEqual((r1.getheader("Connection") or "").lower(), "close")
+        self.assertTrue(r1.will_close)
+        self.assertEqual(json.loads(b1.decode("utf-8")), {"error": "unauthorized"})
+        # Next request on the same HTTPConnection opens a fresh socket and succeeds (no 501).
+        conn.request("GET", "/api/health", headers={"X-EyeCare-Token": self.token})
+        r2 = conn.getresponse()
+        self.assertEqual(r2.status, 200)
+        self.assertTrue(json.loads(r2.read().decode("utf-8"))["ok"])
+
+        raw_req = (
+            f"POST /api/action HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self.port}\r\n"
+            f"X-EyeCare-Token: wrong-token\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            f"\r\n"
+        ).encode("ascii") + payload
+        wire = self._raw_exchange(raw_req)
+        head, _, body = wire.partition(b"\r\n\r\n")
+        head_text = head.decode("iso-8859-1")
+        self.assertIn("HTTP/1.1 401", head_text)
+        self.assertIn("connection: close", head_text.lower())
+        self.assertEqual(json.loads(body.decode("utf-8")), {"error": "unauthorized"})
+        self.assertNotIn(b"501", wire)
+        self.assertIsNone(self.ctrl.state_snapshot()["live"]["rest"])
+
+    def test_oversized_post_is_rejected_and_closes_connection(self):
+        # Valid JSON action padded past 262144 bytes must NOT be executed and must close the socket cleanly.
+        prefix = b'{"action": "start_rest"}'
+        tail = b"GARBAGE / HTTP/1.1\r\n\r\n"
+        payload = prefix + b" " * (262200 - len(prefix) - len(tail)) + tail
+        self.assertGreater(len(payload), 262144)
+
+        raw_req = (
+            f"POST /api/action HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self.port}\r\n"
+            f"X-EyeCare-Token: {self.token}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            f"\r\n"
+        ).encode("ascii") + payload
+        wire = self._raw_exchange(raw_req)
+        head, _, body = wire.partition(b"\r\n\r\n")
+        head_text = head.decode("iso-8859-1")
+        self.assertIn("HTTP/1.1 413", head_text)
+        self.assertIn("connection: close", head_text.lower())
+        self.assertEqual(json.loads(body.decode("utf-8")), {"error": "payload_too_large"})
+        self.assertNotIn(b"501", wire)
+        self.assertIsNone(self.ctrl.state_snapshot()["live"]["rest"])
+
+        # Also verify via HTTPConnection that a follow-up normal request succeeds cleanly.
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        self.addCleanup(conn.close)
+        conn.request(
+            "POST",
+            "/api/action",
+            body=b"{}",
+            headers={
+                "X-EyeCare-Token": self.token,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(payload)),
+            },
+        )
+        r1 = conn.getresponse()
+        b1 = r1.read()
+        self.assertEqual(r1.status, 413)
+        self.assertEqual((r1.getheader("Connection") or "").lower(), "close")
+        self.assertTrue(r1.will_close)
+        self.assertEqual(json.loads(b1.decode("utf-8")), {"error": "payload_too_large"})
+
+        # Exact 262144-byte body is accepted and keeps the connection alive.
+        exact_prefix = b'{"action": "desk_set_theme", "payload": {"theme": 1}}'
+        exact_body = exact_prefix + b" " * (262144 - len(exact_prefix))
+        self.assertEqual(len(exact_body), 262144)
+        conn.request(
+            "POST",
+            "/api/action",
+            body=exact_body,
+            headers={"X-EyeCare-Token": self.token, "Content-Type": "application/json"},
+        )
+        r2 = conn.getresponse()
+        self.assertEqual(r2.status, 200)
+        self.assertNotEqual((r2.getheader("Connection") or "").lower(), "close")
+        self.assertEqual(json.loads(r2.read().decode("utf-8"))["state"]["desk"]["theme"], 1)
+        sock_after_exact = conn.sock.getsockname()
+
+        conn.request("GET", "/api/health", headers={"X-EyeCare-Token": self.token})
+        r3 = conn.getresponse()
+        self.assertEqual(r3.status, 200)
+        self.assertTrue(json.loads(r3.read().decode("utf-8"))["ok"])
+        self.assertEqual(conn.sock.getsockname(), sock_after_exact)
+        self.assertIsNone(self.ctrl.state_snapshot()["live"]["rest"])
 
 
 class _FakeMonitor:

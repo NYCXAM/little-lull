@@ -8,8 +8,13 @@ let package = Package(
         .executable(name: "EyeCareHelper", targets: ["EyeCareHelper"]),
     ],
     targets: [
+        .target(
+            name: "CapturePolicy",
+            path: "Sources/CapturePolicy"
+        ),
         .executableTarget(
             name: "EyeCareHelper",
+            dependencies: ["CapturePolicy"],
             path: "Sources/EyeCareHelper",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -20,6 +25,11 @@ let package = Package(
                 .linkedFramework("GameController"),
                 .linkedFramework("ScreenCaptureKit"),
             ]
+        ),
+        .testTarget(
+            name: "CapturePolicyTests",
+            dependencies: ["CapturePolicy"],
+            path: "Tests/CapturePolicyTests"
         ),
     ]
 )

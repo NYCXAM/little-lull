@@ -33,11 +33,19 @@ export default defineConfig({
     target: ["es2021", "chrome105", "safari15"],
     outDir: "dist",
     rollupOptions: {
+      preserveEntrySignatures: "exports-only",
       input: {
         main: resolve(__dirname, "index.html"),
         widget: resolve(__dirname, "widget.html"),
         cue: resolve(__dirname, "cue.html"),
-        ...(desktop && { eye: resolve(__dirname, "eye.html"), cover: resolve(__dirname, "cover.html") }),
+        ...(desktop && {
+          eye: resolve(__dirname, "eye.html"),
+          "eye-worker": resolve(__dirname, "src/eye-worker-entry.js"),
+          cover: resolve(__dirname, "cover.html"),
+        }),
+      },
+      output: {
+        entryFileNames: (chunk) => (chunk.name === "eye-worker" ? "eye-worker.js" : "assets/[name]-[hash].js"),
       },
     },
   },

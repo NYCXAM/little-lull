@@ -7,6 +7,7 @@ from eyecare.platforms import Availability, WindowInfo
 from . import DATA, data_dir
 from .apps import BROWSERS, canonical_app_id
 from .capture import CAPTURE_HELP, Monitor as _BaseMonitor, capture_stopped
+from .dimmer import Dimmer
 from .helper import HelperClient, parse_sample
 from .timezones import time_zone
 
@@ -29,18 +30,6 @@ class Backlight:
     level: float | None = None
 
     def look(self, window_id: int | None) -> None:
-        return None
-
-    def close(self) -> None:
-        return None
-
-
-class Dimmer:
-    """Screen dimming is not implemented in Phase 2."""
-
-    problem: str = ""
-
-    def set(self, amount: float, pointer: bool = True) -> None:
         return None
 
     def close(self) -> None:
@@ -137,6 +126,10 @@ def snapshot() -> WindowInfo | None:
 
 def owner_of(window_id: int) -> tuple[str, int]:
     return _client.owner_of(window_id)
+
+
+def screen_count() -> int | None:
+    return _client.screen_count()
 
 
 def notification_state() -> Availability:

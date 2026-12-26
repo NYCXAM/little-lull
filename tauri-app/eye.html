@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8" />
 <!-- This page may reach this computer only: the face detector would otherwise send usage statistics to Google every minute. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*" />
 <title>歇一会 · 摄像头</title></head>
 <body><script type="module" src="/src/eye.js"></script></body>
 </html>

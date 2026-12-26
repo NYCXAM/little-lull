@@ -46,6 +46,12 @@ extern "C" {
 }
 
 #[cfg(target_os = "macos")]
+#[link(name = "AVFoundation", kind = "framework")]
+extern "C" {
+    static AVMediaTypeVideo: *const AnyObject;
+}
+
+#[cfg(target_os = "macos")]
 tauri_panel! {
     panel!(CuePanel {
         config: {
@@ -53,6 +59,34 @@ tauri_panel! {
             is_floating_panel: true
         }
     })
+    panel!(EyePanel {
+        config: {
+            can_become_key_window: false,
+            can_become_main_window: false,
+            is_floating_panel: true
+        }
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn av_camera_status() -> &'static str {
+    unsafe {
+        let Some(cls) = AnyClass::get(c"AVCaptureDevice") else {
+            return "unknown";
+        };
+        let media_type = AVMediaTypeVideo;
+        if media_type.is_null() {
+            return "unknown";
+        }
+        let status: isize = msg_send![cls, authorizationStatusForMediaType: media_type];
+        match status {
+            0 => "notDetermined",
+            1 => "restricted",
+            2 => "denied",
+            3 => "authorized",
+            _ => "unknown",
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -669,6 +703,19 @@ fn open_screen_recording_settings() {
         let _ = Command::new("open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
             .spawn();
+    }
+}
+
+/// Query macOS camera permission status without ever prompting.
+#[tauri::command]
+fn camera_permission_status() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        av_camera_status().to_string()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "authorized".to_string()
     }
 }
 
@@ -1413,7 +1460,12 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
 /// Open a web page in the user's own browser.
 #[tauri::command]
 fn open_link(url: String) {
+    #[cfg(target_os = "windows")]
     let settings = url == "ms-settings:privacy-webcam"; // where Windows itself allows or blocks the camera
+    #[cfg(target_os = "macos")]
+    let settings = url == "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let settings = false;
     if !(settings || url.starts_with("https://")) || url.contains(char::is_whitespace) || url.contains('"') {
         return;
     }
@@ -1474,9 +1526,81 @@ fn extra_window<'a>(app: &'a tauri::AppHandle, label: &str, page: &str) -> Webvi
 }
 
 /// The window that holds the camera: there while the camera is switched on, never shown.
+/// On macOS WKWebView, a hidden or off-screen window stalls getUserMedia, so we host it in an
+/// invisible (alphaValue = 0) click-through non-activating 64x48 NSPanel kept ordered front.
 /// Async, because a window made inside an ordinary command would wait for itself.
 #[tauri::command]
 async fn camera_window(app: tauri::AppHandle, open: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        if open {
+            if app.get_webview_window("eye").is_some() {
+                return Ok(());
+            }
+            let win = extra_window(&app, "eye", "eye.html")
+                .inner_size(64.0, 48.0)
+                .position(0.0, 0.0)
+                .transparent(true)
+                .shadow(false)
+                .resizable(false)
+                .focused(false)
+                .focusable(false)
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+                .on_permission_request(|_, kind| match kind {
+                    tauri::webview::PermissionKind::Camera if av_camera_status() == "authorized" => {
+                        tauri::webview::PermissionResponse::Allow
+                    }
+                    _ => tauri::webview::PermissionResponse::Deny,
+                })
+                .build()
+                .map_err(|e| e.to_string())?;
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+            app.run_on_main_thread(move || {
+                let res = (|| -> Result<(), String> {
+                    let _ = win.set_background_color(Some(Color(0, 0, 0, 0)));
+                    let panel = win.to_panel::<EyePanel>().map_err(|e| e.to_string())?;
+                    panel.set_floating_panel(true);
+                    panel.set_level(PanelLevel::Status.value());
+                    panel.set_hides_on_deactivate(false);
+                    panel.set_has_shadow(false);
+                    panel.set_opaque(false);
+                    panel.set_alpha_value(0.0);
+                    panel.set_ignores_mouse_events(true);
+                    let _ = panel.add_style_mask(StyleMask::empty().nonactivating_panel().into());
+                    panel.set_collection_behavior(
+                        NSWindowCollectionBehavior::CanJoinAllSpaces
+                            | NSWindowCollectionBehavior::FullScreenAuxiliary
+                            | NSWindowCollectionBehavior::Stationary
+                            | NSWindowCollectionBehavior::IgnoresCycle,
+                    );
+                    panel.order_front_regardless();
+                    Ok(())
+                })();
+                let _ = tx.try_send(res);
+            })
+            .map_err(|e| e.to_string())?;
+            return rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|e| e.to_string())?;
+        } else {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Option<WebviewWindow>>(1);
+            let app_clone = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let restored = if let Ok(panel) = app_clone.get_webview_panel("eye") {
+                    panel.hide();
+                    panel.to_window()
+                } else {
+                    app_clone.get_webview_window("eye")
+                };
+                let _ = tx.try_send(restored);
+            });
+            if let Ok(Some(w)) = rx.recv_timeout(std::time::Duration::from_secs(5)) {
+                w.destroy().map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     match (open, app.get_webview_window("eye")) {
         (true, None) => extra_window(&app, "eye", "eye.html").focused(false).build().map(|_| ()),
         (false, Some(w)) => w.destroy(),
@@ -1656,6 +1780,7 @@ pub fn run() {
             screen_permission_status,
             request_screen_permission,
             open_screen_recording_settings,
+            camera_permission_status,
             toggle_widget,
             reset_widget,
             resize_widget,

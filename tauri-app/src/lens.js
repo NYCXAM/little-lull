@@ -54,14 +54,20 @@ export function readFace(r, canvas) {
 
 /** Pictures straight from the camera: a hidden window draws no video. Ends when `going` says no or the camera does. */
 export async function watch(track, going, step) {
-  if ("MediaStreamTrackProcessor" in window) {
+  if ("MediaStreamTrackProcessor" in globalThis) {
     const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
-    while (going()) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      try { step(value); } finally { value.close(); }
+    const stop = () => reader.cancel().catch(() => {});
+    track.addEventListener?.("ended", stop, { once: true });
+    try {
+      while (going()) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        try { step(value); } finally { value.close(); }
+      }
+    } finally {
+      track.removeEventListener?.("ended", stop);
+      reader.cancel().catch(() => {});
     }
-    reader.cancel().catch(() => {});
   } else {
     const video = Object.assign(document.createElement("video"), { muted: true, srcObject: new MediaStream([track]) });
     await video.play();
