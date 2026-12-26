@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimGuess, dimLine } from "../src/format.js";
+import { dimGuess, dimLine, paceLevel, paceLines, paceMark } from "../src/format.js";
 import { TIP, cameraLine } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
@@ -69,6 +69,24 @@ test("why the screen is not being read", () => {
   setLang("zh");
 });
 
+test("how hard the eyes work and what it does to the round", () => {
+  assert.deepEqual([0.8, 6 / 7, 0.92, 1, 1.15, 1.2, 1.5, 2].map(paceLevel), [0, 0, 0, 1, 1, 2, 2, 2]);
+  assert.deepEqual([0.8, 6 / 7, 0.93, 1.15, 1.5, 2].map((v) => +paceMark(v).toFixed(2)), [0, 0, 0.33, 0.67, 1, 1]);
+  const live = { stamina: { overtime: 0 }, pace: { speed: 1.25, set_s: 1800, shift_s: 370, why: "键鼠操作较多、小字或文字较密，提前约 4 分钟。之前超时用眼较久，提前约 2 分钟。" } };
+  const { name, speed, when } = paceLines(live);
+  assert.deepEqual([name, speed, when], ["费眼", "倒计时走得快 25%", "这轮会提前约 6 分钟休息"]);
+  setLang("en");
+  assert.equal(t(when), "Break about 6 min early");
+  assert.equal(paceLines(live).why, "Rounds are set to 30 min. About 4 min sooner: a lot of input, small or dense text. About 2 min sooner: you went well past the last break.");
+  const live_py = core("core/live.py");
+  const parts = spoken(live_py.slice(live_py.indexOf("why=dict(eyes="), live_py.indexOf("said=[")));
+  assert.ok(parts.length >= 9);
+  const lines = [...parts.map((p) => `${p}，推后约 3 分钟。`), ...[{ paused: true }, { prompt: {} }, { stamina: { overtime: 90 } }, { pace: { ...live.pace, shift_s: null } }, { pace: { ...live.pace, shift_s: null, fixed: true } },
+    ...[0.88, 1, 1.3].flatMap((speed) => [0, -200].map((shift_s) => ({ pace: { speed, shift_s, set_s: 1800, why: "" } })))].flatMap((o) => Object.values(paceLines({ ...live, ...o })))];
+  assert.deepEqual(lines.filter((s) => HAN.test(t(String(s)))), []);
+  setLang("zh");
+});
+
 test("what the dimmed screen is said to do", () => {
   const dim = { amount: 0.12, state: "on", why: ["night", "tired"], problem: "" };
   assert.equal(dimLine(dim), "现在调暗了 12%，因为晚上画面偏亮，眼睛也有点累");
@@ -77,16 +95,17 @@ test("what the dimmed screen is said to do", () => {
   for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
   assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.ok(/software/.test(dimGuess({ state: "off", refused: true })) && !HAN.test(dimGuess({ state: "on", unknown: ["page"], refused: true })));
   assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
   setLang("zh");
 });
 
 test("what is said about new versions", () => {
-  const info = { version: "2.0.0", installed: true, found: null }, more = { ...info, found: "2.1.0" };
+  const info = { version: "2.0.0", installed: true, zip: false, found: null }, more = { ...info, found: "2.1.0" };
   assert.equal(updateLine({ info: more, step: "" }), "有新版本 2.1.0。更新时会重启，设置和统计都会保留");
   setLang("en");
-  const lines = [["", info], ["", more], ["", { ...more, installed: false }], ...["checking", "latest", "silent", "download", "no-download", "no-verify", "no-install"].map((step) => [step, info])]
+  const lines = [["", info], ["", more], ["", { ...more, installed: false }], ["", { ...more, installed: false, zip: true }], ...["checking", "latest", "silent", "download", "no-download", "no-verify", "no-install"].map((step) => [step, info])]
     .map(([step, info]) => updateLine({ info, step, percent: 40 }));
   lines.push(updateLine({ info, step: "download", percent: 100 }));
   assert.equal(new Set(lines).size, lines.length, "each says something of its own");

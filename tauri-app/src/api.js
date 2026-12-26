@@ -189,6 +189,7 @@ export async function performAction(action, payload = {}) {
   return data;
 }
 
+const DEMO_WHY = (shift) => (shift < 30 ? "" : `小字或文字较密、键鼠操作较多，提前约 ${Math.max(1, Math.round(shift / 60))} 分钟。`);
 // ---- Rich interactive fallback state for standalone Vite preview & visual testing ----
 function buildDemoState() {
   const hist = Array.from({ length: 60 }, (_, i) => [
@@ -207,7 +208,7 @@ function buildDemoState() {
     now: nowStr,
     demo: true,
     live: {
-      estimate: 965,
+      estimate: 815,
       streak: 835,
       daily: 4820,
       target: 1800,
@@ -231,6 +232,7 @@ function buildDemoState() {
         debt_note: "",
         dimensions: { near: 98, glare: 56, dynamic: 14, interaction: 112, cumulative: 835 },
       },
+      pace: { speed: 1.22, fixed: false, set_s: 1800, shift_s: 150, why: DEMO_WHY(150) },
       shares: [
         { name: "基础时长", ratio: 0.68 },
         { name: "键鼠输入", ratio: 0.11 },
@@ -290,7 +292,7 @@ function buildDemoState() {
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
-    dim: { amount: 0, state: "off", why: [], unknown: [], problem: "" },
+    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, refused: false, problem: "" },
     camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: null },
     desk: {
       theme: 4,
@@ -406,7 +408,7 @@ function buildDemoState() {
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
-      auto_dim: false, dim_max: 30, dim_games: false,
+      auto_dim: false, dim_by: "picture", dim_max: 30, dim_games: false,
     },
     sound_presets: [
       { code: "bell", label: "晨雾轻铃" },
@@ -467,8 +469,8 @@ function demoSecond({ live, desk, signals }) {
   live.streak += 1;
   live.daily += 1;
   live.contributions.base_s = live.streak;
-  live.estimate = Math.max(0, live.estimate - 1);
-  setDemoLoad(live, live.stamina.load + 1);
+  live.pace.speed = +(1.14 + 0.2 * Math.sin(live.streak / 40)).toFixed(3); // typing comes and goes
+  setDemoLoad(live, live.stamina.load + live.pace.speed);
   live.reason = `连续用眼 ${fmtDur(live.streak)}，小字比较密集、键鼠操作频繁，提醒会早一些。`;
   signals.history.push(signals.history.shift());
 }
@@ -480,12 +482,14 @@ function setDemoLoad(live, load) {
   st.overtime = Math.max(0, load - st.effective_target);
   st.remaining_ratio = st.remaining / st.effective_target;
   st.stamina_pct = Math.round(st.remaining_ratio * 100);
+  live.estimate = Math.ceil(st.remaining);
+  live.pace.shift_s = live.pace.set_s - live.streak - live.estimate;
+  live.pace.why = DEMO_WHY(live.pace.shift_s);
 }
 
 /** After a break the round starts over. */
 function demoRested(live) {
   live.streak = 0;
-  live.estimate = live.target;
   live.contributions = Object.fromEntries(Object.keys(live.contributions).map((k) => [k, 0]));
   setDemoLoad(live, 0);
 }

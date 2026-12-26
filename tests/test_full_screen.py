@@ -65,6 +65,9 @@ class FullScreen(unittest.TestCase):
         self.assertTrue(full((-8, -31, 3448, 1448), 0x14ca0000))
         self.assertTrue(full(screen, 0x15ca0000))
         self.assertFalse(full((-8, -8, 3448, 1448), 0x15ca0000))  # maximised, with the task bar hidden
+        self.assertFalse(full(screen, 0x15070000))  # the same for ChatGPT, which draws its own title bar
+        self.assertTrue(full(screen, 0x15020000))  # full screen, begun from a maximised window
+        self.assertTrue(full(screen, 0x14070000))  # a game in a window without borders that kept its frame
         self.assertFalse(full((0, 0, 3440, 1400), 0x14ca0000))
 
 

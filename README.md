@@ -78,11 +78,13 @@ Only download the installer from this repository's Releases page. To check your 
 Get-FileHash .\*-setup.exe
 ```
 
-The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft.
+**If you would rather not install anything,** download the file ending in `-portable.zip`, extract all of it, then open `adaptive-eye-care.exe` in the `Little-Lull` folder. It is not code-signed either, so Windows may warn you too. Settings and statistics are in `%LOCALAPPDATA%\AdaptiveEyeCare`, shared with the installed version, not in the extracted folder.
 
-**Updating:** go to **Settings → General → Version and updates** and click **Check**, then **Update and restart** if there is a new version. "Look for new versions by itself" does the asking for you; it is off by default. A download is installed only if its signature is right, and your settings and statistics stay. Version 2.0.0 cannot do this yet: download the newer installer once and run it.
+The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft; the zip version only tells you where to get it.
 
-**Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data.
+**Updating:** go to **Settings → General → Version and updates** and click **Check**, then **Update and restart** if there is a new version. "Look for new versions by itself" does the asking for you; it is off by default. A download is installed only if its signature is right, and your settings and statistics stay. Version 2.0.0 cannot do this yet: download the newer installer once and run it. The zip version only tells you that there is a new version: download the new zip, quit the app from the tray, and replace the old folder with the new one.
+
+**Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data. For the zip version, turn off starting with Windows in the settings, quit the app from the tray and delete the folder; settings and statistics are deleted separately, in the place named above.
 
 ## First setup
 
@@ -165,7 +167,7 @@ For those who want to check: [MediaPipe](#how-it-works), which the camera uses, 
 - Eye strain is an estimate from time, input, screen and camera. Two people with the same numbers may feel quite different.
 - Blinks are undercounted when you look down at the keyboard or sit in front of a bright window. They are not counted while you look at a second screen.
 - Built-in laptop cameras have not been tested with a real laptop.
-- Dimming affects all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it.
+- Dimming darkens the picture on all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it. You can choose to lower the brightness of the monitors instead, if all of them support it.
 
 Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows you use. Check screenshots for private content first.
 
@@ -199,7 +201,7 @@ cd tauri-app
 npm test
 ```
 
-**Installer.** The results are in `local/installer/release/out`: the installer and `latest.json`. Both go into the release, because installed copies learn about the new version from the second. A release build is signed with the private update key, which is not in the repository. With `--test` it builds a copy with another name that needs no such key and can be installed next to the real one.
+**Installer.** The results are in `local/installer/release/out`: the installer, the zip and `latest.json`. All three go into the release, because the copies in use learn about the new version from the last. A release build is signed with the private update key, which is not in the repository. With `--test` it builds a copy with another name that needs no such key and can be installed next to the real one.
 
 ```powershell
 py -3.13 tools/installer/build.py
@@ -219,7 +221,7 @@ py -3.13 tools/installer/build.py
 | `tauri-app/src/brand.js` | The product's name and the address of this repository |
 | `tauri-app/src-tauri` | Windows, tray, starting the background process |
 | `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
-| `tools/installer` | Makes the installer and the list of third-party licences |
+| `tools/installer` | Makes the installer, the zip and the list of third-party licences |
 | `tools/readme` | Takes the pictures on this page, with sample data |
 | `tests`, `tauri-app/test` | Tests |
 

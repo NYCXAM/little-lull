@@ -297,9 +297,8 @@ function render(state) {
   if (st.theme !== theme) {
     st.theme = theme;
     $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
-  } else {
-    patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art);
   }
+  patchSculpturalWidget($("w-sculpt-wrap").firstElementChild, theme, art); // also right after drawing: words are measured on the page
   seatOnWidget($("w-pet"), theme, live, state.config?.pet !== false);
 
   const sig = cardSignature(theme, attached, desk);

@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -215,7 +215,7 @@ function buildShell() {
                 <div class="hero-rail-wrap">
                   <div class="brief">
                     <span class="hero-line">今日用眼<b id="brief-today"></b></span>
-                    <span class="hero-line">剩余精力<b id="brief-left"></b></span>
+                    <span class="hero-line">用眼强度<b id="brief-pace"></b></span>
                     <span class="hero-line">有效休息<b id="brief-rests"></b></span>
                     <span class="brief-more hero-line">点一下画面，看全部</span>
                     <span class="brief-rest hero-line" id="brief-rest"></span>
@@ -265,18 +265,20 @@ function buildShell() {
               <div id="cam-strip"></div>
 
               <div>
-                <div class="stamina-head">
-                  <div class="stamina-title">
-                    <span>用眼状态</span>
-                    <span class="dom-pill" id="dom-pill">主要来源：小字阅读</span>
+                <div class="pace-head">
+                  <div class="pace-title">
+                    <span>用眼强度</span>
+                    <span class="pace-pill" id="pace-pill"></span>
+                    <span class="pace-speed" id="pace-speed"></span>
                   </div>
-                  <span class="stamina-note" id="stamina-note">剩余精力 45%</span>
+                  <span class="pace-when" id="pace-when"></span>
                 </div>
-                <div class="stamina-bar-wrap">
-                  <div class="stamina-fill" id="stamina-fill" style="width:45%"></div>
-                  <div class="stamina-debt-zone hidden" id="stamina-debt-zone"></div>
+                <div class="pace" id="pace">
+                  <div class="pace-track"><i></i><i></i><i></i></div>
+                  <span class="pace-mark" id="pace-mark"></span>
+                  <div class="pace-names">${PACE_NAMES.map((n) => `<span>${n}</span>`).join("")}</div>
                 </div>
-                <div class="load-strip" id="load-strip"></div>
+                <div class="load-strip" id="load-strip" title="这轮用眼的来源"></div>
                 <div class="load-legend" id="load-legend"></div>
               </div>
 
@@ -979,29 +981,21 @@ function updateMainBody(state) {
     }
   }
 
-  document.getElementById("dom-pill").textContent = t(`主要来源：${PLAIN_DOM[st.dominant_dim] || st.dominant_label || "连续用眼"}`);
-  document.getElementById("stamina-note").textContent =t(
-    st.overtime > 0 ? `已超时 ${fmtDur(st.overtime)}` : `剩余精力 ${st.stamina_pct}%`);
-
-  const capPct = Math.round((st.cap_ratio ?? 1) * 100);
-  const fillPct = Math.max(0, Math.min(capPct, Math.round((st.remaining_ratio ?? 0) * capPct)));
-  const fillEl = document.getElementById("stamina-fill");
-  fillEl.style.width = `${fillPct}%`;
-  fillEl.style.background = st.stamina_pct > 55 ? "var(--accent)" : st.stamina_pct > 25 ? "#e09a40" : "#d65d42";
-
-  const debtZone = document.getElementById("stamina-debt-zone");
-  if (capPct < 99) {
-    debtZone.style.width = `${100 - capPct}%`;
-    debtZone.classList.remove("hidden");
-  } else {
-    debtZone.classList.add("hidden");
-  }
+  const pace = paceLines(live);
+  for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", pace.when], ["brief-pace", pace.name]])
+    document.getElementById(id).textContent = t(text);
+  const gauge = document.getElementById("pace");
+  gauge.dataset.level = pace.level;
+  gauge.title = t(pace.help);
+  gauge.classList.toggle("is-still", pace.still);
+  document.getElementById("pace-mark").style.left = `${(paceMark(live.pace.speed) * 100).toFixed(1)}%`;
 
   updateLoadShares(theme, (live.shares || []).filter((s) => s.ratio > 0.005));
 
-  document.getElementById("reason-box").textContent = t(live.reason || "正在根据画面和操作估算。");
+  const why = pace.why || live.reason || "正在根据画面和操作估算。";
+  document.getElementById("reason-box").textContent = t(why);
   const debtBanner = document.getElementById("debt-banner");
-  if (st.debt_note && !(live.reason || "").includes(st.debt_note)) {
+  if (st.debt_note && !pace.why && !why.includes(st.debt_note)) {
     debtBanner.textContent = t(st.debt_note);
     debtBanner.classList.remove("hidden");
   } else {
@@ -1014,7 +1008,7 @@ function updateMainBody(state) {
     <span>上次休息<b>${live.last_break ? fmtDur(live.last_break.seconds) : "暂无"}</b></span>
   `);
 
-  const brief = { today: fmtDur(live.daily), left: `${Math.max(0, Math.round(st.stamina_pct))}%`, rests: `${live.today_effective} 次` };
+  const brief = { today: fmtDur(live.daily), rests: `${live.today_effective} 次` };
   for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = t(v);
 
   setHTML(document.getElementById("footer-ornament"), renderOrnament(theme));
@@ -1198,9 +1192,8 @@ function updateDesk(state) {
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
     stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
-  } else {
-    patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   }
+  patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   seatOnWidget(stage.querySelector(".pet-host"), theme, state.live, state.config.pet !== false);
 }
 
@@ -1782,11 +1775,15 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
-          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快。所有显示器一起变，有些截图和录屏也会跟着变暗")}
+          ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
+          ${mac ? "" : `<div class="form-row">
+            <div><div>调暗方式</div><div class="scene-sub">软件调光把所有显示器的画面一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，但要每台显示器都支持</div></div>
+            <select id="cfg-dim_by">${[["picture", "软件调光"], ["lamp", "屏幕调光"]].map(([v, n]) => `<option value="${v}" ${(c.dim_by || "picture") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
+          </div>`}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
-            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), mac ? "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭" : "画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
+            ${checkField("dim_games", "玩游戏和全屏时也调", Boolean(c.dim_games), mac ? "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭" : "用软件调光时，画面可能会晚约 0.01 秒出现，玩拼反应的游戏最好别开")}
           </div>
           <div class="form-row">
             <div><div>先看看效果</div><div class="scene-sub">调到最暗，几秒后自动恢复</div></div>
@@ -2044,7 +2041,7 @@ function settingsOnPage() {
     const f = el(k);
     if (f) out[k] = f.checked;
   }
-  for (const k of ["strategy", "pom_remind", "zone", "backlight", "widget_fullscreen"]) {
+  for (const k of ["strategy", "pom_remind", "zone", "backlight", "dim_by", "widget_fullscreen"]) {
     const f = el(k);
     if (f) out[k] = f.value;
   }

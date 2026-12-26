@@ -62,7 +62,10 @@ class State:
 
     @property
     def full(self):
-        """Covers its screen. Some games overshoot it by their hidden frame; so does any maximised window, which is not full screen."""
+        """Covers its screen. Some games overshoot it by their hidden frame; so does any maximised window, which is not full screen.
+        With the task bar hidden, a maximised window that draws its own title bar (ChatGPT) fits the screen exactly. It still
+        has the frame to resize it by, which programs take off for full screen."""
+        if self.window_style & 0x01040000==0x01040000:return False
         if self.bounds==self.monitor_bounds:return True
         if not self.monitor_bounds or self.window_style & 0x01000000:return False
         l,t,r,b=self.bounds

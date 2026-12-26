@@ -16,6 +16,7 @@ BLIND_S=20  # without a picture for this long the last one says nothing any more
 AVERAGE,RESTLESS=.12,.015  # weight of a new second in the average brightness of an app: about 8 s, or a minute in a film
 JUMP,JUMPS=.12,1  # a change of the picture this large, and more than this many within about a minute, make it a film
 PAGE,MONITOR=.5,.55  # what an unknown picture and an unknown monitor count as: little rather than too much
+NEAR,NEAR_LAMP=.02,.05  # a goal this close to the last one is not worth a change; the lamp of a monitor is changed less often
 PREVIEW_S=4
 
 
@@ -74,6 +75,7 @@ class Dimming:
         self.why=[]
         self.unknown=[]  # what had to be guessed: page, monitor
         self.preview=0
+        self.lamp=self.frozen=False  # the lamps of the monitors do it; they should be left alone for a while
 
     def _look(self,page,app):
         """The average brightness of the app in front. A new page is followed soon, a picture that keeps changing, such as
@@ -103,7 +105,8 @@ class Dimming:
         self.unknown=[k for k,v in (("page",self.page),("monitor",seen.get("monitor"))) if v is None]
         need,causes=wanted(page=self.page,**seen)
         if hold=="off":need,causes=0.,{}
-        if need<=0 or need>=1 or abs(need*most-self.target)>.02:self.target=need*most
+        far=abs(need*most-self.target)
+        if hold=="off" or (need<=0 or not self.frozen) and (far>(NEAR_LAMP if self.lamp else NEAR) or far and (need<=0 or need>=1)):self.target=need*most
         self.target=min(self.target,most)
         self.why=[k for k,v in causes.items() if v>0]
         glide.at=min(glide.at,most)  # the user turned it down

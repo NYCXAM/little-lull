@@ -1,7 +1,7 @@
 """macOS screen dimmer backed by the standalone EyeCareHelper --dim overlay process.
 
 Interface and timing constants mirror eyecare/platforms/windows/dimmer.py:
-- `set(amount, pointer=True)`, `close()`, `problem`, `level`
+- `set(amount, pointer=True, lamp=False)`, `close()`, `problem`, `level`, `lamp`, `frozen`, `refused`
 - Clamps dimming to at most 50% (1 - DARKEST)
 - Glides smoothly with no visible brightness steps
 - Restores to 0 after 15 s without updates
@@ -93,6 +93,10 @@ class _HelperDimSink:
 class Dimmer:
     """Smooth screen dimmer matching the Windows Dimmer contract."""
 
+    lamp = False
+    frozen = False
+    refused = False
+
     def __init__(
         self,
         sink_factory: Callable[[], DimmerSink] | None = None,
@@ -112,6 +116,9 @@ class Dimmer:
         self._retry_at = 0.0
 
         self.draw = True
+        self.lamp = False
+        self.frozen = False
+        self.refused = False
         self.problem = ""
         self.level = 0.0
         self.goal = 0.0
@@ -121,8 +128,9 @@ class Dimmer:
         self.thread = threading.Thread(target=self._loop, name="mac-dimmer", daemon=True)
         self.thread.start()
 
-    def set(self, amount: float, pointer: bool = True) -> None:
-        """Set target dimming share in [0.0, 0.5]. `pointer` is accepted for cross-platform parity."""
+    def set(self, amount: float, pointer: bool = True, lamp: bool = False) -> None:
+        """Set target dimming share in [0.0, 0.5]. `pointer` and `lamp` are accepted for cross-platform parity."""
+        del lamp
         now = time.monotonic()
         self.heard = now
         val = float(amount)

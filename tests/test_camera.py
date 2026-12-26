@@ -76,9 +76,44 @@ class Numbers(unittest.TestCase):
         self.assertLess(calm, .1)
         self.run_for(300, blink_every=20, cm=38, room=15, page=.8)
         self.assertGreater(self.cam.load()[1], .6)
-        self.assertEqual(set(self.cam.why()), {"眨眼偏少", "离屏幕偏近", "越坐越近", "房间比屏幕暗很多"})
+        self.assertEqual(set(self.cam.why()), {"眨眼偏少", "越坐越近", "房间比屏幕暗很多"})
         self.cam.tick(self.c, self.mono + 30, active=True)  # the window died
         self.assertEqual((self.cam.load()[0], self.cam.state, self.cam.presence), (0, "off", ""))
+
+    def test_the_distance_is_measured_against_the_calibration(self):
+        def near(cal, cm, seconds=20):
+            self.cam.clear()
+            self.c["camera_cal"] = cal
+            self.run_for(seconds, cm=cm)
+            return self.cam.parts["near"]
+        far = CAL | dict(cm=85)
+        self.assertAlmostEqual(near(far, 85), .5)
+        self.assertAlmostEqual(near(far, 73), .75, delta=.01)
+        self.assertEqual((near(far, 60), near(far, 110)), (1, 0))
+        self.assertGreater(near(far, 70), near(CAL, 70))
+        for cal in (CAL | dict(cm=45), CAL | dict(cm=36)):  # always this near is not at ease
+            self.assertAlmostEqual(near(cal, 45), .75, delta=.01)
+            self.assertEqual(near(cal, 39), 1)
+        self.assertAlmostEqual(near({}, 56), .5)
+        self.assertEqual((near({}, 40), near({}, 72)), (1, 0))
+
+    def test_coming_nearer_counts_once(self):
+        for cal, want in ((CAL | dict(cm=60), .5), ({}, 1)):  # calibrated: 60 is usual, however far back the round began
+            self.cam.clear()
+            self.c["camera_cal"] = cal
+            self.run_for(260, cm=75)
+            self.run_for(100, cm=60)
+            self.assertAlmostEqual(self.cam.closer, .2)
+            self.assertAlmostEqual(self.cam.parts["near"], want, delta=.01)
+
+    def test_how_far_each_sign_moves_the_pace(self):
+        def pace(**parts):
+            self.cam.parts = dict(blink=.5, near=.5, light=.5) | parts
+            weight, rate = self.cam.load()
+            return weight * rate
+        for sign, most in (("blink", .112), ("near", .106), ("light", .062)):
+            self.assertAlmostEqual(pace(**{sign: 1}) - pace(), most, delta=.001)
+            self.assertAlmostEqual(pace() - pace(**{sign: 0}), most, delta=.001)
 
     def test_blinks_between_two_ticks_are_all_counted(self):
         for i in range(100):

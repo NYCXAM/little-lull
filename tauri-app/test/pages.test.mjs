@@ -48,6 +48,10 @@ test("pages", opts, async (t) => {
         await page.click(button);
         assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, `${theme}: paused ${want}`);
       }
+      // How hard the eyes work: the bars stand right behind the words, and the turntable has its needle
+      const [words, bars] = await page.run(`["meta", "sbars"].map((s) => { const r = document.querySelector("[data-slot=" + s + "]")?.getBoundingClientRect(); return r && [r.left, r.right]; })`);
+      if (theme === 3) assert.equal(bars, null);
+      else assert.ok(bars[0] - words[1] > 1 && bars[0] - words[1] < 9, `${theme}: words end at ${words[1]}, bars start at ${bars[0]}`);
       // Live updates patch the drawing; they add nothing and replace nothing
       const [before, same, count] = await page.run(`(async () => {
         const svg = document.querySelector(".sculpt-svg"), pet = document.querySelector("${pet} .pet"), n = document.querySelectorAll("*").length, loops = () => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length, m = loops();
@@ -190,6 +194,21 @@ test("pages", opts, async (t) => {
     assert.ok(moves > 5 && moves < 36, `${moves} moves a second`);
     assert.ok(pace > 0.85 && pace < 1.15, `same speed as before: ${pace}`);
     assert.notEqual(await page.run(digits), first, "the countdown runs");
+  });
+
+  await t.test("how hard the eyes work says something else than the countdown", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&lang=zh");
+    const [used, left, when, name, bold, inTrack, short] = await page.run(`(() => {
+      const text = (id) => document.getElementById(id).textContent, sec = (s) => s.match(/(\\d+):(\\d+)/).slice(1).reduce((a, b) => a * 60 + Number(b), 0);
+      const mark = document.getElementById("pace-mark").getBoundingClientRect(), track = document.querySelector(".pace-track").getBoundingClientRect();
+      const third = Math.floor(((mark.x + mark.width / 2 - track.x) / track.width) * 3), names = [...document.querySelectorAll(".pace-names span")];
+      return [sec(text("hero-elapsed")), sec(text("hero-digits")), text("pace-when"), text("pace-pill"), names.find((n) => getComputedStyle(n).fontWeight > 500).textContent, names[third].textContent, text("brief-pace")];
+    })()`);
+    assert.equal(when, `这轮会提前约 ${Math.round((1800 - used - left) / 60)} 分钟休息`, "time used, countdown and minutes named add up to the time set");
+    assert.deepEqual([bold, inTrack, short], [name, name, name]);
+    await page.click("#btn-pause");
+    assert.deepEqual(await page.run(`[document.getElementById("pace-pill").textContent, document.getElementById("pace").classList.contains("is-still")]`), ["已暂停", true]);
   });
 
   await t.test("layouts and the colours of the hour", async () => {
@@ -523,6 +542,19 @@ test("pages", opts, async (t) => {
     assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 
+  await t.test("the camera's readings push no button out of the card", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&camera");
+    for (const [w, h] of [[1240, 760], [1240, 700], [1300, 899], [1480, 860], [1600, 1000]]) {
+      await page.size(w, h);
+      await sleep(120);
+      const [over, hit, picture] = await page.run(`(() => {
+        const b = document.getElementById("btn-start-rest"), r = b.getBoundingClientRect();
+        return [r.bottom - document.getElementById("main-card").getBoundingClientRect().bottom, b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), document.getElementById("hero-map").offsetHeight];
+      })()`);
+      assert.ok(over < -8 && hit && picture >= 216, `${w}x${h}: ${over}, ${hit}, ${picture}`);
+    }
+  });
   await t.test("the card about a new camera leads to the calibration", async () => {
     const main = await browser.page(1180, 900);
     await main.open("index.html?camera");

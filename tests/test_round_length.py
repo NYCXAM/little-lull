@@ -54,6 +54,62 @@ class RoundLength(unittest.TestCase):
             m.step(m.u.now + timedelta(seconds=1), "other", "low", lambda: True, rates=ORDINARY, effort=.2)
         self.assertAlmostEqual(Live(m.c, m.u.now, m.snapshot()).estimate(), m.estimate(), delta=1)
 
+    def use(self, m, seconds, effort=.2, rates=ORDINARY):
+        for _ in range(seconds):
+            m.step(m.u.now + timedelta(seconds=1), "other", "low", lambda: True, rates=rates, effort=effort, quiet_s=0, typing=True)
+
+    def adds_up(self, m):
+        """The minutes that are named are the ones the countdown has moved."""
+        p = m.pace_state()
+        self.assertEqual(p["shift_s"], 1800 - m.u.streak - m.estimate())
+        self.assertEqual(p["shift_s"], sum(part["seconds"] for part in p["parts"]))
+        return p, {part["key"]: part["seconds"] for part in p["parts"]}
+
+    def test_the_pointer_shows_the_present(self):
+        m = self.live()
+        self.use(m, 300)
+        self.assertAlmostEqual(m.pace_state()["speed"], 1, delta=.02)
+        self.use(m, 60, 1, dict(detail=.3))
+        self.assertGreater(m.pace_state()["speed"], 1.4)
+        self.use(m, 60, 0, dict(detail=.01))
+        self.assertLess(m.pace_state()["speed"], .93)
+        held = m.pace_state()["speed"]
+        m.paused = True
+        self.use(m, 30, 1, dict(detail=.3))
+        self.assertEqual(m.pace_state()["speed"], held)
+
+    def test_the_minutes_named_are_those_of_the_countdown(self):
+        m = self.live()
+        self.use(m, 600)
+        self.assertEqual(self.adds_up(m)[0]["why"], "")
+        self.use(m, 600, .4, dict(detail=.2))
+        p, parts = self.adds_up(m)
+        self.assertAlmostEqual(p["shift_s"], 120, delta=5)
+        self.assertEqual(p["why"], "键鼠操作较多、小字或文字较密，提前约 2 分钟。")
+        m.mark_rested(40)
+        self.assertLess(self.adds_up(m)[1]["relief"], -200)
+        for change, key in ((dict(debt=300, debt_reason="刚玩了约 30 分钟游戏"), "debt"), (dict(bonus=300), "rested"), (dict(sense=1.2), "habit"), (dict(recovery=True), "long")):
+            for effort, rates in ((0, dict(detail=.01)), (.2, ORDINARY), (1, dict(detail=.3, bright=.15))):
+                m = self.live(long_breaks=True)
+                m.u.debt, m.u.debt_reason = change.get("debt", 0), change.get("debt_reason", "")
+                m.rest_bonus, m.habits.sensitivity, m.recovery = change.get("bonus", 0), change.get("sense", 1), change.get("recovery", False)
+                self.use(m, 300, effort, rates)
+                self.assertIn(key, self.adds_up(m)[1])
+        m = self.live()
+        self.use(m, 1500)
+        m.snooze = m.t + 900
+        self.assertAlmostEqual(self.adds_up(m)[1]["wait"], -600, delta=5)
+
+    def test_nothing_is_promised_once_it_is_due_or_fixed(self):
+        m = self.live()
+        self.use(m, 1900)
+        self.assertIsNone(m.pace_state()["shift_s"])
+        m = self.live(strategy="fixed")
+        self.use(m, 300, 1, dict(detail=.3))
+        p = m.pace_state()
+        self.assertEqual((p["shift_s"], p["why"]), (None, ""))
+        self.assertGreater(p["speed"], 1.4)
+
 
 if __name__ == "__main__":
     unittest.main()

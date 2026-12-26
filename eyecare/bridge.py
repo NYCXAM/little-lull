@@ -66,7 +66,7 @@ SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
     "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
-    "auto_dim", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
+    "auto_dim", "dim_by", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
@@ -275,11 +275,11 @@ class HeadlessController:
         self.exiting = True
         self._stop_ev.set()
         with self.lock:
+            if self.dimmer:
+                self.dimmer.close()  # first: a monitor keeps what it was told, and the shell does not wait for long
             self._stop_monitor()
             if self.backlight:
                 self.backlight.close()
-            if self.dimmer:
-                self.dimmer.close()
             if self.game_process:
                 try:
                     self.game_process.close()
@@ -495,12 +495,13 @@ class HeadlessController:
                 else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
         st = m.stamina_state()
         room = None if sys.platform == "darwin" else cam.lit()
+        self.dimming.lamp, self.dimming.frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
             app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
-            self.dimmer.set(amount, pointer=not full)
+            self.dimmer.set(amount, pointer=not full, lamp=c["dim_by"] == "lamp")
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""
@@ -1444,6 +1445,7 @@ class HeadlessController:
                     base_target=st["base_target"],
                     load=st["load"],
                     stamina=st,
+                    pace=m.pace_state(),
                     shares=[dict(name=k, ratio=round(v, 4)) for k, v in shares(m.u)],
                     contributions={k: round(v, 1) for k, v in m.u.contributions().items()},
                     reason=self.reason(),
@@ -1506,6 +1508,7 @@ class HeadlessController:
                 ),
                 dim=dict(
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
+                    lamp=getattr(self.dimmer, "lamp", False), refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(

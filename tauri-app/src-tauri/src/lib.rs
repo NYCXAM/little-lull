@@ -1164,10 +1164,16 @@ fn watch_pointer(app: tauri::AppHandle, hwnd: isize) {
 
 /// Does a window cover its screen? The same rule as `State.full` in eyecare/platforms/windows/window.py: some
 /// games overshoot the screen by their hidden frame, and so does any maximised window, which is not full screen.
+/// A maximised one may also fit it exactly while the task bar is hidden; the frame to resize it by tells.
 #[cfg(target_os = "windows")]
-fn covers(window: [i32; 4], screen: [i32; 4], maximised: bool) -> bool {
+fn covers(window: [i32; 4], screen: [i32; 4], style: isize) -> bool {
+    const MAXIMISED: isize = 0x0100_0000;
+    const RESIZABLE: isize = 0x0004_0000;
+    if style & (MAXIMISED | RESIZABLE) == MAXIMISED | RESIZABLE {
+        return false;
+    }
     window == screen
-        || !maximised && window[0] <= screen[0] && window[1] <= screen[1] && window[2] >= screen[2] && window[3] >= screen[3]
+        || style & MAXIMISED == 0 && window[0] <= screen[0] && window[1] <= screen[1] && window[2] >= screen[2] && window[3] >= screen[3]
 }
 
 /// The window that has the widget's screen to itself. `before` is the one found last time: it still counts
@@ -1192,8 +1198,9 @@ fn full_screen_window(win: &WebviewWindow, before: Option<isize>) -> Option<isiz
         fn GetMonitorInfoW(monitor: *mut c_void, info: *mut Info) -> i32;
         fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         fn IsIconic(hwnd: *mut c_void) -> i32;
-        fn IsZoomed(hwnd: *mut c_void) -> i32;
+        fn GetWindowLongPtrW(hwnd: *mut c_void, index: i32) -> isize;
     }
+    const STYLE: i32 = -16;
     const NEAREST: u32 = 2;
     let monitor = unsafe { MonitorFromWindow(win.hwnd().ok()?.0, NEAREST) };
     let here = |hwnd: *mut c_void| unsafe { MonitorFromWindow(hwnd, 0) } == monitor;
@@ -1208,7 +1215,7 @@ fn full_screen_window(win: &WebviewWindow, before: Option<isize>) -> Option<isiz
         GetWindowThreadProcessId(hwnd, &mut process);
         let n = GetClassNameW(hwnd, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
         let desktop = matches!(String::from_utf16_lossy(&name[..n]).as_str(), "Progman" | "WorkerW");
-        !desktop && process != std::process::id() && covers(rect, info.screen, IsZoomed(hwnd) != 0)
+        !desktop && process != std::process::id() && covers(rect, info.screen, GetWindowLongPtrW(hwnd, STYLE))
     };
     let front = unsafe { GetForegroundWindow() };
     if !front.is_null() && full(front) {
@@ -1668,6 +1675,17 @@ fn kill_bridge_child(child_arc: &Arc<Mutex<Option<Child>>>) {
     if let Some(mut c) = child_arc.lock().unwrap().take() {
         #[cfg(target_os = "windows")]
         {
+            // A monitor that was turned down stays so when the bridge is killed (lamps.py): then let it leave by itself first.
+            let note = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AdaptiveEyeCare").join("backlight.json"));
+            if note.is_some_and(|n| n.exists()) {
+                let _ = c.stdin.take();
+                for _ in 0..80 {
+                    if !matches!(c.try_wait(), Ok(None)) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
             use std::os::windows::process::CommandExt;
             let _ = Command::new("taskkill")
                 .args(["/F", "/T", "/PID", &c.id().to_string()])

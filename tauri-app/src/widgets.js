@@ -6,11 +6,12 @@
  * art, which keeps an always-on-top widget cheap to repaint. Every drawing keeps a margin
  * inside its viewBox so neither the shadow nor a moving part reaches the window edge.
  */
-import { fmtClock } from "./format.js";
+import { fmtClock, paceLines, paceMark } from "./format.js";
 import { t } from "./i18n.js";
 import { VINYL_DISCS } from "./worlds.js";
 import { widgetDetails } from "./scenes/details.js";
 import { renderSculpt, patchSculpt } from "./scenes/sculpts.js";
+import { patchStrain, strainLine, strainName } from "./scenes/strain.js";
 
 let uid = 0;
 
@@ -26,15 +27,13 @@ const shortName = (task) => String(task || "常规").replace("编程编辑", "�
 const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join("");
 const tideY = (pct) => (TIDE_TOP + (1 - pct / 100) * TIDE_SPAN).toFixed(1);
 const armAngle = (pct, lifted) => (lifted ? -20 : 9 + (100 - pct) * 0.12).toFixed(1);
-const vuAngle = (pct) => (-46 + pct * 0.92).toFixed(1);
+const vuAngle = (d) => (-46 + (d.paused || d.resting || d.idle ? 0 : paceMark(d.speed)) * 92).toFixed(1);
 
-function metaText(theme, task, pct, { paused, resting, rested }) {
-  if (resting) return rested ? "休息够了" : "正在休息";
-  if (paused) return "已暂停";
-  if (theme === 2) return `${shortName(task)} · 潮位 ${pct}%`;
-  if (theme === 3) return `${shortName(task)} · ${pct}%`;
-  if (theme === 5) return `${shortName(task)} · 茶还剩 ${pct}%`;
-  return `${shortName(task)} · 体力 ${pct}%`;
+/** What is being done and how hard it is on the eyes. How much of the round is left shows in the drawing. */
+function metaText(d) {
+  if (d.resting) return d.rested ? "休息够了" : "正在休息";
+  if (d.paused) return "已暂停";
+  return d.idle ? "没在操作" : `${shortName(d.scene || d.task)} · ${strainName(d)}`;
 }
 
 const shadow = (id, color, opacity) =>
@@ -50,7 +49,8 @@ const pine = (x, y, h, dark, light) => {
 };
 
 /* ---- 0 · 松间湖: a log cabin on its own mossy islet ---- */
-function cabin(id, { timeStr, pct, paused, resting, meta }) {
+function cabin(id, d) {
+  const { timeStr, pct, paused, resting } = d;
   const lit = paused ? "#8a7a69" : "#ffe59a";
   const islet = "M18 254Q30 232 92 230H232Q294 232 304 254Q300 284 160 288Q22 284 18 254Z";
   const shingles = (sx) =>
@@ -104,7 +104,7 @@ function cabin(id, { timeStr, pct, paused, resting, meta }) {
 
     <text data-slot="time" x="160" y="166" text-anchor="middle" fill="#fffdf2" font-size="47" font-weight="700" font-family="Segoe UI, sans-serif" letter-spacing="-1.5">${timeStr}</text>
     <rect class="w-meta" x="82" y="174" width="156" height="23" rx="11.5" fill="#140c07" opacity=".62"/>
-    <text class="w-meta" data-slot="meta" x="160" y="190" text-anchor="middle" fill="#f3ffe9" font-size="13.5" font-weight="600">${meta}</text>
+    ${strainLine(d, 160, 190, "#f3ffe9")}
     <rect x="78" y="203" width="164" height="7" rx="3.5" fill="#fff" opacity=".2"/>
     <rect data-slot="bar" x="78" y="203" width="${(1.64 * pct).toFixed(1)}" height="7" rx="3.5" fill="url(#${id}bar)"/>
 
@@ -142,7 +142,8 @@ function cabin(id, { timeStr, pct, paused, resting, meta }) {
 }
 
 /* ---- 1 · 赤砂谷: a striped balloon with a woven basket ---- */
-function balloon(id, { timeStr, pct, domDim, paused, resting, meta }) {
+function balloon(id, d) {
+  const { timeStr, pct, domDim, paused, resting } = d;
   // One family of curves runs from the crown to the mouth; t is the position across the envelope.
   const down = (t) => `C${150 + 82 * t} 14 ${150 + 116 * t} 80 ${150 + 92 * t} 142C${150 + 78 * t} 178 ${150 + 42 * t} 200 ${150 + 27 * t} 222`;
   const up = (t) => `C${150 + 42 * t} 200 ${150 + 78 * t} 178 ${150 + 92 * t} 142C${150 + 116 * t} 80 ${150 + 82 * t} 14 150 14`;
@@ -182,7 +183,7 @@ function balloon(id, { timeStr, pct, domDim, paused, resting, meta }) {
 
       <text data-slot="time" x="150" y="139" text-anchor="middle" fill="#fffaf0" font-size="44" font-weight="700" font-family="Georgia, serif" letter-spacing="-.5">${timeStr}</text>
       <rect class="w-meta" x="77" y="160" width="146" height="23" rx="11.500" fill="#451408" opacity=".86"/>
-      <text class="w-meta" data-slot="meta" x="150" y="176" text-anchor="middle" fill="#fff4dc" font-size="13.500" font-weight="600">${meta}</text>
+      ${strainLine(d, 150, 176, "#fff4dc", { max: 134, edge: "#451408" })}
       <path d="M103 192Q150 207 197 192" fill="none" stroke="#451408" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/>
       <path data-slot="bar" d="M103 192Q150 207 197 192" fill="none" stroke="#ffe188" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="${pct} 200"/>
 
@@ -220,7 +221,8 @@ function balloon(id, { timeStr, pct, domDim, paused, resting, meta }) {
 }
 
 /* ---- 2 · 月潮湾: a moonlit bay kept in a glass globe ---- */
-function globe(id, { timeStr, pct, paused, resting, meta }) {
+function globe(id, d) {
+  const { timeStr, pct, paused, resting } = d;
   const wave = (y, a, len = 80) => `M-80 ${y}${repeat(7, () => `q${len / 4} ${-a} ${len / 2} 0t${len / 2} 0`)}V190H-80Z`;
   const stars = [[92, 108, 1.4], [134, 76, 1.8], [168, 92, 1.2], [196, 78, 1.7], [218, 98, 1.2], [148, 110, 1.1], [82, 130, 1.2], [184, 116, 1.1]];
   return `
@@ -281,7 +283,7 @@ function globe(id, { timeStr, pct, paused, resting, meta }) {
 
     <text data-slot="time" x="156" y="170" text-anchor="middle" fill="#fff" stroke="#0a1730" stroke-opacity=".5" stroke-width="5" paint-order="stroke" stroke-linejoin="round" font-size="47" font-weight="600" font-family="Segoe UI, sans-serif">${timeStr}</text>
     <rect class="w-meta" x="84" y="182" width="152" height="24" rx="12" fill="#0a1730" opacity=".8" stroke="#9be0fa" stroke-opacity=".4"/>
-    <text class="w-meta" data-slot="meta" x="160" y="198.500" text-anchor="middle" fill="#e6f7ff" font-size="13.500" font-weight="600">${meta}</text>
+    ${strainLine(d, 160, 198.5, "#e6f7ff")}
     </g>
 
     <path d="M88 240Q160 268 232 240L250 292Q252 304 240 304H80Q68 304 70 292Z" fill="url(#${id}base)" stroke="#7fc7e6" stroke-width="1.500"/>
@@ -304,7 +306,8 @@ function globe(id, { timeStr, pct, paused, resting, meta }) {
 
 /* ---- 3 · 黑胶茶室: a walnut turntable with a VU meter and a cup of tea ---- */
 /** The shine on the disc is lopsided, so it stays out of the turning group and off its axis. */
-function turntable(id, { timeStr, pct, task, paused, resting, meta }) {
+function turntable(id, d) {
+  const { timeStr, pct, task, paused, resting } = d;
   const disc = VINYL_DISCS[resting ? "休息" : task] || VINYL_DISCS["其他"];
   return `
   <svg class="sculpt-svg" viewBox="0 -52 344 330" data-wtheme="3" role="img" aria-label="黑胶唱机摆件">
@@ -351,8 +354,8 @@ function turntable(id, { timeStr, pct, task, paused, resting, meta }) {
     <g transform="translate(290 143)">
       <rect x="-27" y="-23" width="54" height="42" rx="6" fill="#1a0e08" stroke="url(#${id}brass)" stroke-width="1.800"/>
       <rect x="-22" y="-18" width="44" height="29" rx="3" fill="#fbe7bd"/>
-      <path d="M-16 0A22 22 0 0 1 16 0" fill="none" stroke="#6b4527" stroke-width="1.300"/><path d="M-16 0A22 22 0 0 1 -9.500 -5" fill="none" stroke="#c8402a" stroke-width="2.800"/>
-      <g data-slot="vu" class="pivot vu" style="transform:translate(0px,11px) rotate(${vuAngle(pct)}deg)"><path d="M0 0V-23" stroke="#3a2013" stroke-width="1.700" stroke-linecap="round"/></g>
+      <path d="M-16 0A22 22 0 0 1 16 0" fill="none" stroke="#6b4527" stroke-width="1.300"/><path d="M9.500 -5A22 22 0 0 1 16 0" fill="none" stroke="#c8402a" stroke-width="2.800"/>
+      <g data-slot="vu" class="pivot vu" style="transform:translate(0px,11px) rotate(${vuAngle(d)}deg)"><path d="M0 0V-23" stroke="#3a2013" stroke-width="1.700" stroke-linecap="round"/></g>
       <rect x="-22" y="8" width="44" height="6" fill="#1a0e08"/>
     </g>
 
@@ -371,7 +374,7 @@ function turntable(id, { timeStr, pct, task, paused, resting, meta }) {
     </g>
 
     <rect class="w-meta" x="214" y="174" width="104" height="24" rx="9" fill="#170c08" opacity=".85" stroke="#e0ad66" stroke-opacity=".4"/>
-    <text class="w-meta" data-slot="meta" x="266" y="190.500" text-anchor="middle" fill="#fdeccf" font-size="13.500" font-weight="600">${meta}</text>
+    ${strainLine(d, 266, 190.5, "#fdeccf", { max: 96, bars: false })}
     <g class="widget-action" data-wact="start_rest">
       <title>开始休息</title>
       <rect x="214" y="204" width="104" height="33" rx="11" fill="#2a150c"/><rect x="214" y="203" width="104" height="31" rx="11" fill="url(#${id}btn)" stroke="#ffe5b5" stroke-width="1.300"/>
@@ -397,23 +400,27 @@ export const artOf = (live) => ({
   task: live.coarse_task,
   scene: live.scene,
   domDim: live.stamina.dominant_dim,
+  speed: live.pace.speed,
+  when: paceLines(live).when,
+  idle: Boolean(live.idle_paused),
   paused: live.paused,
   resting: Boolean(live.rest),
   rested: Boolean(live.rest?.milestone),
 });
 
 export function renderSculpturalWidget(theme, data = {}) {
-  const d = { timeStr: "16:05", staminaPct: 72, task: "编程编辑", domDim: "near", paused: false, resting: false, ...data };
+  const d = { timeStr: "16:05", staminaPct: 72, task: "编程编辑", domDim: "near", speed: 1, paused: false, resting: false, ...data };
   d.pct = clampPct(d.staminaPct);
   const id = `sw${++uid}`;
-  d.meta = metaText(theme, d.scene || d.task, d.pct, d);
+  d.meta = metaText(d);
   if (theme > 3) return renderSculpt(theme - 4, id, d);
   return [cabin, balloon, globe, turntable][theme](id, d);
 }
 
 /** Updates the widget in place every second; nothing is torn down, so nothing flickers. */
-export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task, scene, domDim, paused, resting, rested }) {
+export function patchSculpturalWidget(svgEl, theme, d) {
   if (!svgEl) return;
+  const { timeStr, staminaPct, task, domDim, paused, resting } = d;
   const pct = clampPct(staminaPct);
   const q = (slot) => svgEl.querySelector(`[data-slot="${slot}"]`);
   const text = (slot, value) => {
@@ -427,7 +434,8 @@ export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task,
   };
 
   text("time", timeStr);
-  text("meta", metaText(theme, scene || task, pct, { paused, resting, rested }));
+  text("meta", metaText(d));
+  patchStrain(svgEl, d);
   text("rest", resting ? "休息中" : theme === 1 ? "休息" : "开始休息");
 
   if (theme > 3) return patchSculpt(svgEl, pct, paused);
@@ -460,6 +468,6 @@ export function patchSculpturalWidget(svgEl, theme, { timeStr, staminaPct, task,
     const arm = q("arm");
     if (arm) arm.style.transform = `rotate(${armAngle(pct, paused || resting)}deg)`;
     const vu = q("vu");
-    if (vu) vu.style.transform = `translate(0px, 11px) rotate(${vuAngle(pct)}deg)`;
+    if (vu) vu.style.transform = `translate(0px, 11px) rotate(${vuAngle(d)}deg)`;
   }
 }
