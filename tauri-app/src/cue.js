@@ -252,6 +252,7 @@ async function boot() {
     if (msg?.type === "cue" || msg?.type === "changed") render(await fetchState());
   });
   startTicker(async () => {
+    if (document.hidden && isMac(currentState)) return;
     render(await fetchState());
   }, 1000, isMac(initial));
 }
