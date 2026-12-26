@@ -3,7 +3,7 @@
  * dragging past twelve o'clock starts another turn, and while running the arc unwinds
  * on the same scale. Used by the main window and by the desktop widget.
  */
-import { playDialTick } from "./audio.js";
+import { playDialSet, playDialTick } from "./audio.js";
 import { fmtClock } from "./format.js";
 import { say, t } from "./i18n.js";
 
@@ -17,6 +17,8 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
   let dragging = false;
   let lastDeg = 0;
   let wound = 25; // unrounded minutes while dragging
+  let ticked = 25; // the minute last heard
+  let before = 25; // the length before this drag
 
   const size = compact ? 138 : 158;
   const cx = size / 2;
@@ -122,7 +124,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     const m = Math.round(wound);
     if (m === state.minutes) return;
     state.minutes = m;
-    playDialTick(state.theme, m);
+    if (playDialTick(state.theme, ticked, m)) ticked = m;
   }
 
   svg.addEventListener("pointerdown", (ev) => {
@@ -130,6 +132,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     ev.stopPropagation();
     ev.preventDefault();
     dragging = true;
+    before = ticked = state.minutes;
     try { svg.setPointerCapture(ev.pointerId); } catch {}
     state.running = false;
     lastDeg = pointerDeg(ev);
@@ -157,6 +160,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     state.left = state.minutes * 60;
     try { svg.releasePointerCapture(ev.pointerId); } catch {}
     render();
+    if (state.minutes !== before) playDialSet(state.theme);
     if (onSetMinutes) onSetMinutes(state.minutes);
   }
 
@@ -166,6 +170,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[ev.key];
     if (!step || state.running) return;
     ev.preventDefault();
+    ticked = state.minutes;
     wind(state.minutes + step);
     state.left = state.minutes * 60;
     render();

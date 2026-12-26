@@ -118,12 +118,12 @@ const TOUCH = [
 ];
 let lastSound = -1000;
 
-function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1 } = {}) {
+function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1, bend } = {}) {
   const ac = ensureCtx();
   if (!ac) return;
   const t = TOUCH[theme] || TOUCH[0];
   if (t.noise) noiseBurst(ac, { start, dur: 0.022, gain: t.noise[0], bandHz: t.noise[1] * pitch, q: 2.5 });
-  note(ac, t.hz * pitch, { start, dur: t.dur * long, gain, type: t.wave, bend: t.bend, filterHz: t.cut });
+  note(ac, t.hz * pitch, { start, dur: t.dur * long, gain, type: t.wave, bend: bend ?? t.bend, filterHz: t.cut });
 }
 
 /** Any button without a sound of its own. */
@@ -152,11 +152,50 @@ const playSlide = (theme, at) => {
   heard("slide");
   touch(theme, 0.8 + 0.7 * at, { gain: 0.026, long: 0.8 });
 };
-/** Per-minute click while dragging the Pomodoro ring */
-export const playDialTick = (theme, minutes = 25) => {
+
+/*
+ * The focus timer's ring. Pitch does not follow the minutes: a voice that only climbs while the ring is wound up
+ * sounds like a breath held in. Every minute is a quiet tick-tock on the theme's own note, and every five minutes
+ * a step of a phrase that leaves that note and is back on it at each quarter of an hour, wound up or down alike.
+ */
+const AWAY = [ // the two steps on the way back to the quarter, one pair per theme
+  [1.25, 1.125], [1.5, 1.125], [1.2, 1.125], [1.25, 1.125], [1.25, 1.125], [1.2, 1.125],
+  [1.2, 1.125], [1.5, 1.25], [1.333, 1.067], [1.5, 1.125], [1.25, 1.125],
+];
+const DIAL_GAP_MS = 40; // a fast turn ticks no quicker than this, or the ticks run together into a whirr
+let dialAt = -Infinity;
+
+/** What is heard on the way from one minute to another: the pitch, and its weight from 0 (a minute) to 3 (an hour). */
+export function dialStep(theme, from, to) {
+  const [low, high] = from < to ? [from + 1, to] : [to, from - 1];
+  const passed = (every) => Math.floor(high / every) * every >= low; // a quick turn skips minutes, but not their marks
+  if (passed(60)) return { pitch: 1, weight: 3 };
+  if (passed(15) || to <= 5) return { pitch: 1, weight: 2 }; // the shortest round is an end stop, so home as well
+  if (passed(5)) return { pitch: (AWAY[theme] || AWAY[0])[(Math.floor(high / 5) % 3) - 1], weight: 1 };
+  return { pitch: to % 2 ? 0.75 : 1, weight: 0 };
+}
+
+/** In the ring no touch may bend upwards: a row of them would keep asking a question. */
+const dialTouch = (theme, pitch, how) => touch(theme, pitch, { ...how, bend: Math.min((TOUCH[theme] || TOUCH[0]).bend ?? 0, -0.03) });
+
+/** The ring turned from one minute to another. False if it came too soon after the last tick to be heard. */
+export function playDialTick(theme, from, to) {
+  const now = performance.now();
+  if (now - dialAt < DIAL_GAP_MS) return false;
+  dialAt = now;
   heard("dial");
-  touch(theme, 0.85 + 0.45 * Math.max(0, Math.min(1, (minutes - 5) / 85)), { gain: 0.04 });
-};
+  const { pitch, weight } = dialStep(theme, from, to);
+  dialTouch(theme, pitch, { gain: [0.022, 0.036, 0.04, 0.04][weight], long: [0.8, 1.6, 2, 2.6][weight] });
+  if (weight === 3) dialTouch(theme, 0.5, { gain: 0.03, long: 3 });
+  return true;
+}
+/** The ring let go at a new length: one step down, and home. */
+export function playDialSet(theme) {
+  heard("dial set");
+  dialTouch(theme, (AWAY[theme] || AWAY[0])[1], { start: 0.03, gain: 0.026, long: 1.2 });
+  dialTouch(theme, 1, { start: 0.12, gain: 0.04, long: 2.6 });
+  dialTouch(theme, 0.5, { start: 0.12, gain: 0.026, long: 3 });
+}
 
 /** Gives everything pressable on the page a sound, unless its own handler has just made one. */
 export function wireTouch(getTheme) {
@@ -265,14 +304,14 @@ export function playTodoCheck(theme, checked = true) {
   }
 }
 
-/** Gentle heartbeat/chime during the final 5 seconds of a break or Pomodoro */
+/** Gentle chime during the final 5 seconds of a break or Pomodoro. It comes down and is home on the last second. */
 export function playApproachingEnd(theme, secondsLeft) {
   heard(`countdown ${secondsLeft}`);
   const ac = ensureCtx();
   if (!ac) return;
   const r = ROOTS[theme];
   const step = Math.max(0, 5 - secondsLeft);
-  const mult = [1, 1.125, 1.25, 1.5, 1.875][Math.min(4, step)];
+  const mult = [1.5, 1.25, 1.333, 1.125, 1][Math.min(4, step)];
   note(ac, r * mult, { dur: 0.24, gain: 0.036 + step * 0.005, type: "sine", filterHz: 2200 });
 }
 
