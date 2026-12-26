@@ -18,6 +18,18 @@ JUMP,JUMPS=.12,1  # a change of the picture this large, and more than this many 
 PAGE,MONITOR=.5,.55  # what an unknown picture and an unknown monitor count as: little rather than too much
 NEAR,NEAR_LAMP=.02,.05  # a goal this close to the last one is not worth a change; the lamp of a monitor is changed less often
 PREVIEW_S=4
+STAYS,STAYS_S=.01,12  # but a difference of this much that stays this long is
+FOCUS=1.5  # the window in use counts for this much more than its area says
+
+
+def page_of(f):
+    """How bright the screen of this picture is, None without one. Next to a second window it is a compromise, as a screen
+    has only one light: going back and forth between a light and a dark half then changes little."""
+    if not f:return None
+    own=(f.p10+f.median+f.p90)/3
+    if f.rest<0 or not 0<f.share<1:return own
+    part=FOCUS*f.share/(FOCUS*f.share+1-f.share)
+    return part*own+(1-part)*f.rest
 
 
 def wanted(*,night,dark,load,page=None,monitor=None,room=None,eyes=None):
@@ -75,6 +87,7 @@ class Dimming:
         self.why=[]
         self.unknown=[]  # what had to be guessed: page, monitor
         self.preview=0
+        self.apart=0  # seconds the target has been a little off
         self.lamp=self.frozen=False  # the lamps of the monitors do it; they should be left alone for a while
 
     def _look(self,page,app):
@@ -106,7 +119,11 @@ class Dimming:
         need,causes=wanted(page=self.page,**seen)
         if hold=="off":need,causes=0.,{}
         far=abs(need*most-self.target)
-        if hold=="off" or (need<=0 or not self.frozen) and (far>(NEAR_LAMP if self.lamp else NEAR) or far and (need<=0 or need>=1)):self.target=need*most
+        # From nothing the first step is a small one: otherwise the same page would be dimmed or not by what was seen before it.
+        near=NEAR_LAMP if self.lamp and self.target else NEAR
+        self.apart=self.apart+1 if far>STAYS else 0
+        if hold=="off" or (need<=0 or not self.frozen) and (far>near or self.apart>=STAYS_S or far and (need<=0 or need>=1)):
+            self.target,self.apart=need*most,0
         self.target=min(self.target,most)
         self.why=[k for k,v in causes.items() if v>0]
         glide.at=min(glide.at,most)  # the user turned it down

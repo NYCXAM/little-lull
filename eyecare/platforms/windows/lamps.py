@@ -35,6 +35,11 @@ def split(base,amount):
     return setting,max(0.,1-(goal/light(setting))**(1/GAMMA))
 
 
+def _of(amount,screen):
+    """`amount`: one for all, or {screen: amount}."""
+    return amount.get(screen,0.) if isinstance(amount,dict) else amount
+
+
 class Cable:
     """The monitors that are plugged in, each by a name that stays the same. Call with `bus` held."""
     def __init__(self):
@@ -166,21 +171,23 @@ class Lamps:
             for name,m in self.now.items():
                 got=self.cable.get(m[1])
                 if not got or abs(got[0]-m[4])<=1:continue
-                own=(light(got[0]/m[3])/(1-amount)**GAMMA-FLOOR)/(1-FLOOR)
+                own=(light(got[0]/m[3])/(1-_of(amount,m[0]))**GAMMA-FLOOR)/(1-FLOOR)
                 m[2],m[4]=max(got[0],min(m[3],round(own*m[3]))),got[0]
                 self.owed[name],held[m[0]]=m[2],m[2]/m[3]
             self._note()
 
     def show(self,amount,last=False):
-        """Returns what the matrix still has to take. `last`: no more to come, so be exact."""
+        """Returns what the matrix still has to take: it covers all screens, so only what every one of them wants. `last`: no
+        more to come, so be exact; True or the screens this is true of."""
         rest=1.
         early=self.clock()-self.wrote<GAP_S
         step=STEP if self.reserve>LOW else WIDE
         for m in self.now.values():
-            setting,left=split(m[2]/m[3],amount)
+            setting,left=split(m[2]/m[3],_of(amount,m[0]))
             rest=min(rest,left)
             value=round(setting*m[3])
-            if value!=m[4] and (last or not early and abs(value-m[4])>=step*m[3]/100):
+            done=last if isinstance(last,bool) else m[0] in last
+            if value!=m[4] and (done or not early and abs(value-m[4])>=step*m[3]/100):
                 with bus:self._put(m,value)
         return rest if self.now else 0.
 

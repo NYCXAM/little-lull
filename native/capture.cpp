@@ -147,6 +147,23 @@ void selfTest(){
     RECT excludedPane{-3440,0,-3300,250},document{-2200,50,-1000,1400};
     if(!screen.overlaps(excludedPane)||Guard{document}.overlaps(excludedPane))
         throw runtime_error("wrong_isolation_area");
+    // The rest of the screen is measured too, so an excluded app must stop it from beside the window in front. This one is ours
+    // and fully transparent.
+    HWND pane=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,L"STATIC",L"",WS_POPUP,40,40,90,90,nullptr,nullptr,nullptr,nullptr);
+    if(!pane)throw runtime_error("no_test_window");
+    SetLayeredWindowAttributes(pane,0,0,LWA_ALPHA);
+    auto before=move(excluded);
+    excluded={L"CAPTURE.exe"};
+    Guard whole_screen{{0,0,1000,1000}},half{{500,0,1000,1000}};
+    whole_screen.isolated();half.isolated();
+    int without=whole_screen.foreign,other=half.foreign;
+    ShowWindow(pane,SW_SHOWNOACTIVATE);
+    const bool stopped=!whole_screen.isolated();
+    half.isolated();
+    const bool counted=whole_screen.foreign==without+1&&half.foreign==other;
+    DestroyWindow(pane);
+    excluded=move(before);
+    if(!stopped||!counted)throw runtime_error("excluded_app_beside");
     if(colorMode(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020)!=ColorMode::hdr ||
        colorMode(DXGI_COLOR_SPACE_CUSTOM)!=ColorMode::fallback ||
        colorMode(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709)!=ColorMode::sdr)

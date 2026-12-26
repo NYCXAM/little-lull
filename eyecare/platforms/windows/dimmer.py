@@ -87,18 +87,24 @@ class Dimmer:
         self.by_lamp=self.tried=False  # what the user chose, and what it was when the present dimming began
         self.refused=False  # the lamps were chosen and a monitor does not let us
         self.goal=0.
+        self.each=None  # {screen: amount} for the lamps, None when all get the same
+        self.shown={}  # what each lamp shows; `level` is the most of it
+        self.began=None  # the screens there were when the lamps were taken over
         self.heard=time.monotonic()
         self.stopped=False
         self.wake=threading.Event()
         self.thread=threading.Thread(target=self._loop,name="dimmer",daemon=True)
         self.thread.start()
 
-    def set(self,amount,pointer=True,lamp=False):
-        """`pointer`: darken the mouse pointer too. It then moves with the picture, a frame or so later, so not in games."""
+    def set(self,amount,pointer=True,lamp=False,each=None):
+        """`pointer`: darken the mouse pointer too. It then moves with the picture, a frame or so later, so not in games.
+        `each`: {screen: amount}, all screens, when every lamp goes its own way. The matrix has only one `amount`."""
         self.heard=time.monotonic()
-        amount=max(0.,min(1-DARKEST,float(amount)))
-        if amount!=self.goal or self.problem or pointer!=self.draw or lamp!=self.by_lamp:
-            self.goal,self.draw,self.by_lamp=amount,pointer,lamp
+        fair=lambda v:max(0.,min(1-DARKEST,float(v)))
+        each={k:fair(v) for k,v in each.items()} if lamp and each else None
+        amount=max(each.values()) if each else fair(amount)
+        if amount!=self.goal or self.problem or pointer!=self.draw or lamp!=self.by_lamp or each!=self.each:
+            self.goal,self.draw,self.by_lamp,self.each=amount,pointer,lamp,each
             self.wake.set()
 
     def close(self):
@@ -122,14 +128,15 @@ class Dimmer:
         now=Matrix()
         return bool(self.mag.MagGetFullscreenColorEffect(now)) and all(abs(a-b)<.003 for a,b in zip(now,_matrix(1-self.matrix)))
 
-    def _put(self,level,last=False):
-        part=self.lamps.show(level,last) if self.lamps.on else level
+    def _put(self,level,part=None):
+        """`part` is what the matrix takes of `level`, all of it without the lamps."""
+        lamps,part=part is not None,level if part is None else part
         if part or self.matrix:
             if not self._untouched() or (not self.matrix and self.foreign()):
                 self.matrix=0.  # someone else's now: leave it alone
-                self.level=level if self.lamps.on else 0.  # the lamps do most of it without the matrix
-                self.problem="" if self.lamps.on else "filter"
-                return self.lamps.on
+                self.level=level if lamps else 0.  # the lamps do most of it without the matrix
+                self.problem="" if lamps else "filter"
+                return lamps
             if not self.mag.MagSetFullscreenColorEffect(_matrix(1-part)):
                 self.problem="failed"
                 return False
@@ -145,12 +152,15 @@ class Dimmer:
 
     def _glide(self):
         if not self.by_lamp:self.refused=False
-        if self.level and self.by_lamp!=self.tried and self._put(0.,True):self.lamps.back()  # the other way from here on
-        if self.level==self.goal:return
+        if self.level and self._other_way():
+            self._put(0.)
+            self.lamps.back()
         if not self.level:
-            self.tried=self.by_lamp
+            if not self.goal:return
+            self.tried,self.began,self.shown=self.by_lamp,self._screens(),{}
             self.refused=self.tried and not self.lamps.start()
-        elif self.lamps.on:self.lamps.ask(self.level)
+        if self.lamps.on:return self._turn()
+        if self.level==self.goal:return
         at=way=start=self.level
         goal=None
         now=time.monotonic()
@@ -162,10 +172,40 @@ class Dimmer:
             way=start+(goal-start)*min(1.,(now-since)/over)
             at+=(way-at)*(1-exp((last-now)/ROUND_S))
             done=way==goal and abs(goal-at)<STEP
-            if (done or abs(at-self.level)>=STEP) and not self._put(goal if done else at,done):return
+            if (done or abs(at-self.level)>=STEP) and not self._put(goal if done else at):return
             self._point()
             if not done:time.sleep(STEP_S)
-        if not self.level and self.lamps.on:self.lamps.back()
+
+    def _screens(self):
+        return self.each and set(self.each)
+
+    def _other_way(self):
+        """The user chose the other way of dimming, or a screen came or went: begin anew."""
+        return self.by_lamp!=self.tried or self.lamps.on and self.began!=self._screens()
+
+    def _turn(self):
+        """Every lamp to its own goal. They move in steps, so a straight line does for each second."""
+        ways={}  # screen: (from, to, since, over)
+        aim=lambda screen:self.goal if self.each is None else self.each.get(screen,0.)
+        if self.level and all(self.shown.get(m[0],0.)==aim(m[0]) for m in self.lamps.now.values()):return
+        self.lamps.ask(self.shown)
+        while not self.stopped and not self._other_way():
+            now,done=time.monotonic(),set()
+            for screen in [m[0] for m in self.lamps.now.values()]:
+                goal=aim(screen)
+                at=self.shown.get(screen,0.)
+                if screen not in ways or ways[screen][1]!=goal:
+                    ways[screen]=at,goal,now,SUDDEN_S if abs(goal-at)>SUDDEN else OVER_S
+                start,goal,since,over=ways[screen]
+                part=min(1.,(now-since)/over) if goal!=at else 1.
+                self.shown[screen]=start+(goal-start)*part if part<1 else goal
+                if part==1:done.add(screen)
+            if not self._put(max(self.shown.values(),default=0.),self.lamps.show(self.shown,done)):return
+            self._point()
+            if len(done)==len(self.shown):break
+            time.sleep(2*STEP_S)
+        else:self.wake.set()
+        if not self.level:self.lamps.back()
 
     def _loop(self):
         ready=False
@@ -183,7 +223,7 @@ class Dimmer:
                         self.problem="failed"
                         continue
                     ready=True
-                if time.monotonic()-self.heard>SILENT_S:self.goal=0.
+                if time.monotonic()-self.heard>SILENT_S:self.goal,self.each=0.,self.each and dict.fromkeys(self.each,0.)
                 self._glide()
                 self._point()
                 if self.problem and not self.goal:self.problem=""

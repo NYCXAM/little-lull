@@ -16,7 +16,7 @@ struct Features {
     com_ptr<ID3D11Buffer> constants;
     Device& d;
     com_ptr<ID3D11ComputeShader> shader;
-    com_ptr<ID3D11Texture2D> result,stage,copy;
+    com_ptr<ID3D11Texture2D> result,stage,around,copy;
     com_ptr<ID3D11UnorderedAccessView> view;
     array<float,N> prior{},priorX{},priorY{},priorWide{},priorTall{};
     array<unsigned char,N> runs{};
@@ -80,6 +80,7 @@ void main(uint3 id:SV_DispatchThreadID){
         check_hresult(d.dev->CreateUnorderedAccessView(result.get(),nullptr,view.put()));
         td.Usage=D3D11_USAGE_STAGING;td.BindFlags=0;td.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check_hresult(d.dev->CreateTexture2D(&td,nullptr,stage.put()));
+        check_hresult(d.dev->CreateTexture2D(&td,nullptr,around.put()));
     }
     void analyze(ID3D11Texture2D* texture){
         auto start=ms();
@@ -110,10 +111,21 @@ void main(uint3 id:SV_DispatchThreadID){
         d.ctx->CSSetShaderResources(0,1,&s);
         d.ctx->CSSetUnorderedAccessViews(0,1,&u,nullptr);
         d.ctx->Dispatch(N/8,rows/8,1);
+        d.ctx->CopyResource(stage.get(),result.get());
+        // How bright the rest of the screen is, for a window that shares it with others. Apps the user excluded are not
+        // in it: with one of them anywhere on the screen, nothing is read at all (Guard).
+        const double share=double(area.w)*area.h/(double(width)*screenHeight);
+        const bool shared=share<.97;
+        if(shared){
+            auto whole=area;
+            whole.x=whole.y=0;whole.w=width;whole.h=screenHeight;
+            d.ctx->UpdateSubresource(buffer,0,nullptr,&whole,0,0);
+            d.ctx->Dispatch(N/8,rows/8,1);
+            d.ctx->CopyResource(around.get(),result.get());
+        }
         s=nullptr;u=nullptr;
         d.ctx->CSSetShaderResources(0,1,&s);
         d.ctx->CSSetUnorderedAccessViews(0,1,&u,nullptr);
-        d.ctx->CopyResource(stage.get(),result.get());
         D3D11_MAPPED_SUBRESOURCE map{};
         check_hresult(d.ctx->Map(stage.get(),0,D3D11_MAP_READ,0,&map));
         if(td.Width!=lastWidth||td.Height!=lastHeight)have=false;
@@ -196,6 +208,19 @@ void main(uint3 id:SV_DispatchThreadID){
                 ? static_cast<unsigned char>(min(3,runs[x]+1)) : 0;
         }
         d.ctx->Unmap(stage.get(),0);
+        double rest=-1;
+        if(shared){
+            check_hresult(d.ctx->Map(around.get(),0,D3D11_MAP_READ,0,&map));
+            double sum=0;int count=0;
+            for(int x=0;x<N;x++){
+                const UINT cx=(2*(x%12)+1)*(width-128)/24+64,cy=(2*(x/12)+1)*(screenHeight-96)/16+48;
+                if(cx>=area.x&&cx<area.x+area.w&&cy>=area.y&&cy<area.y+area.h)continue;
+                for(int y=0;y<rows;y++)sum+=((float*)((BYTE*)map.pData+y*map.RowPitch))[4*x];
+                count++;
+            }
+            d.ctx->Unmap(around.get(),0);
+            if(count)rest=sum/count/rows;
+        }
         // Widely spaced lines may only fit once in a 96-row patch. Require
         // corroboration vertically, so subtitles and single toolbars don't qualify.
         for(int x=0;x<N;x++)if(single[x]&&columnHits[x%12]>=3){
@@ -245,6 +270,7 @@ void main(uint3 id:SV_DispatchThreadID){
                 printf(" %.3f",sqrt(max(0.,sq/N-sum*sum/N/N)));
             };
             spread(textual);spread(unsorted);spread(sats);spread(spans);
+            printf(" %.4f %.4f",rest,share);
             signature=current;
             putchar('\n');
             have=true;

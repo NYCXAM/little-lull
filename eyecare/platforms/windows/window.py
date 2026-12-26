@@ -51,6 +51,7 @@ class State:
     dpi:int=0
     pitch:int=0  # pixels per inch of the screen itself, from what the monitor says about its size
     primary:bool=True
+    screen:int=0
 
     @property
     def part(self):
@@ -119,7 +120,7 @@ def _screens():
     def add(screen,*_):
         m=Monitor()
         m.size=c.sizeof(m)
-        if info(screen,c.byref(m)):found.append((not m.flags&1,m.monitor.left,m.monitor.right,pitch_of(screen) or 96))
+        if info(screen,c.byref(m)):found.append((not m.flags&1,m.monitor.left,m.monitor.right,pitch_of(screen) or 96,screen))
         return True
     every(None,None,add,0)
     return [s[1:] for s in sorted(found)]  # the main one first
@@ -129,13 +130,26 @@ def beside(main,other):
     return "left" if other[1]<=main[0] else "right" if other[0]>=main[1] else ""
 
 
-_border=[-60.,(.5,"")]
-def border():
-    """`edge` and `beside` for the screens as they stand, looked up every ten seconds."""
+_border=[-60.,(.5,""),()]
+def _look():
+    """Every ten seconds, how the screens stand."""
     if time.monotonic()-_border[0]>=10:
-        screens=_screens()
-        _border[:]=time.monotonic(),(edge(*screens),beside(*screens)) if len(screens)==2 else (.5,"")
+        found=_screens()
+        screens=[s[:3] for s in found]
+        _border[:]=time.monotonic(),(edge(*screens),beside(*screens)) if len(screens)==2 else (.5,""),tuple(s[3] for s in found)
+
+
+def border():
+    """`edge` and `beside` for the screens as they stand."""
+    _look()
     return _border[1]
+
+
+def screens(used):
+    """All screens, the main one first. `used`: one of them; if it is new, so may be the others."""
+    if used not in _border[2]:_border[0]=-60.
+    _look()
+    return _border[2]
 
 
 def snapshot():
@@ -151,4 +165,4 @@ def snapshot():
         or h!=fg()):
         return None
     return State(h,box(b),box(a),m.device,(d.width,d.height,d.hz,d.bits,d.display[2]),
-                 box(m.monitor),style(h,-16),dpi_for(h),pitch_of(screen),bool(m.flags&1))
+                 box(m.monitor),style(h,-16),dpi_for(h),pitch_of(screen),bool(m.flags&1),screen)

@@ -68,6 +68,24 @@ class Regions(unittest.TestCase):
             self.assertEqual((b[13],c[13],again[13]),(1,1,1))
             wrong=analyze(texture(1280,720,shade(page,.7)))[0]
             if paper==255:self.assertLess(wrong[3],a[3]-.5)  # what it would say without knowing
+    @unittest.skipUnless(sys.platform == "win32", "only Windows measures it so far")
+    def test_the_rest_of_the_screen(self):
+        row=b"\xf0"*4*640+b"\x20"*4*640
+        page=row*720
+        left=texture(1280,720,page,0,0,640,720)
+        right=texture(1280,720,page,640,0,640,720)
+        a,b,full=(analyze(t)[0] for t in (left,right,texture(1280,720,page)))
+        self.assertEqual(len(a),48)
+        self.assertAlmostEqual(a[1],240/255,places=2)
+        self.assertAlmostEqual(a[46],32/255,delta=.03)
+        self.assertAlmostEqual(b[46],240/255,delta=.03)
+        self.assertEqual((a[47],full[46],full[47]),(.5,-1,1))
+        half=bytes(v//2 for v in page)
+        dim=analyze(texture(1280,720,half,0,0,640,720,dim=500))[0]
+        self.assertAlmostEqual(dim[46],a[46],delta=.02)
+    @unittest.skipUnless(sys.platform == "win32", "Windows guards")
+    def test_an_excluded_app_beside_the_window_stops_it(self):
+        self.assertEqual(subprocess.run([EXE,"--self-test"],capture_output=True,text=True,check=True).stdout.strip(),"passed")
     @unittest.skipUnless(sys.platform == "win32", "HDR fixture test is Windows-only")
     def test_hdr_rotation(self):
         raw=struct.pack("<4e",4,4,4,1)*640*480

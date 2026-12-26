@@ -26,11 +26,14 @@ class Frame:
     layout:tuple=()  # 28 coarse layout numbers, see features.h
     mode:str="SDR"
     source:str="屏幕"
+    rest:float=-1  # mean brightness of the screen beside the window, -1 when it fills the screen or nobody measured
+    share:float=1.  # how much of the screen the window covers
 
     @classmethod
     def parse(cls,line):
         numbers=list(map(float,line.split()))
-        return cls(*numbers[:18],layout=tuple(numbers[18:]))
+        rest,share=numbers[46:48] if len(numbers)>=48 else (-1,1.)
+        return cls(*numbers[:18],layout=tuple(numbers[18:46]),rest=rest,share=share)
 
 
 def sustained_motion(frames):

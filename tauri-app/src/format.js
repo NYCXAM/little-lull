@@ -108,6 +108,10 @@ export function dimLine({ amount, state, why, problem }) {
   return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${place}${why.includes("tired") ? "，眼睛也有点累" : ""}`);
 }
 
+/** With two monitors that are dimmed each by its own picture, how much each of them is. */
+export const dimEach = ({ state, screens = [], problem }) =>
+  screens.length !== 2 || problem || state === "off" ? "" : t(`（主屏 ${Math.round(screens[0] * 100)}%，副屏 ${Math.round(screens[1] * 100)}%）`);
+
 /** The same as a number, for the live readings. */
 export const dimCell = (dim) => (!dim || dim.state === "off" ? "未开" : `${Math.round(dim.amount * 100)}%`);
 

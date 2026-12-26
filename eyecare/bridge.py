@@ -21,7 +21,7 @@ from eyecare.core.beside import Beside, mix, mix_frames, share
 from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
-from eyecare.core.dimmer import PREVIEW_S, Dimming
+from eyecare.core.dimmer import PREVIEW_S, Dimming, page_of
 from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
@@ -162,7 +162,10 @@ class HeadlessController:
         self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
-        self.dimming = Dimming()
+        self.dimming = Dimming()  # of the screen that is looked at
+        self.dims = {None: self.dimming}  # by screen; None stands for all of them, when they can only be dimmed together
+        self.dim_exe = {}  # screen: (program, whether it is a game or fills the screen), as last seen there
+        self.screen, self.screens = 0, ()
         self.camera = Camera()
         # Whether the user still has to say if the camera may open this time: "ask", "no" once refused, "" when it may.
         self.camera_answer = "ask" if c["camera"] and not c["camera_auto"] else ""
@@ -404,7 +407,7 @@ class HeadlessController:
         if sample[1]:
             self.aside_health.success(mono)
         self.aside.tick(sample, owner, self.live._is_night(now) or not daylight(c, now)[0],
-                        baseline=self.signals.text_baseline, dpi=self.aside_dpi, backlight=self._light())
+                        baseline=self.signals.text_baseline, dpi=self.aside_dpi, backlight=self._light(beside=True))
         self.aside_part = part if self.aside.known else 0.  # until it answers, the screen in use stands for both
 
     def _in_view(self):
@@ -479,29 +482,70 @@ class HeadlessController:
         """Whether the user switched this off for the app."""
         return what in self.live.c["app_off"].get(exe, ())
 
-    def _light(self):
-        """The monitor setting as it reaches the eyes, None when unknown."""
-        level = self.backlight_level()
-        return None if level is None else level * (1 - self.dimming.shown)
+    def _beside(self):
+        """The screen without the window in front, None unless there are exactly two."""
+        return next((s for s in self.screens if s != self.screen), None) if len(self.screens) == 2 else None
 
-    def _dim(self, now, ctx, exe, frame, shell_state, small=False):
-        """Darken the screen while it is too bright for the evening or, with a camera, for the room."""
+    def _light(self, beside=False):
+        """The monitor setting as it reaches the eyes, None when unknown. Of the screen in use, or the one beside it."""
+        screen = self._beside() if beside else self.screen
+        level = self.backlight_level(screen if beside else None)
+        return None if level is None else level * (1 - self.dims.get(screen, self.dimming).shown)
+
+    def _dim(self, now, ctx, exe, shell_state, state=None):
+        """Darken the screens while they are too bright for the evening or, with a camera, for the room. The lamps of the
+        monitors go by the picture on each; one that is not in use keeps to what was last seen there."""
         m, c = self.live, self.live.c
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
         if ctx == "missing" and not self.dimming.preview:
             return  # a second got lost, nothing changed on the screen
         cam = self.camera
-        hold = ("off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep")
-                else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
+        hold = "off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep") else ""
+        part, small = self.aside_part, bool(state and state.part < .15)
+        here, side = page_of(self.signals.cached), page_of(self.aside.cached) if part else None
+        if self.signals.cached and self.signals.cached.rest >= 0:
+            small = False  # the rest of the screen was measured with it
         st = m.stamina_state()
         room = None if sys.platform == "darwin" else cam.lit()
-        self.dimming.lamp, self.dimming.frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
+        seen = dict(night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
+                    room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+        lamp, frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
+        by_lamp = c["dim_by"] == "lamp"
+        apart = by_lamp and self.screen in self.screens and not getattr(self.dimmer, "refused", False)
+        names = self.screens if apart else (None,)
+        if set(self.dims) != set(names):
+            preview = self.dimming.preview
+            self.dims = {s: self.dims.get(s) or Dimming() for s in names}
+            self.dim_exe = {s: v for s, v in self.dim_exe.items() if s in names}
+            for d in self.dims.values():
+                d.preview = max(d.preview, preview)
+        for d in self.dims.values():
+            d.lamp, d.frozen = lamp, frozen
+
+        def held(app, busy):
+            return hold or ("app" if self._off(app, "dim") else "full" if busy and not c["dim_games"] else "")
+
+        if apart:
+            beside = self._beside()
+            self.dim_exe[self.screen] = exe, full
+            if part and self.aside_exe:
+                self.dim_exe[beside] = self.aside_exe, False
+            each = {}
+            for s, d in self.dims.items():
+                page, fresh = (here, not small) if s == self.screen else (side, side is not None)
+                app, busy = self.dim_exe.get(s, ("", False))
+                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, monitor=self.backlight_level(s), **seen)
+            self.dimming = self.dims[beside if part == 1 and beside else self.screen]
+            if self.dimmer:
+                self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
+            return
+        page = side if part == 1 else here if not part or side is None else side if here is None else (1 - part) * here + part * side
+        self.dimming = self.dims[None]
         amount = self.dimming.tick(
-            c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
-            page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            c, hold=held(exe, full) or (held(self.aside_exe, False) if part else ""), page=page, monitor=self.backlight_level(),
+            app=self.aside_exe if part == 1 else exe, small=small and not part, **seen)
         if self.dimmer:
-            self.dimmer.set(amount, pointer=not full, lamp=c["dim_by"] == "lamp")
+            self.dimmer.set(amount, pointer=not full, lamp=by_lamp)
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""
@@ -671,12 +715,14 @@ class HeadlessController:
             else self.signals.status
         )
 
-    def backlight_level(self):
-        """0-1 monitor setting, None when unknown."""
+    def backlight_level(self, screen=None):
+        """0-1 monitor setting, None when unknown. Of the monitor in use unless another is named."""
         chosen = self.live.c["backlight"]
         if chosen != "auto":
             return dict(low=.3, mid=.65, high=.95)[chosen]
-        return self.backlight.level if self.backlight else None
+        if not self.backlight:
+            return None
+        return self.backlight.level if screen is None else self.backlight.of(screen)
 
     @staticmethod
     def _as_told(asked, ctx, kind, full):
@@ -805,6 +851,8 @@ class HeadlessController:
             ctx, level = "missing", "unknown"
         state = self.backend.snapshot() if self.backend else None
         dpi_now = getattr(state, "dpi", 96) or 96
+        if state:
+            self.screen, self.screens = state.screen, state.screens
         self._observe(
             now, ctx, exe, s, pad, level,
             full=bool(state and state.window_id == window_id and state.full),
@@ -899,7 +947,7 @@ class HeadlessController:
             self.return_active = 0
 
         if self.backlight:
-            self.backlight.look(window_id)
+            self.backlight.look(window_id, *([self.screens] if self.screens else []))
         fine = None if own or m.rest or ctx == "assistant" else (
             self._name_beside(getattr(s, "scroll", 0) > 0) if aside else self._name_scene(ctx, exe, s, moving, self.signals.exposure, pad))
         dense, small, dpi_seen = self.signals.last_dense, self.signals.last_small, dpi_now
@@ -944,7 +992,7 @@ class HeadlessController:
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
-        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state, bool(state and state.part < .15))
+        self._dim(now, ctx, exe, shell_state, state)
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -1209,7 +1257,8 @@ class HeadlessController:
                 self.persist()
                 return dict(ok=True, app=app)
             elif action == "preview_dim":
-                self.dimming.preview = PREVIEW_S
+                for d in self.dims.values():
+                    d.preview = PREVIEW_S
                 return dict(ok=True)
             elif action == "camera_testing":  # a calibration runs: no dimming, no holds, for this many seconds
                 self.camera.testing = max(0, min(120, int(p.get("seconds", 60))))
@@ -1508,7 +1557,8 @@ class HeadlessController:
                 ),
                 dim=dict(
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
-                    lamp=getattr(self.dimmer, "lamp", False), refused=getattr(self.dimmer, "refused", False),
+                    lamp=getattr(self.dimmer, "lamp", False), screens=[round(self.dims[s].shown, 3) for s in self.screens if s in self.dims],
+                    refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(

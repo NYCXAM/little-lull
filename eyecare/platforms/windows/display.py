@@ -68,6 +68,7 @@ class Backlight:
         self.read=read or read_level
         self.known={}
         self.monitor=None
+        self.others=()
         self.stopped=threading.Event()
         self.wake=threading.Event()
         self.thread=threading.Thread(target=self._loop,name="backlight",daemon=True)
@@ -77,21 +78,27 @@ class Backlight:
     def level(self):
         return self.known.get(self.monitor,(0,None))[1]
 
-    def look(self,window_id):
-        """Cheap; called every second with the foreground window."""
+    def of(self,screen):
+        return self.known.get(screen,(0,None))[1]
+
+    def look(self,window_id,others=()):
+        """Cheap; called every second with the foreground window and the screens that matter besides its own."""
         self.monitor=user.MonitorFromWindow(w.HWND(window_id or 0),2)
-        if self.monitor not in self.known:self.wake.set()
+        self.others=others
+        if self.monitor not in self.known or any(m not in self.known for m in others):self.wake.set()
 
     def _loop(self):
         while not self.stopped.is_set():
-            monitor=self.monitor
-            if monitor and time.monotonic()-self.known.get(monitor,(-1e9,))[0]>=self.REFRESH:
-                try:
-                    with bus:level=held[monitor] if monitor in held else self.read(monitor)
-                except OSError:level=None
-                self.known[monitor]=(time.monotonic(),level)
+            for monitor in {self.monitor,*self.others}:self._ask(monitor)
             self.wake.wait(5)
             self.wake.clear()
+
+    def _ask(self,monitor):
+        if monitor and time.monotonic()-self.known.get(monitor,(-1e9,))[0]>=self.REFRESH:
+            try:
+                with bus:level=held[monitor] if monitor in held else self.read(monitor)
+            except OSError:level=None
+            self.known[monitor]=(time.monotonic(),level)
 
     def close(self):
         self.stopped.set()

@@ -125,7 +125,7 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 Neither screen analysis nor the camera uses a large language model or any online service. Pictures become numbers on your own computer, and everything after that works with the numbers only.
 
 **Screen analysis: how it can tell that you are coding**
-1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library.
+1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. If the window does not fill the screen, the whole screen is read once more, only for the average brightness of the rest, which counts for dimming. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library.
 2. A very small neural network takes 38 numbers and says which of nine kinds the page looks like: code, a document, a chat, a spreadsheet and so on. It was trained for this app and has fewer than 700 parameters. The [weights](eyecare/core/scene_weights.json) and the [training scripts](tools/scenes) are in this repository.
 3. From the picture alone it is right about two times in three on websites it has never seen. So the app you are in, the rhythm of your typing and scrolling, and your earlier corrections count as well.
 
@@ -167,7 +167,7 @@ For those who want to check: [MediaPipe](#how-it-works), which the camera uses, 
 - Eye strain is an estimate from time, input, screen and camera. Two people with the same numbers may feel quite different.
 - Blinks are undercounted when you look down at the keyboard or sit in front of a bright window. They are not counted while you look at a second screen.
 - Built-in laptop cameras have not been tested with a real laptop.
-- Dimming darkens the picture on all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it. You can choose to lower the brightness of the monitors instead, if all of them support it.
+- Dimming darkens the picture on all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it. You can choose to lower the brightness of the monitors instead, each by its own picture, if all of them support it. A screen you are not using is adjusted to a new picture only when you use it again.
 
 Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows you use. Check screenshots for private content first.
 

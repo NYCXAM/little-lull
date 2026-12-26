@@ -6,13 +6,15 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock
 
 from eyecare.bridge import HeadlessController
-from eyecare.core.dimmer import DIM_MAX, FIRST_SPEED, MOST_SPEED, Dimming, Glide, wanted
+from eyecare.core.dimmer import DIM_MAX, FIRST_SPEED, MOST_SPEED, Dimming, Glide, page_of, wanted
 from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults, upgrade
-from eyecare.platforms import Availability
+from eyecare.core.vision import Frame
+from eyecare.platforms import Availability, WindowInfo
 if sys.platform == "win32":
     from eyecare.platforms.windows.dimmer import Dimmer, Pointer, _matrix
     from eyecare.platforms.windows.display import Backlight, held
@@ -249,7 +251,45 @@ class Following(unittest.TestCase):
                 read = min(1, round((page + .01 * (-1) ** i) * left * 255) / 255 / (round(left, 3) or 1))
                 seen.append(d.tick(self.c, **SEEN, page=read))
             self.assertEqual(len(set(seen[120:])), 1, page)
-            self.assertEqual(seen, sorted(seen))
+            self.assertLess(max(max(seen[:i + 1]) - v for i, v in enumerate(seen)), .015, page)  # put right once, by little
+
+
+    def test_the_same_page_is_dimmed_the_same_whatever_came_before(self):
+        # Max, 2026-12-26: 7 % with a browser, 0 % after a glance at a dark second screen, and 0 % still, back on a page as light
+        see = dict(night=False, dark=True, load=.6, monitor=.95, room=.5)
+        c = self.c | dict(dim_max=40)
+        for lamp in (True, False):
+            want = .4 * wanted(page=.51, **see)[0]
+            self.assertTrue(.02 < want < .05, want)
+            seen = []
+            for before in (None, .1, .55, .95):
+                d = Dimming()
+                d.lamp = lamp
+                for i in range(100 if before else 0):
+                    d.tick(c, page=before, app="x", **see)
+                for i in range(100):
+                    d.tick(c, page=.51, app="y", **see)
+                seen.append(d.shown)
+            self.assertLess(max(abs(v - want) for v in seen), .011, (lamp, want, seen))
+
+
+class Beside(unittest.TestCase):
+    f = staticmethod(lambda v, rest=-1, share=1.: Frame(v, v, v, 0, 0, 0, 0, 0, 0, 0, 0, 0, rest=rest, share=share))
+
+    def test_a_split_screen_is_a_compromise(self):
+        self.assertIsNone(page_of(None))
+        self.assertAlmostEqual(page_of(self.f(.9)), .9)
+        light_, dark = page_of(self.f(.9, .1, .5)), page_of(self.f(.1, .9, .5))
+        self.assertAlmostEqual(light_, .58)
+        self.assertAlmostEqual(dark, .42)  # the window in use counts for more
+        self.assertAlmostEqual(page_of(self.f(.8, .8, .5)), .8)
+        self.assertLess(page_of(self.f(.95, .1, .05)), .2)  # our widget says little
+
+    def test_lines_with_and_without_it(self):
+        old = "0.1 " * 46
+        self.assertEqual((Frame.parse(old).rest, Frame.parse(old).share, len(Frame.parse(old).layout)), (-1, 1, 28))
+        new = Frame.parse(old + "0.5 0.25")
+        self.assertEqual((new.rest, new.share, len(new.layout)), (.5, .25, 28))
 
 
 class FakeMag:
@@ -373,6 +413,54 @@ class Lamp(unittest.TestCase):
         self.assertEqual(seen, sorted(seen, reverse=True))
         self.assertLess(max(a - b for a, b in zip(seen, seen[1:])), 7)
         self.assertLess(len(seen), 30)
+
+    def test_each_monitor_goes_its_own_way(self):
+        cable = FakeCable(a=95, b=76)
+        d = self.dimmer(cable)
+        d.set(.3, lamp=True, each=dict(a=.3, b=0))
+        self.until(lambda: d.shown == dict(a=.3, b=0))
+        at = lambda base, amount: round(100 * split(base, amount)[0])
+        self.assertEqual((d.level, cable.set), (.3, dict(a=at(.95, .3), b=76)))
+        n = len([1 for k, _ in cable.log if k == "a"])
+        d.set(.1, lamp=True, each=dict(a=.3, b=.1))
+        self.until(lambda: d.shown == dict(a=.3, b=.1))
+        self.assertEqual(cable.set, dict(a=at(.95, .3), b=at(.76, .1)))
+        self.assertEqual(len([1 for k, _ in cable.log if k == "a"]), n)  # the other one was left alone
+        d.set(0, lamp=True, each=dict(a=0, b=.1))
+        self.until(lambda: d.shown == dict(a=0, b=.1))
+        self.assertTrue(d.lamp)
+        self.assertEqual(cable.set["a"], 95)
+        d.set(0, lamp=True, each=dict(a=0, b=0))
+        self.until(lambda: not d.lamp)
+        self.assertEqual((cable.set, self.note.exists(), self.mag.log), (dict(a=95, b=76), False, []))
+
+    def test_a_monitor_that_comes_or_goes(self):
+        cable = FakeCable(a=95)
+        d = self.dimmer(cable)
+        d.set(.3, lamp=True, each=dict(a=.3))
+        self.until(lambda: d.shown == dict(a=.3))
+        cable.set["b"] = 76
+        d.set(.3, lamp=True, each=dict(a=.3, b=.2))
+        self.until(lambda: d.shown == dict(a=.3, b=.2))
+        self.assertEqual(json.loads(self.note.read_text()), dict(a=95, b=76))
+        d.close()
+        self.assertEqual(cable.set, dict(a=95, b=76))
+
+    def test_silence_brings_all_of_them_back(self):
+        cable = FakeCable(a=95, b=76)
+        d = self.dimmer(cable)
+        d.set(.3, lamp=True, each=dict(a=.3, b=.1))
+        self.until(lambda: d.shown == dict(a=.3, b=.1))
+        d.heard -= 60
+        d.wake.set()
+        self.until(lambda: not d.lamp)
+        self.assertEqual(cable.set, dict(a=95, b=76))
+
+    def test_what_the_matrix_takes_is_what_all_of_them_want(self):
+        x = Lamps(FakeCable(a=30, b=95), self.note, sleep=lambda s: None)
+        x.start()
+        self.assertGreater(x.show(dict(a=.5, b=.5), last=True), -1)
+        self.assertEqual(x.show(dict(a=.5, b=0), last={"a"}), 0)  # it would darken b as well
 
     def test_one_monitor_that_cannot_leaves_it_to_the_matrix(self):
         for cable in (FakeCable(a=95, b=None), FakeCable(a=95, b=0), FakeCable(a=95, b=80)):
@@ -555,7 +643,7 @@ class InTheApp(unittest.TestCase):
         self.assertGreater(self.use("code.exe", 60)["amount"], .1)
         self.assertEqual(self.ctrl.last_values[4], self.ctrl.state_snapshot()["dim"]["amount"])
         self.ctrl.perform("set_app_off", dict(app="Photoshop", off=["dim"]))
-        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, refused=False, problem=""))
+        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, screens=[], refused=False, problem=""))
         self.assertGreater(self.use("code.exe", 25)["amount"], .1)
         game = self.ctrl.live.c["apps"]["fps"][0].casefold()
         self.assertEqual(self.use(game)["state"], "full")
@@ -563,6 +651,63 @@ class InTheApp(unittest.TestCase):
         self.assertEqual(self.use("code.exe")["state"], "full")
         self.ctrl.perform("save_config", dict(config=dict(dim_games=True)))
         self.assertEqual(self.use(game, 25)["state"], "on")
+
+    def two(self, by="lamp"):
+        """Two screens, 1 the main one, with pictures of their own; returns look(screen, exe, page, seconds)."""
+        c = self.ctrl
+        c.live.c["backlight"] = "high"
+        c.perform("save_config", dict(config=dict(dim_by=by)))
+        c.backend = Mock(BROWSERS=set())
+        c.backend.capture_stopped.return_value = True
+        c.dimmer = Mock(lamp=by == "lamp", frozen=False, refused=False, problem="", foreign=lambda: False)
+
+        def look(screen, exe, page, seconds=60, part=1.):
+            c.backend.foreground_id.return_value = screen
+            c.backend.snapshot.return_value = WindowInfo(screen, False, False, 96, 109, screen == 1, part=part, screen=screen, screens=(1, 2))
+            c.signals.tick = lambda *a, **k: setattr(c.signals, "cached", page if page is None or isinstance(page, Frame) else Beside.f(page))
+            self.use(exe, seconds)
+            return c.dimmer.set.call_args
+        return look
+
+    def test_each_screen_goes_by_its_own_picture(self):
+        look = self.two()
+        first = look(1, "code.exe", .95).kwargs["each"]
+        self.assertGreater(first[1], .1)
+        self.assertLess(first[2], first[1])  # nothing is known of it yet
+        glance = look(2, "chrome.exe", .05).kwargs["each"]
+        self.assertEqual(glance[2], 0)
+        self.assertAlmostEqual(glance[1], first[1], delta=.01)  # as it was
+        self.assertEqual(self.ctrl.state_snapshot()["dim"]["amount"], 0)
+        self.assertEqual(self.ctrl.state_snapshot()["dim"]["screens"], [round(glance[1], 3), 0])
+        back = look(1, "code.exe", .95, 1).kwargs["each"]
+        self.assertAlmostEqual(back[1], first[1], delta=.01)
+
+    def test_a_game_on_one_screen_stays_bright(self):
+        look = self.two()
+        game = self.ctrl.live.c["apps"]["fps"][0].casefold()
+        look(1, game, .95)
+        each = look(2, "code.exe", .95).kwargs["each"]
+        self.assertEqual(each[1], 0)
+        self.assertGreater(each[2], .1)
+
+    def test_together_when_the_picture_is_darkened(self):
+        look = self.two("picture")
+        call = look(1, "code.exe", .95)
+        self.assertGreater(call.args[0], .1)
+        self.assertNotIn("each", call.kwargs)
+        self.assertEqual(self.ctrl.state_snapshot()["dim"]["screens"], [])
+        self.assertLess(look(2, "chrome.exe", .05).args[0], .01)
+        look = self.two()
+        self.ctrl.dimmer.refused = True  # one of the monitors cannot
+        self.assertNotIn("each", look(1, "code.exe", .95).kwargs)
+
+    def test_a_light_and_a_dark_half(self):
+        look = self.two()
+        light_ = look(1, "code.exe", Beside.f(.95, .1, .5), 120, part=.5).kwargs["each"][1]
+        dark = look(1, "chrome.exe", Beside.f(.1, .95, .5), 120, part=.5).kwargs["each"][1]
+        alone = look(1, "code.exe", .95, 120).kwargs["each"][1]
+        self.assertTrue(0 < dark <= light_ < alone, (dark, light_, alone))
+        self.assertLess(light_ - dark, .12)
 
     def test_switches_of_an_app_are_separate(self):
         c, m = self.ctrl, self.ctrl.live

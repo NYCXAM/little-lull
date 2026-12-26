@@ -19,10 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# Field indices in the 46-number output line (features.h):
+# Field indices in the output line (features.h):
 # 0:p10 1:median 2:p90 3:bright 4:sat 5:tint 6:contrast 7:text 8:height 9:change
 # 10:density 11:cost_ms 12:cluster 13:unchanged 14:faint 15:aim 16:mid 17:rim
 # 18..45: 28 layout floats
+# 46:rest of the screen 47:share of it the window covers (Windows only, not compared)
 RATIO_INDICES = (0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 14, 16, 17, *range(18, 46))
 HEIGHT_INDEX = 8
 EXACT_INDICES = (12, 13, 15)  # cluster, unchanged, aim (and change<0 vs >=0 sign)
@@ -222,8 +223,8 @@ def run_all(exe: Path | None = None) -> dict[str, list[str | list[float]]]:
                 parsed.append("black")
             else:
                 vals = [float(x) for x in s.split()]
-                assert len(vals) == 46, f"{name}: expected 46 numbers, got {len(vals)}"
-                parsed.append(vals)
+                assert len(vals) in (46, 48), f"{name}: expected 46 or 48 numbers, got {len(vals)}"
+                parsed.append(vals[:46])
         assert len(parsed) == len(frames), f"{name}: expected {len(frames)} outputs, got {len(parsed)}"
         results[name] = parsed
     return results
