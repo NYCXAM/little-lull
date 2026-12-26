@@ -97,6 +97,10 @@ if cliArgs.contains("--capture") {
     let captureRunner = CaptureRunner()
     captureRunner.start()
     app.run()
+} else if cliArgs.contains("--dim") {
+    let dimmerRunner = DimmerRunner()
+    dimmerRunner.start()
+    app.run()
 } else {
     let runner = HelperRunner()
     runner.start()
