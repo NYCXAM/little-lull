@@ -25,6 +25,8 @@ struct WindowSnapshot: Codable {
     let window_part: Double
     let screen_primary: Bool
     let screen_scale: Double
+    let screen_pitch: Int
+    let screen_count: Int
     let pointer_primary: Bool?
     let screen_beside: String
     let locked: Bool
@@ -258,6 +260,7 @@ final class WindowProbe {
         var safeTop: Double = 0
         var isPrimary = true
         var scale: Double = 1.0
+        var pitch: Int = 0
         if chosenIdx < screens.count {
             let scr = screens[chosenIdx]
             screenFrameCG = Self.appKitToCG(scr.frame, primaryHeight: primaryHeight)
@@ -265,6 +268,16 @@ final class WindowProbe {
             safeTop = Double(scr.safeAreaInsets.top)
             isPrimary = (chosenIdx == 0)
             scale = Double(scr.backingScaleFactor)
+            if let dispID = scr.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID {
+                let mm = CGDisplayScreenSize(dispID)
+                if mm.height > 10.0 {
+                    // Captured frames use 1x logical point coordinates, so pitch is logical points per inch.
+                    let ptPerIn = Int((Double(scr.frame.size.height) / (Double(mm.height) / 25.4)).rounded())
+                    if ptPerIn >= 40 && ptPerIn <= 600 {
+                        pitch = ptPerIn
+                    }
+                }
+            }
         }
 
         let mode = Self.classifyWindowMode(
@@ -298,6 +311,8 @@ final class WindowProbe {
             window_part: windowPart,
             screen_primary: isPrimary,
             screen_scale: scale,
+            screen_pitch: pitch,
+            screen_count: screens.count,
             pointer_primary: pointerPrimary,
             screen_beside: screenBeside,
             locked: flags.documented || flags.supplemental,

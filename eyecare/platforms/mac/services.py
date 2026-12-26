@@ -139,6 +139,10 @@ def owner_of(window_id: int) -> tuple[str, int]:
     return _client.owner_of(window_id)
 
 
+def screen_count() -> int | None:
+    return _client.screen_count()
+
+
 def notification_state() -> Availability:
     return _client.notification_state()
 
