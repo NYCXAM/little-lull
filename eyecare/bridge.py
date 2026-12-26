@@ -494,10 +494,11 @@ class HeadlessController:
         hold = ("off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep")
                 else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
         st = m.stamina_state()
+        room = None if sys.platform == "darwin" else cam.lit()
         amount = self.dimming.tick(
             c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
             page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=cam.lit(), eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
         if self.dimmer:
             self.dimmer.set(amount, pointer=not full)
 
