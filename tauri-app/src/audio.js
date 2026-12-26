@@ -118,12 +118,12 @@ const TOUCH = [
 ];
 let lastSound = -1000;
 
-function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1 } = {}) {
+function touch(theme, pitch = 1, { start = 0, gain = 0.045, long = 1, bend } = {}) {
   const ac = ensureCtx();
   if (!ac) return;
   const t = TOUCH[theme] || TOUCH[0];
   if (t.noise) noiseBurst(ac, { start, dur: 0.022, gain: t.noise[0], bandHz: t.noise[1] * pitch, q: 2.5 });
-  note(ac, t.hz * pitch, { start, dur: t.dur * long, gain, type: t.wave, bend: t.bend, filterHz: t.cut });
+  note(ac, t.hz * pitch, { start, dur: t.dur * long, gain, type: t.wave, bend: bend ?? t.bend, filterHz: t.cut });
 }
 
 /** Any button without a sound of its own. */
@@ -152,11 +152,62 @@ const playSlide = (theme, at) => {
   heard("slide");
   touch(theme, 0.8 + 0.7 * at, { gain: 0.026, long: 0.8 });
 };
-/** Per-minute click while dragging the Pomodoro ring */
-export const playDialTick = (theme, minutes = 25) => {
+
+/*
+ * The focus timer's ring. Every minute is a quiet tick a little higher than the last, all the way to three hours.
+ * On each quarter of an hour the same climb is heard in a fuller voice, with its octave below, to confirm the place.
+ * From 5 to 60 minutes it goes from a fourth below the theme's note to the octave above it.
+ */
+const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25]; // what gives each theme its mood
+const DIAL_GAP_MS = 40; // a fast turn ticks no quicker than this, or the ticks run together into a whirr
+let dialAt = -Infinity;
+
+/** The pitch of a minute: a smooth climb through the notes of a chord, one for each quarter of the first hour. */
+function climb(theme, minute) {
+  const chord = [[5, 0.75], [15, 1], [30, HALF_HOUR[theme] ?? 1.25], [45, 1.5], [60, 2], [180, 3]];
+  const k = Math.max(1, chord.findIndex(([m]) => minute <= m));
+  const [[m0, p0], [m1, p1]] = [chord[k - 1], chord[k]];
+  return p0 * (p1 / p0) ** ((minute - m0) / (m1 - m0));
+}
+
+/** What is heard on the way from one minute to another: the pitch, and whether a quarter of an hour was reached. */
+export function dialStep(theme, from, to) {
+  const [low, high] = from < to ? [from + 1, to] : [to, from - 1];
+  const mark = Math.floor(high / 15) * 15; // a quick turn skips minutes, but not the quarters
+  return mark >= low ? { pitch: climb(theme, mark), quarter: true } : { pitch: climb(theme, to), quarter: false };
+}
+
+/**
+ * In the ring no touch may bend upwards: a row of them would keep asking a question.
+ * The highest voices start lower here, to have room to climb, and high notes are softer, as they carry further.
+ */
+function dialTouch(theme, pitch, { gain, ...how }) {
+  const t = TOUCH[theme] || TOUCH[0];
+  const p = pitch * (t.hz > 1000 ? 0.75 : 1);
+  touch(theme, p, { ...how, gain: gain / Math.max(1, pitch) ** 0.6, bend: Math.min(t.bend ?? 0, -0.03) });
+}
+
+/** The ring turned from one minute to another. False if it came too soon after the last tick to be heard. */
+export function playDialTick(theme, from, to) {
+  const now = performance.now();
+  const { pitch, quarter } = dialStep(theme, from, to);
+  if (!quarter && now - dialAt < DIAL_GAP_MS) return false;
+  dialAt = now;
   heard("dial");
-  touch(theme, 0.85 + 0.45 * Math.max(0, Math.min(1, (minutes - 5) / 85)), { gain: 0.04 });
-};
+  if (quarter) {
+    dialTouch(theme, pitch, { gain: 0.06, long: 2.4 });
+    dialTouch(theme, pitch / 2, { gain: 0.034, long: 2.8 });
+  } else dialTouch(theme, pitch, { gain: 0.029, long: 0.8 });
+  return true;
+}
+/** The ring let go at a new length: one step down to the theme's note, in the octave the ring had climbed to. Kyoto has its own scale. */
+export function playDialSet(theme, minutes) {
+  heard("dial set");
+  const home = minutes < 50 ? 1 : 2;
+  dialTouch(theme, home * (theme === 8 ? 1.067 : 1.125), { start: 0.03, gain: 0.032, long: 1.2 });
+  dialTouch(theme, home, { start: 0.12, gain: 0.048, long: 2.6 });
+  dialTouch(theme, home / 2, { start: 0.12, gain: 0.026, long: 3 });
+}
 
 /** Gives everything pressable on the page a sound, unless its own handler has just made one. */
 export function wireTouch(getTheme) {
