@@ -90,6 +90,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
     private static let loginWindowBundle = "com.apple.loginwindow"
     private static let windowManagerBundle = "com.apple.WindowManager"
     private static let screenSaverLayer = Int(CGWindowLevelForKey(.screenSaverWindow))
+    private static let settleGuardMs: Double = 2500.0
 
     private static func processPath(pid: Int32) -> String {
         guard pid > 0 else { return "" }
@@ -454,7 +455,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         let nowMach = mach_absolute_time()
         let size = FrontSize(bounds)
         let cutoffDelta = Self.msToMachTicks(120.0)
-        let settleDelta = Self.msToMachTicks(1500.0)
+        let settleDelta = Self.msToMachTicks(Self.settleGuardMs)
         lock.withLock {
             if wid != trackedFrontWinID {
                 trackedFrontWinID = wid
@@ -484,11 +485,11 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// Within 1.5s after switching windows, hold off analysis if the foreground window is still
+    /// Within 2.5s after switching windows, hold off analysis if the foreground window is still
     /// smaller than 320x240 or its size changed since the previous check (e.g., Stage Manager zoom-in).
-    /// Permanently small windows fall back to full-screen analysis once 1.5s has elapsed.
+    /// Permanently small windows fall back to full-screen analysis once 2.5s has elapsed.
     private func isWindowSettling(snap: DesktopSnapshot, nowMach: UInt64, updateTickSize: Bool) -> Bool {
-        let settleDelta = Self.msToMachTicks(1500.0)
+        let settleDelta = Self.msToMachTicks(Self.settleGuardMs)
         let cutoffDelta = Self.msToMachTicks(120.0)
         let curSize = FrontSize(snap.frontBoundsCG)
         let clippedSmall: Bool = {
@@ -1184,7 +1185,7 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
                 if FrontSize(afterSnap.frontBoundsCG) != FrontSize(snap.frontBoundsCG) {
                     let afterMach = mach_absolute_time()
                     let stillSettling = lock.withLock {
-                        afterMach >= self.switchAnimStartMach && (afterMach &- self.switchAnimStartMach) < Self.msToMachTicks(1500.0)
+                        afterMach >= self.switchAnimStartMach && (afterMach &- self.switchAnimStartMach) < Self.msToMachTicks(Self.settleGuardMs)
                     }
                     if stillSettling {
                         analyzer.reset()
