@@ -11,17 +11,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- Words ----
 const REFUSED = "没有拿到许可，摄像头不会打开。改变主意的话，再开启一次，会重新询问。";
 const BLOCKED = "Windows 没有允许桌面应用使用摄像头。在 Windows 设置里打开「允许桌面应用访问你的摄像头」，再试一次。";
+const MAC_BLOCKED = "没有摄像头的使用许可。请在「系统设置 → 隐私与安全性 → 摄像头」里打开「歇一会」，再试一次。";
+const MAC_CAMERA_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera";
 const STATE = {
   starting: "正在打开摄像头…", denied: "没有摄像头的使用许可，关掉再打开会重新询问", busy: "摄像头正被别的应用使用，稍后自动再试",
   missing: "没有找到摄像头", failed: "摄像头没有打开，稍后自动再试", off: "正在准备…",
 };
+const MAC_DENIED = "没有摄像头的使用许可，请在系统设置 → 隐私与安全性 → 摄像头里打开";
 const HOLD = { ask: "等你决定这次要不要打开", no: "这次没有打开", app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭" };
 
 /** One line on what the camera sees right now. */
-export function cameraLine(cam) {
+export function cameraLine(cam, mac = false) {
   if (!cam?.on) return "没有打开";
   if (cam.hold) return HOLD[cam.hold] || "";
-  if (cam.state !== "on") return STATE[cam.state] || STATE.off;
+  if (cam.state !== "on") return mac && cam.state === "denied" ? MAC_DENIED : (STATE[cam.state] || STATE.off);
   if (cam.presence === "away") return "座位空着，计时已暂停";
   if (cam.presence === "body") return "在座位上，没看到脸";
   if (cam.presence !== "here") return "检测不到头部";
@@ -30,10 +33,10 @@ export function cameraLine(cam) {
 }
 
 export const TIP = {
-  font: ["字太小了，放大一点", (cm) => `你凑到了约 ${cm} 厘米，又在看小字。按 Ctrl 和 + 放大，比凑近舒服。`],
+  font: ["字太小了，放大一点", (cm, mac = false) => mac ? `你凑到了约 ${cm} 厘米，又在看小字。按 Command 和 + 放大，比凑近舒服。` : `你凑到了约 ${cm} 厘米，又在看小字。按 Ctrl 和 + 放大，比凑近舒服。`],
   near: ["离屏幕有点近", (cm) => `现在约 ${cm} 厘米，往后靠一靠。`],
   head: ["检测不到头部", () => "计时照常进行。坐回画面里，或者调一下摄像头、笔记本屏幕的角度。"],
-  cal: ["校准一下摄像头吧", () => "约一分钟。校准后，离屏幕多远、看的是哪块屏和房间亮度才准。"],
+  cal: ["校准一下摄像头吧", (_cm, mac = false) => mac ? "约一分钟。校准后，离屏幕多远才准。" : "约一分钟。校准后，离屏幕多远、看的是哪块屏和房间亮度才准。"],
   lens: ["换了摄像头，校准一次吧", () => "每个摄像头看到的远近不一样。校准结果会分开记住，换回来不用重做。"],
   lamp: ["开盏灯吧", () => "房间很暗，只有屏幕亮着，这样眼睛更容易累。"],
 };
@@ -48,18 +51,18 @@ const GAP = {
 };
 
 /** The four readings for the home page and the desktop card: [name, value, a word more, whether it stands out]. Null while there is nothing to read. */
-export function cameraCells(cam) {
+export function cameraCells(cam, mac = false) {
   if (!cam?.on || cam.hold || cam.state !== "on") return null;
   const here = cam.presence === "here";
   const seen = cam.aside;
-  const where = cam.presence === "away" ? "座位空着" : cam.presence === "body" ? "在座位上" : !here ? "看不到头部" : !cam.second ? "看到你了" : { main: "主屏", both: "两块屏", second: "副屏" }[cam.side];
+  const where = cam.presence === "away" ? "座位空着" : cam.presence === "body" ? "在座位上" : !here ? "看不到头部" : (mac || !cam.second) ? "看到你了" : { main: "主屏", both: "两块屏", second: "副屏" }[cam.side];
   const gap = here && cam.gap && cam.gap.ago < 300 && !(seen && seen.ago < cam.gap.ago) ? GAP[cam.gap.why](cam.gap.seconds) : "";
   const more = cam.presence === "away" ? "计时已暂停" : gap ? gap
     : seen && !seen.now ? `刚才看了副屏 ${minutes(seen.seconds)}` : seen?.now && seen.title ? seen.title : "";
   return [
     ["离屏幕", here && cam.cm ? `${cam.cm} 厘米` : "—", cam.near ? "太近了" : cam.usual ? `平时约 ${cam.usual} 厘米` : "校准后更准", cam.near],
     ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.slow && cam.rate == null ? "画面太慢，开灯试试" : here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
-    ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
+    ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", !mac && cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
     ["在看", where, more, cam.presence === "away"],
   ];
 }
@@ -76,12 +79,26 @@ export const WITH = [
   ["哪个应用最费眼", "不能用", "可以用，需要单独打开"],
 ];
 
+const WITH_MAC = [
+  ["什么时候提醒休息", "只看屏幕内容、键鼠和时间", "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点"],
+  ["离开座位", "一段时间没操作才算离开", "座位空了约 20 秒就暂停计时，回来时问你有没有放松"],
+  ["低头看书、看长文", "可能被当成离开", "看得到你，就接着计时"],
+  ["坐得太近、字太小、房间太暗", "不能提醒", "可以提醒"],
+  ["景色随房间变暗", "不能用", "可以用"],
+  ["哪个应用最费眼", "不能用", "可以用，需要单独打开"],
+];
+
 const LINKS = [
   ["MediaPipe", "在本机识别人脸的开源组件，Apache 2.0", "https://github.com/google-ai-edge/mediapipe"],
   ["Face Landmarker", "识别眼睛和头部位置的模型", "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker"],
   ["EfficientDet-Lite0", "看不到脸时，判断座位上有没有人的模型", "https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector"],
   ["@mediapipe/tasks-vision", "软件里使用的安装包，版本 1.5.0", "https://www.npmjs.com/package/@mediapipe/tasks-vision"],
   ["Microsoft Edge WebView2", "打开摄像头和显示界面", "https://developer.microsoft.com/microsoft-edge/webview2/"],
+];
+
+const LINKS_MAC = [
+  ...LINKS.slice(0, -1),
+  ["Apple WebKit (WKWebView)", "打开摄像头和显示界面", "https://webkit.org/"],
 ];
 
 const PRIVACY = "画面只在这台电脑的内存里看一眼就丢掉，不保存，不上传。距离和眨眼这些读数也不记录。保存在本机的只有校准结果，和你单独打开「哪个应用最费眼」后每个应用的累计数字。";
@@ -152,31 +169,40 @@ globalThis.document?.addEventListener("click", (ev) => {
   if (b) playScene(b.closest(".cam-show"), Number(b.dataset.camScene));
 });
 
-const table = () => `<table class="cam-table"><thead><tr><th></th><th>不开摄像头</th><th>打开摄像头</th></tr></thead><tbody>${WITH.map(([what, no, yes]) => `<tr><th>${what}</th><td>${no}</td><td>${yes}</td></tr>`).join("")}</tbody></table>`;
-const links = () => `<ul class="cam-links">${LINKS.map(([name, what, url]) => `<li><a href="${url}" data-link="${url}" target="_blank" rel="noreferrer" translate="no">${name}</a><span>${what}</span></li>`).join("")}</ul>`;
-const more = () => `
-  <details class="cam-more"><summary>开和不开有什么区别</summary>${table()}</details>
-  <details class="cam-more"><summary>用到的开源组件</summary>${links()}</details>`;
+const table = (mac) => `<table class="cam-table"><thead><tr><th></th><th>不开摄像头</th><th>打开摄像头</th></tr></thead><tbody>${(mac ? WITH_MAC : WITH).map(([what, no, yes]) => `<tr><th>${what}</th><td>${no}</td><td>${yes}</td></tr>`).join("")}</tbody></table>`;
+const links = (mac) => `<ul class="cam-links">${(mac ? LINKS_MAC : LINKS).map(([name, what, url]) => `<li><a href="${url}" data-link="${url}" target="_blank" rel="noreferrer" translate="no">${name}</a><span>${what}</span></li>`).join("")}</ul>`;
+const more = (mac) => `
+  <details class="cam-more"><summary>开和不开有什么区别</summary>${table(mac)}</details>
+  <details class="cam-more"><summary>用到的开源组件</summary>${links(mac)}</details>`;
 
 const problem = `<div class="scene-sub cam-problem" role="alert"></div>`;
 const calButton = (cal) => `<button type="button" class="${cal?.k ? "btn-ghost" : "btn-primary"}" data-cam="cal">${cal?.k ? "重新校准" : "校准，约一分钟"}</button>`;
 const openNow = `<button type="button" class="btn-primary" data-cam="open">现在打开</button>`;
+const openMacCamSettings = `<button type="button" class="btn-ghost" data-link="${MAC_CAMERA_SETTINGS}" style="padding:3px 9px;font-size:12px;">打开摄像头权限设置</button>`;
 
 /** The page of the tour. */
-export const cameraPage = ({ camera, config }) => `
+export const cameraPage = (state) => {
+  const { camera, config } = state;
+  const mac = isMac(state);
+  return `
   <div class="tour-picks" role="group"><button type="button" data-cam="off" class="${camera?.on ? "" : "on"}" aria-pressed="${!camera?.on}">不开启</button><button type="button" data-cam="on" class="${camera?.on ? "on" : ""}" aria-pressed="${Boolean(camera?.on)}">开启摄像头</button></div>
   ${problem}
   <section class="cam-body cam-tour" ${camera?.on ? "" : "inert"}>${PICTURE}
-  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li><li>房间有多亮：和屏幕亮度比一比。</li><li>人在不在：座位空了就暂停计时。</li></ul>
-  <div class="cam-row">${calButton(config.camera_cal)}<span class="scene-sub" data-cam-line>${cameraLine(camera)}</span></div></section>
-  <div class="scene-sub">${PRIVACY}</div>${more()}`;
+  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li><li>${mac ? "房间太暗：关灯后会提醒。" : "房间有多亮：和屏幕亮度比一比。"}</li><li>人在不在：座位空了就暂停计时。</li></ul>
+  <div class="cam-row">${calButton(config.camera_cal)}<span class="scene-sub" data-cam-line>${cameraLine(camera, mac)}</span></div></section>
+  <div class="scene-sub">${PRIVACY}</div>${more(mac)}`;
+};
 
 /** The page in the settings. `field` and `check` are the page's own rows. With the feature off everything that hangs on it is grey. */
 export function cameraCard(state, { stepField, checkField }) {
   const c = state.config || {};
   const cam = state.camera || {};
   const cal = c.camera_cal || {};
+  const mac = isMac(state);
   const waits = cam.hold === "ask" || cam.hold === "no";
+  const calNote = mac
+    ? (cal.cm ? `校准过，你平时离屏幕约 ${cal.cm} 厘米` : "校准后，离屏幕多远才准")
+    : (cal.cm ? (cal.side != null ? `校准过，你平时离屏幕约 ${cal.cm} 厘米，记住了副屏` : `校准过，你平时离屏幕约 ${cal.cm} 厘米，没有记副屏`) : "校准后，距离、副屏和房间亮度才准");
   return `
     <section class="desk-card wide-card" id="camera-card">
       <div class="desk-head"><h3>摄像头</h3><small>可选，不启用也能正常使用</small></div>
@@ -185,13 +211,13 @@ export function cameraCard(state, { stepField, checkField }) {
         <input type="checkbox" id="cfg-camera" data-cam="${cam.on ? "off" : "on"}" ${cam.on ? "checked" : ""} />
       </div>
       ${problem}
-      <div class="scene-sub">${PRIVACY}</div>${more()}
+      <div class="scene-sub">${PRIVACY}</div>${more(mac)}
     </section>
     <section class="desk-card wide-card cam-body" ${cam.on ? "" : "inert"}>
       <div class="cam-top">${PICTURE}<div>
         <div class="desk-head"><h3>现在的读数</h3>${cam.on ? "" : `<small>${"未启用"}</small>`}</div>
         <div id="cam-now"></div>
-        <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}${cal.side != null && cam.beside && edgeOf(cal, c.camera_edges) == null ? `<button type="button" class="btn-primary" data-cam="edge">补记主屏的边</button>` : ""}<span class="scene-sub">${cal.cm ? (cal.side != null ? `校准过，你平时离屏幕约 ${cal.cm} 厘米，记住了副屏` : `校准过，你平时离屏幕约 ${cal.cm} 厘米，没有记副屏`) : "校准后，距离、副屏和房间亮度才准"}</span></div>
+        <div class="cam-row">${waits ? openNow : ""}${calButton(cal)}${!mac && cal.side != null && cam.beside && edgeOf(cal, c.camera_edges) == null ? `<button type="button" class="btn-primary" data-cam="edge">补记主屏的边</button>` : ""}<span class="scene-sub">${calNote}</span></div>
       </div></div>
     </section>
     <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
@@ -210,11 +236,12 @@ export function cameraCard(state, { stepField, checkField }) {
 const cells = (list) => list.map(([name, value, note, loud]) => `<div class="metric-box cam-cell ${loud ? "is-loud" : ""}"><div class="metric-lbl">${name}</div><div class="metric-val">${value}</div><div class="scene-sub">${note}</div></div>`).join("");
 
 /** What the camera sees, as boxes, or one line on why there is nothing to see. */
-export function cameraStrip(cam) {
+export function cameraStrip(cam, mac = false) {
   if (!cam?.on) return "";
-  const list = cameraCells(cam);
+  const list = cameraCells(cam, mac);
   if (list) return `<div class="signals-grid cam-grid">${cells(list)}</div>`;
-  return `<div class="cam-row cam-quiet"><span class="scene-sub">摄像头：${cameraLine(cam)}</span>${cam.hold === "ask" || cam.hold === "no" ? openNow : ""}</div>`;
+  const action = cam.hold === "ask" || cam.hold === "no" ? openNow : mac && cam.state === "denied" ? openMacCamSettings : "";
+  return `<div class="cam-row cam-quiet"><span class="scene-sub">摄像头：${cameraLine(cam, mac)}</span>${action}</div>`;
 }
 
 const APPS = 6; // so many before the rest is asked for
@@ -224,7 +251,6 @@ export function appsCard(state, colours, all, names) {
   const { camera, config } = state || {};
   const { rows = [], rate, cm } = camera?.apps || {};
   const mac = isMac(state);
-  if (mac && rows.length < 2) return "";
   if (!config?.camera && rows.length < 2) return "";
   const head = (small) => `<div class="desk-head"><h3>哪个应用最费眼</h3><small>${small}</small></div>`;
   if (!config.camera_apps) {
@@ -252,9 +278,10 @@ export function appsCard(state, colours, all, names) {
 
 /** Keep what is on the page up to date, once a second. */
 export function patchCamera(state) {
-  document.querySelectorAll("[data-cam-line]").forEach((el) => (el.textContent = t(cameraLine(state.camera))));
+  const mac = isMac(state);
+  document.querySelectorAll("[data-cam-line]").forEach((el) => (el.textContent = t(cameraLine(state.camera, mac))));
   const now = document.getElementById("cam-now");
-  const boxes = say(state.camera?.on ? cameraStrip(state.camera) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => [n, "—", ""])).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
+  const boxes = say(state.camera?.on ? cameraStrip(state.camera, mac) : cells(["离屏幕", "眨眼", "房间", "在看"].map((n) => [n, "—", ""])).replace(/^/, `<div class="signals-grid cam-grid">`) + "</div>");
   if (now && now.dataset.now !== boxes) now.innerHTML = now.dataset.now = boxes;
 }
 
@@ -267,8 +294,19 @@ export function followCamera(state) {
 }
 
 /** Asks for the permission here, where a question can be seen, and lets go of the camera at once. Returns what went wrong. */
-async function permission() {
+async function permission(mac = false) {
   if (!(await isTauri())) return "这里是网页预览，摄像头只在桌面软件里能用。";
+  if (mac) {
+    const status = await tauriCall("camera_permission_status");
+    if (status === "denied" || status === "restricted") return MAC_BLOCKED;
+    try {
+      (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((track) => track.stop());
+      return "";
+    } catch (e) {
+      if (e?.name === "NotAllowedError" || e?.name === "SecurityError") return MAC_BLOCKED;
+      return { NotFoundError: "没有找到摄像头。接上以后再试一次。", NotReadableError: "摄像头正被别的应用使用。关掉那个应用后再试一次。" }[e?.name] || "摄像头没有打开，请再试一次。";
+    }
+  }
   const answer = async () => (await navigator.permissions.query({ name: "camera" }).catch(() => null))?.state;
   if ((await answer()) === "denied") await tauriCall("forget_camera_answer", { origin: location.origin }); // a no from before: ask again
   try {
@@ -297,14 +335,16 @@ export async function cameraClick(ev, app, redraw) {
   else if (what === "cal") return calibrate(app, redraw), true;
   else if (what === "edge") return calibrate(app, redraw, EDGE), true;
   else {
+    const mac = isMac(app.state?.());
     button.disabled = true;
-    const wrong = await permission();
+    const wrong = await permission(mac);
     if (wrong) {
       button.disabled = false;
       if (button.type === "checkbox") button.checked = false;
       const line = button.closest(".tour-picks, .cam-master").nextElementSibling;
       line.textContent = t(wrong);
       if (wrong === BLOCKED) line.insertAdjacentHTML("beforeend", say(` <a href="#" data-link="ms-settings:privacy-webcam">打开 Windows 设置</a>`));
+      else if (wrong === MAC_BLOCKED) line.insertAdjacentHTML("beforeend", say(` <button type="button" class="btn-ghost" data-link="${MAC_CAMERA_SETTINGS}" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开摄像头权限设置</button>`));
       return true;
     }
     await app.dispatch("save_config", { config: { camera: true } });
@@ -374,6 +414,7 @@ const CAL = [
     },
   },
   {
+    second: true,
     title: "有第二块屏幕吗？",
     text: "有的话，点开始后转头看着它的中间。这样看副屏时，软件知道该分析哪块屏，也不会把距离算错。没有就跳过。",
     go: "开始，看着副屏", busy: "看着副屏中间，约 4 秒…", skip: "没有副屏",
@@ -388,6 +429,7 @@ const CAL = [
   },
   EDGE, // only with one other screen, to the left or right
   {
+    light: true,
     title: "记住房间的亮度",
     text: "把灯开成平时的样子。接下来所有屏幕会先变黑，慢慢变白，再变黑，约 20 秒。看着屏幕别动，按任意键可以停下。",
     go: "开始", busy: "正在比较屏幕和房间的亮度…", skip: "跳过",
@@ -430,9 +472,19 @@ export function calibrate(app, done = () => {}, only = null) {
   host.className = "tour is-middle cam-cal";
   host.innerHTML = `<div class="tour-shade"></div><div class="tour-card" role="dialog" aria-modal="true" tabindex="-1"></div>`;
   const card = host.lastElementChild;
-  const cal = { ...(app.state().config.camera_cal || {}) };
-  let edges = app.state().config.camera_edges || [];
-  const steps = only ? [only] : CAL.filter((s) => s !== EDGE || app.state().camera?.beside);
+  const state = app.state();
+  const mac = isMac(state);
+  const singleScreen = state.camera?.screens === 1;
+  const cal = { ...(state.config.camera_cal || {}) };
+  let edges = state.config.camera_edges || [];
+  const steps = only
+    ? [only]
+    : CAL.filter((s) => {
+        if (mac && s.light) return false;
+        if ((mac || singleScreen) && (s.second || s === EDGE)) return false;
+        if (s === EDGE && !state.camera?.beside) return false;
+        return true;
+      });
   let step = 0;
   let busy = false;
 
@@ -443,7 +495,7 @@ export function calibrate(app, done = () => {}, only = null) {
         <footer><span class="tour-dots" aria-label="第 ${step + 1} 步，共 ${steps.length} 步">${steps.map((_, i) => `<i class="${i === step ? "on" : i < step ? "past" : ""}"></i>`).join("")}</span>
         <button type="button" class="link-btn" data-do="close">以后再说</button>${s.skip ? `<button type="button" class="btn-ghost" data-do="skip">${s.skip}</button>` : ""}
         <button type="button" class="btn-primary" data-do="run">${s.go}</button></footer>`
-      : `<h2>校准好了</h2><p>挪了屏幕或者换了房间，再校准一次就行。每个摄像头的校准会分开记住。</p><div class="tour-body"><div class="scene-sub" data-cam-line>${cameraLine(app.state().camera)}</div></div>
+      : `<h2>校准好了</h2><p>挪了屏幕或者换了房间，再校准一次就行。每个摄像头的校准会分开记住。</p><div class="tour-body"><div class="scene-sub" data-cam-line>${cameraLine(app.state().camera, mac)}</div></div>
         <footer><span class="tour-dots"></span><button type="button" class="btn-primary" data-do="close">完成</button></footer>`);
     const { offsetWidth: w, offsetHeight: h } = card;
     card.style.translate = `${Math.round((innerWidth - w) / 2)}px ${Math.round(Math.max(12, (innerHeight - h) / 2))}px`;

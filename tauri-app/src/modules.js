@@ -163,12 +163,14 @@ function mountCharts(body, kind, { note }) {
 }
 
 function mountCamera(body, kind, { note }) {
-  return ({ camera }) => {
-    const cells = cameraCells(camera);
+  return (state) => {
+    const { camera } = state;
+    const mac = isMac(state);
+    const cells = cameraCells(camera, mac);
     const seen = cells?.[3][2];
     note(seen || "");
     if (!cells) return setHTML(body, camera?.on
-      ? `<div class="wm-sub wm-wait is-${kind}">${cameraLine(camera)}</div>` // as tall as the readings: the widget keeps its size over a break
+      ? `<div class="wm-sub wm-wait is-${kind}">${cameraLine(camera, mac)}</div>` // as tall as the readings: the widget keeps its size over a break
       : `<div class="wm-sub">摄像头功能没有启用，可以在设置里打开</div>`);
     setHTML(body, kind === "stack"
       ? cells.map(([k, v, , loud]) => `<div class="wm-row ${loud ? "is-loud" : ""}"><span>${k}</span><b>${v}</b></div>`).join("")

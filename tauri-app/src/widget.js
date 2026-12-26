@@ -266,8 +266,7 @@ function patchEditor(desk, attached) {
   $("widget-stage").classList.toggle("is-editing", st.editing);
   $("w-hover-bar").classList.toggle("hidden", st.editing);
   if (!st.editing) return;
-  const available = Object.keys(MODULES).filter((k) => !isMac(st.state) || k !== "camera");
-  const chips = say(available
+  const chips = say(Object.keys(MODULES)
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
     .join(""));
   if ($("w-chips").innerHTML !== chips) $("w-chips").innerHTML = chips;

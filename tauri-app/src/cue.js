@@ -186,7 +186,7 @@ function render(state) {
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
         <div style="font-size:15px;font-weight:700;margin-bottom:4px;">${title}</div>
-        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:12px;">${text(tip.cm)}</div>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:12px;">${text(tip.cm, isMac(state))}</div>
         <div style="display:flex;gap:8px;">
           <button class="btn-primary" data-cact="${once ? "tip_cal" : "tip_done"}" style="flex:1;padding:8px 12px;font-size:12.5px;">${once ? "去校准" : "知道了"}</button>
           <button class="btn-ghost" data-cact="${once ? "tip_done" : "tip_never"}" style="padding:8px 12px;font-size:12.5px;">${once ? "以后再说" : "不再提示"}</button>

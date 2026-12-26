@@ -965,7 +965,7 @@ function updateMainBody(state) {
     capBtn.textContent = t("屏幕分析暂停中");
   }
 
-  setHTML(document.getElementById("cam-strip"), !mac && showCharts ? cameraStrip(state.camera) : "");
+  setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
@@ -1099,9 +1099,8 @@ function updateBanners(state) {
 /** Used modules first and in their order on the widget; the rest follow. */
 function updateChips(desk) {
   if (ui.chipSorter?.active) return;
-  const mac = isMac(ui.state);
-  const cur = attachedModules(desk).filter((k) => !mac || k !== "camera");
-  const keys = [...cur, ...Object.keys(MODULES).filter((k) => (!mac || k !== "camera") && !cur.includes(k))];
+  const cur = attachedModules(desk);
+  const keys = [...cur, ...Object.keys(MODULES).filter((k) => !cur.includes(k))];
   const box = document.getElementById("widget-attach-chips");
   const html = keys
     .map((k) => `<button class="chip-toggle ${cur.includes(k) ? "on" : ""}" data-attach-chip="${k}">${cur.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
@@ -1802,11 +1801,7 @@ function renderSettingsView(state) {
           </div>
         </section>`}
       </div>`)}
-    ${page("camera", mac ? `
-      <section class="desk-card wide-card">
-        <div class="desk-head"><h3>摄像头</h3><small>Mac 版还不支持</small></div>
-        <div class="scene-sub">Mac 版还不支持摄像头、眨眼距离检测与副屏视线识别，不会申请摄像头权限。</div>
-      </section>` : cameraCard(state, { stepField, checkField }))}
+    ${page("camera", cameraCard(state, { stepField, checkField }))}
     ${page("apps", `
       <section class="desk-card wide-card">
         <div class="desk-head"><h3>单独设置应用</h3><small>类型认错时直接指定，点亮的就是在这个应用里关掉的</small></div>
@@ -1825,7 +1820,7 @@ function renderSettingsView(state) {
             : ""
         }
         <details class="set-more"><summary>这些开关是什么意思</summary>
-          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。自动调暗与摄像头在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
+          <div class="scene-sub">${mac ? "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。摄像头：开会或直播要用时，让给那个应用。自动调暗在 Mac 版还不支持。" : "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。不调亮度：用它时屏幕保持原样，适合修图和看电影。摄像头：开会或直播要用时，让给那个应用。"}</div>
           <div class="scene-sub">指定类型后不再猜，全屏打字也不会当成游戏。浏览器里什么页面都有，最好别指定。</div>
         </details>
       </section>`)}
@@ -2144,7 +2139,7 @@ function renderApps(c) {
         <span class="kind-set">
           <select data-kind-of="${esc(app)}" aria-label="${esc(shown)} 的类型"><option value="">自动判断类型</option>${(ui.state?.scene_choices || []).map((t) => `<option value="${t}" ${t === kinds[app] ? "selected" : ""}>${t}</option>`).join("")}</select>
           ${switches.map(([k, name]) => `<button type="button" class="chip-toggle ${off[app]?.includes(k) ? "on" : ""}" data-off-switch="${k}" aria-pressed="${Boolean(off[app]?.includes(k))}">${name}</button>`).join("")}
-          ${mac ? "" : `<select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>`}
+          <select data-off-eye="${esc(app)}" aria-label="用这个应用时的摄像头">${EYE.map(([k, name]) => `<option value="${k}" ${(off[app]?.find((x) => x.startsWith("camera")) || "") === k ? "selected" : ""}>${name}</option>`).join("")}</select>
           <button type="button" class="btn-ghost" data-off-drop="${esc(app)}" aria-label="从名单里去掉 ${esc(shown)}">×</button>
         </span>
       </div>`;
@@ -2236,16 +2231,16 @@ function applyState(state) {
   }
 
   if (ui.inTauri) {
-    if (!isMac(state)) followCamera(state);
+    followCamera(state);
     const cueKey = state.live.prompt
       ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
       : state.live.pending_return
       ? `r:${state.live.pending_return.away_s}`
       : state.live.checkin
       ? "c"
-      : !isMac(state) && state.camera?.hold === "ask"
+      : state.camera?.hold === "ask"
       ? "a"
-      : !isMac(state) && state.camera?.tip
+      : state.camera?.tip
       ? `t:${state.camera.tip.id}`
       : "";
     if (cueKey !== ui.lastCueKey) {

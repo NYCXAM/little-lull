@@ -1166,6 +1166,16 @@ export const EN = {
   "Mac 版读不到屏幕亮度，保持未知，可以自己选一档": "Mac cannot read screen brightness; keep it unknown or choose a level",
   "保持未知": "Keep unknown",
   "选择或输入应用名": "Pick or type an app",
+  "没有摄像头的使用许可。请在「系统设置 → 隐私与安全性 → 摄像头」里打开「歇一会」，再试一次。": "Camera permission is off. Turn on “Little Lull” under System Settings → Privacy & Security → Camera and try again.",
+  "没有摄像头的使用许可，请在系统设置 → 隐私与安全性 → 摄像头里打开": "No camera permission. Enable it in System Settings → Privacy & Security → Camera",
+  "打开摄像头权限设置": "Open Camera settings",
+  "你凑到了约 {n} 厘米，又在看小字。按 Command 和 + 放大，比凑近舒服。": "You leaned in to about {n} cm to read small text. Command and + makes it larger, which is easier than leaning in.",
+  "约一分钟。校准后，离屏幕多远才准。": "It takes about a minute. Distance is only accurate afterwards.",
+  "校准后，离屏幕多远才准": "Distance is only accurate once calibrated",
+  "校准过，你平时离屏幕约 {n} 厘米": "Calibrated: you usually sit about {n} cm away",
+  "房间太暗：关灯后会提醒。": "Dark room: reminds you when the lamp goes out.",
+  "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点": "Blinks and distance count too, for up to 40%. A little later when you are fine, a little sooner when you are tired",
+  "不提醒：不弹提醒，也不响提示音。不检测：不分析画面，也不猜你在做什么，用眼时间照常算。摄像头：开会或直播要用时，让给那个应用。自动调暗在 Mac 版还不支持。": "No reminders: no pop-ups and no chimes. No analysis: it does not look at the screen or guess what you do; screen time still counts. Camera: leaves it to that app, for calls or streaming. Auto-dimming is not supported on Mac yet.",
 
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",
