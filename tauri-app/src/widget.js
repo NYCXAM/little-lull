@@ -273,10 +273,17 @@ function patchEditor(desk, attached) {
   $("w-hint").textContent = t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容");
 }
 
+const hiddenOnMac = () => Boolean(isMac(st.state) && (document.hidden || st.state?.desk?.widget_open === false));
+
 function render(state) {
   if (!state || followLang(state.config)) return;
   st.state = state;
   const { desk, live } = state;
+  document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
+  if (hiddenOnMac()) {
+    followFullScreen(state.config?.widget_fullscreen);
+    return;
+  }
   const theme = themeId(desk.theme);
   const attached = attachedModules(desk);
   document.body.dataset.theme = String(theme);
@@ -431,7 +438,7 @@ async function boot() {
   render(initial);
 
   const refresh = async () => render(await fetchState());
-  const syncAsleep = () => document.body.classList.toggle("asleep", document.hidden);
+  const syncAsleep = () => document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
   syncAsleep();
   document.addEventListener("visibilitychange", () => {
     syncAsleep();
@@ -451,7 +458,7 @@ async function boot() {
     traceShape();
   });
   startTicker(() => {
-    if (document.hidden && isMac(st.state)) return;
+    if (hiddenOnMac()) return;
     refresh();
   }, 1000, isMac(initial));
   if (st.inTauri) {
