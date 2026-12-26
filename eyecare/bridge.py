@@ -552,7 +552,33 @@ class HeadlessController:
                         self.camera.clear()  # measured through the other lens
                     self._keep_cal(*swap)
                 self.camera.report(data, time.monotonic())
-            return dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
+            stats_path = os.environ.get("EYECARE_CAMERA_STATS", "")
+            if stats_path and type(data) is dict:
+                try:
+                    with open(stats_path, "a", encoding="utf-8") as fh:
+                        fh.write(
+                            json.dumps(
+                                {
+                                    "ts": round(time.time(), 3),
+                                    "state": data.get("state"),
+                                    "diag": data.get("diag"),
+                                    "face": data.get("face"),
+                                    "blinks": data.get("blinks"),
+                                    "cm": data.get("cm"),
+                                    "luma": data.get("luma"),
+                                    "dark": data.get("dark"),
+                                    "person": data.get("person"),
+                                },
+                                ensure_ascii=False,
+                            )
+                            + "\n"
+                        )
+                except OSError:
+                    pass
+            out = dict(run=bool(c["camera"] and not self.camera_hold), why=self.camera_hold, cal=c["camera_cal"], border=border(c["camera_cal"], c["camera_edges"], self.border))
+            if stats_path:
+                out["diag"] = True
+            return out
 
     def persist(self):
         if self.testing:
@@ -1483,7 +1509,9 @@ class HeadlessController:
                 ),
                 camera=self.camera.snapshot(m.c["near_cm"]) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
-                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside, aside=self._aside_card(),
+                    usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside,
+                    screens=self.backend.screen_count() if (self.backend and hasattr(self.backend, "screen_count")) else None,
+                    aside=self._aside_card(),
                     apps=self.app_eyes.table() if m.c["camera_apps"] else None,
                 ),
                 desk=dict(
