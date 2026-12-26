@@ -874,6 +874,7 @@ export const EN = {
   "已经是最新版本": "This is the latest version",
   "没查到，可能连不上 GitHub。等会儿再试，或去下载页看看": "No answer, GitHub may be out of reach. Try again later or look at the download page",
   "有新版本 {v}。更新时会重启，设置和统计都会保留": "Version {v} is out. Updating restarts the app; settings and statistics stay",
+  "有新版本 {v}。请到下载页下载新的 zip，设置和统计都会保留": "Version {v} is out. Get the new zip from the download page; settings and statistics stay",
   "有新版本 {v}。这份是自己编译的，请到下载页看看": "Version {v} is out. This copy was built by hand, so see the download page",
   "正在下载 {n}%": "Downloading {n}%",
   "正在安装，马上会重新打开": "Installing, the app will be back in a moment",

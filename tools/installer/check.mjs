@@ -1,7 +1,8 @@
 // Installs, starts, updates and removes the `--test` build on this computer, beside the real app and without touching it:
 //   py -3.13 tools/installer/build.py --test
 //   node tools/installer/check.mjs
-// It also updates itself from the first build to the second, which it is offered by a small server here.
+// It also updates itself from the first build to the second, which it is offered by a small server here. The copy from
+// the zip is offered the same and must leave it at saying so.
 // The app is started with an empty environment, so it cannot find a Python, Node or repository of this computer.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -10,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const NAME = "歇一会 安装测试", ID = "com.adaptiveeyecare.installertest", EXE = "eyecare-installer-test.exe";
-const LOCAL = process.env.LOCALAPPDATA, DIR = resolve(import.meta.dirname, "../../local/installer/test/app"), WEB = join(LOCAL, ID);
+const LOCAL = process.env.LOCALAPPDATA, DIR = resolve(import.meta.dirname, "../../local/installer/test/app"), UNZIPPED = resolve(DIR, "../unzipped/Little-Lull"), WEB = join(LOCAL, ID);
 const HOME = join(tmpdir(), "eyecare-installer-test"), DATA = join(HOME, "AdaptiveEyeCare");
 const RUN = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", ENTRY = "AdaptiveEyeCareInstallerTest";
 const UNINSTALL = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${NAME}`;
@@ -25,9 +26,9 @@ const until = async (what, ms = 45000) => { for (const end = Date.now() + ms; Da
 let bad = 0;
 const check = (ok, text) => { console.log(ok ? "ok  " : "FAIL", text); if (!ok) bad++; };
 const reg = (key, value) => { try { return execFileSync("reg", ["query", key, ...(value ? ["/v", value] : [])], { stdio: ["ignore", "pipe", "ignore"] }).toString(); } catch { return ""; } };
-/** Programs that run out of the installed folder. */
-const running = () => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command",
-  `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${DIR}\\') } | ForEach-Object { $_.ProcessName })`]).toString() || "[]");
+/** Programs that run out of the installed folder, or another one. */
+const running = (dir = DIR) => JSON.parse(execFileSync("powershell", ["-NoProfile", "-Command",
+  `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith('${dir}\\') } | ForEach-Object { $_.ProcessName })`]).toString() || "[]");
 
 // The folder comes last and without quotes, spaces or not: the installer takes everything after /D= as it stands.
 const install = (...args) => execFileSync(setup, ["/S", ...args], { timeout: 100000, windowsVerbatimArguments: true, argv0: `"${setup}"` });
@@ -58,12 +59,12 @@ async function attach(address) {
 }
 
 /** Starts the app the way the sign-in entry does. */
-async function start() {
+async function start(dir = DIR) {
   const windows = process.env.SystemRoot;
   const env = { SystemRoot: windows, windir: windows, SystemDrive: "C:", PATH: `${windows}\\System32;${windows}`, TEMP: tmpdir(), TMP: tmpdir(),
     USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, LOCALAPPDATA: HOME, ProgramData: process.env.ProgramData,
     ProgramFiles: process.env.ProgramFiles, "ProgramFiles(x86)": process.env["ProgramFiles(x86)"] };
-  spawn(join(DIR, EXE), ["--tray"], { cwd: tmpdir(), env, detached: true, stdio: "ignore" }).unref();
+  spawn(join(dir, EXE), ["--tray"], { cwd: tmpdir(), env, detached: true, stdio: "ignore" }).unref();
   return reach();
 }
 
@@ -198,6 +199,32 @@ async function update(app) {
   return back;
 }
 
+/** The copy from the zip, with nothing installed. */
+async function unzipped() {
+  const out = resolve(DIR, "../out"), into = resolve(UNZIPPED, "..");
+  rmSync(into, { recursive: true, force: true });
+  mkdirSync(into, { recursive: true });
+  execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", join(out, readdirSync(out).find((f) => f.endsWith("-portable.zip"))), "-C", into]);
+  const app = await start(UNZIPPED);
+  check(app?.bridge && (await app.api("state")), "the copy from the zip starts and its background part answers");
+  const server = createServer((req, res) => res.end(JSON.stringify(next.told))).listen(9338, "127.0.0.1");
+  await until(() => app.run(`document.querySelector('[data-nav="settings"]')?.click(); document.querySelector('[data-set-page="general"]')?.click();
+    document.getElementById("update-card")?.hidden === false`), 10000); // just started, the page may not have its data yet
+  await app.run(`document.querySelector('[data-update="check"]').click()`);
+  const said = await until(async () => { const l = await app.run(`document.getElementById("update-line").textContent`); return /99\.0\.0/.test(l) && l; }, 15000);
+  check(/zip/.test(said), `it says that there is a new version: ${said}`);
+  const shown = await app.run(`[...document.querySelectorAll("[data-update]")].filter((b) => !b.hidden).map((b) => b.dataset.update).join()`);
+  check(shown === "page", `and offers only the download page: ${shown}`);
+  server.close();
+  server.closeAllConnections();
+  await Promise.race([app.run(`window.__TAURI_INTERNALS__.invoke("quit_app")`), sleep(1000)]);
+  check(await until(() => !running(UNZIPPED).length, 12000), "it ends with all its parts");
+  app.close();
+  check(!reg(UNINSTALL) && !existsSync(DIR), "nothing was installed");
+  await until(() => { try { rmSync(into, { recursive: true, force: true }); rmSync(WEB, { recursive: true, force: true }); return true; } catch { return false; } }, 10000);
+  check(!existsSync(into), "its folder can simply be deleted");
+}
+
 install(`/D=${DIR}`);
 check(existsSync(join(DIR, EXE)) && existsSync(join(DIR, "THIRD-PARTY-NOTICES.txt")), "installed");
 check(reg(UNINSTALL).includes("DisplayVersion"), "listed among the installed apps");
@@ -233,6 +260,7 @@ check(existsSync(join(DATA, "preferences.json")), "settings stay by default");
 install(`/D=${DIR}`);
 check(await uninstall("/DELETEAPPDATA"), "uninstalled again");
 check(await until(() => !existsSync(DATA) && !existsSync(WEB), 10000), "settings are gone when that is chosen");
+await unzipped();
 check(reg(RUN, "AdaptiveEyeCare") === own, "the real app's sign-in entry is as before");
 rmSync(HOME, { recursive: true, force: true });
 console.log(bad ? `${bad} failed` : "all passed");

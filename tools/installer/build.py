@@ -1,11 +1,13 @@
-"""Builds the Windows installer. Run it with a Python 3.13 from python.org, whose files go into the package:
+"""Builds the Windows installer and the zip that needs no installing. Run it with a Python 3.13 from python.org,
+whose files go into the package:
 
     py -3.13 tools/installer/build.py
 
 Everything is made under local/installer, so a running copy of the app is not touched. The result is
-local/installer/release/out: the installer, and latest.json, which tells the installed copies about it. Both go
-into the release on GitHub under the names they have, with the tag v<version>. `--test` makes a copy with another
-name and id, which can be installed and removed next to the real app, and a newer version of it to update to.
+local/installer/release/out: the installer, the zip, and latest.json, which tells the copies in use about the new
+version. All three go into the release on GitHub under the names they have, with the tag v<version>. `--test` makes a
+copy with another name and id, which can be installed and removed next to the real app, and a newer version of it to
+update to.
 
 The app runs a downloaded version only if it is signed with the private key in KEY, which is in no repository. Without
 that key no installed copy can ever be updated again.
@@ -33,6 +35,7 @@ WORK = ROOT / "local" / "installer"
 TAURI = APP / "node_modules" / "@tauri-apps" / "cli" / "tauri.js"
 PYTHON = Path(sys.base_prefix)
 KEY = Path(os.environ.get("LITTLE_LULL_KEY", Path.home() / ".little-lull" / "update.key"))
+EXE = "adaptive-eye-care"  # the program as Cargo names it; the app knows itself by this name, see eyecare/bridge.py
 TAG = f"python{sys.version_info.major}{sys.version_info.minor}"
 
 # The backend uses the standard library only, and of the compiled parts only these. OpenSSL is left out on
@@ -113,8 +116,17 @@ def make_stage(stage):
                    cwd=tempfile.gettempdir(), check=True)
 
 
-def build(kind, config, key, address, extra_env=()):
-    """One installer, signed, with the latest.json that announces it. `address` is where both will lie."""
+def make_zip(to, stage, exe):
+    """The same files as the installer brings, in one folder. Without an uninstall.exe beside it the app knows that it
+    was not installed, and only says that there is a new version instead of running the installer (update.rs)."""
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.write(exe, f"Little-Lull/{exe.name}")
+        for f in sorted(filter(Path.is_file, stage.rglob("*"))):
+            z.write(f, f"Little-Lull/{f.relative_to(stage).as_posix()}")
+
+
+def build(kind, config, key, address, stage, extra_env=()):
+    """One installer, signed, with the latest.json that announces it, and the zip. `address` is where they will lie."""
     version = config.get("version") or json.loads((SHELL / "tauri.conf.json").read_text(encoding="utf-8"))["version"]
     overlay = WORK / kind / "tauri.json"
     overlay.parent.mkdir(parents=True, exist_ok=True)
@@ -137,11 +149,15 @@ def build(kind, config, key, address, extra_env=()):
     [setup] = made.glob("*-setup.exe")
     f = out / f"Little-Lull_{version}_x64-setup.exe"
     shutil.copy2(setup, f)
+    packed = out / f"Little-Lull_{version}_x64-portable.zip"
+    make_zip(packed, stage, WORK / "target" / "release" / f"{config.get('mainBinaryName', EXE)}.exe")
     signature = setup.with_name(setup.name + ".sig").read_text(encoding="utf-8").strip()
     (out / "latest.json").write_text(json.dumps(dict(
         version=version, pub_date=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         platforms={"windows-x86_64": dict(url=address.format(version=version) + f.name, signature=signature)}), indent=2) + "\n", encoding="utf-8")
-    print(f"{f}\n{f.stat().st_size / 1e6:.1f} MB, SHA-256 {hashlib.sha256(f.read_bytes()).hexdigest()}\n{out / 'latest.json'}")
+    for made_file in (f, packed):
+        print(f"{made_file}\n{made_file.stat().st_size / 1e6:.1f} MB, SHA-256 {hashlib.sha256(made_file.read_bytes()).hexdigest()}")
+    print(out / "latest.json")
 
 
 def main():
@@ -164,7 +180,7 @@ def main():
 
     config = dict(bundle=dict(active=True, targets=["nsis"], createUpdaterArtifacts=True, resources={stage.as_posix() + "/": "./"}))
     if not test:
-        return build(kind, config, KEY, "https://github.com/NYCXAM/little-lull/releases/download/v{version}/")
+        return build(kind, config, KEY, "https://github.com/NYCXAM/little-lull/releases/download/v{version}/", stage)
 
     key = WORK / kind / "update.key"  # a key of its own, so that the real one is not needed for a check
     if not key.exists():
@@ -186,8 +202,8 @@ def main():
     config["plugins"] = dict(updater=dict(pubkey=Path(f"{key}.pub").read_text(encoding="utf-8").strip(),
                                           endpoints=[address + "latest.json"], dangerousInsecureTransportProtocol=True))
     apart = dict(EYECARE_CHECK="1")
-    build(kind, config, key, address, apart)
-    build("test-next", config | dict(version="99.0.0"), key, address, apart)
+    build(kind, config, key, address, stage, apart)
+    build("test-next", config | dict(version="99.0.0"), key, address, stage, apart)
 
 
 if __name__ == "__main__":
