@@ -1422,6 +1422,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .widget-attachments.is-capped { overflow-y: auto; scrollbar-width: none; }
 .w-ties { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: -1; }
 .is-tiny .w-meta { display: none; }
+.w-strain rect { transition: opacity 0.6s; }
 .attach-card {
   flex: 0 0 100%;
   min-width: 0;

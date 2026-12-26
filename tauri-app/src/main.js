@@ -1195,9 +1195,8 @@ function updateDesk(state) {
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
     stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
-  } else {
-    patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   }
+  patchSculpturalWidget(stage.querySelector(".sculpt-svg"), theme, wData);
   seatOnWidget(stage.querySelector(".pet-host"), theme, state.live, state.config.pet !== false);
 }
 

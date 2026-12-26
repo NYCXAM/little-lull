@@ -25,11 +25,14 @@ test("11 themes, 20 scenes, every time of day", () => {
 test("every widget, from full to empty, running, paused and resting", () => {
   for (let theme = 0; theme < 11; theme++)
     for (const staminaPct of [0, 20, 72, 100])
-      for (const more of [{}, { paused: true }, { resting: true }]) {
+      for (const more of [{}, { speed: 0.7 }, { speed: 1.4 }, { idle: true }, { paused: true }, { resting: true }]) {
         const svg = renderSculpturalWidget(theme, { timeStr: "07:42", staminaPct, task: "阅读", scene: "读长文", ...more });
         check(svg, `widget ${theme} at ${staminaPct}`);
         assert.match(svg, /07:42/);
-        assert.match(svg, more.paused ? /已暂停/ : more.resting ? /正在休息/ : new RegExp(`读长文.*${staminaPct}%`));
+        assert.match(svg, more.paused ? /已暂停/ : more.resting ? /正在休息/ : more.idle ? /没在操作/ : new RegExp(`读长文 · ${more.speed > 1 ? "费眼" : more.speed ? "轻松" : "普通"}<`));
+        const bars = [...(svg.match(/data-slot="sbars".*?<\/g>/)?.[0] ?? "").matchAll(/opacity="([\d.]+)"/g)].filter((m) => m[1] === "1").length;
+        const lit = more.paused || more.resting || more.idle ? 0 : more.speed > 1 ? 3 : more.speed ? 1 : 2;
+        assert.equal(bars, theme === 3 ? 0 : lit, `widget ${theme}: bars lit, the turntable has its needle`);
         for (const action of ["toggle_pause", "start_rest"]) assert.ok(svg.includes(`data-wact="${action}"`), `${theme} ${action}`);
       }
 });

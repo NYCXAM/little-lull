@@ -48,6 +48,10 @@ test("pages", opts, async (t) => {
         await page.click(button);
         assert.equal(await page.run(`document.querySelector("[data-slot=meta]").textContent === "已暂停"`), want, `${theme}: paused ${want}`);
       }
+      // How hard the eyes work: the bars stand right behind the words, and the turntable has its needle
+      const [words, bars] = await page.run(`["meta", "sbars"].map((s) => { const r = document.querySelector("[data-slot=" + s + "]")?.getBoundingClientRect(); return r && [r.left, r.right]; })`);
+      if (theme === 3) assert.equal(bars, null);
+      else assert.ok(bars[0] - words[1] > 1 && bars[0] - words[1] < 9, `${theme}: words end at ${words[1]}, bars start at ${bars[0]}`);
       // Live updates patch the drawing; they add nothing and replace nothing
       const [before, same, count] = await page.run(`(async () => {
         const svg = document.querySelector(".sculpt-svg"), pet = document.querySelector("${pet} .pet"), n = document.querySelectorAll("*").length, loops = () => document.getAnimations().filter((a) => a.effect.getTiming().iterations === Infinity).length, m = loops();
