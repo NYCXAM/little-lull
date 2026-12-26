@@ -239,12 +239,33 @@
 
 ## 7. 测试命令、干净克隆与未测项汇总
 
-- **Python 单测**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 304 tests in 36.534s — OK (skipped=17)`**（含 `tests/test_mac_dimmer.py` 8 项与 `tests/test_bridge.py` HTTP/1.1 断连与连接复用 3 项）
+- **Python 单测**：`python3.13 -m unittest discover -s tests -t .` → **`Ran 322 tests in 41.937s — OK (skipped=27)`**（含 `tests/test_mac_dimmer.py` 10 项、`tests/test_bridge.py` HTTP/1.1 断连与连接复用 3 项，以及 `main` 新增的眨眼/距离、用眼强度和调暗单测；27 项跳过均为 Windows 专用测试）
 - **Swift 单测**：`cd native/mac && swift test` → **`8 tests, 0 failures`**（`CapturePolicyTests` 纯逻辑窗口分类、filter 规划与状态机）
-- **前端单测**：`cd tauri-app && node --test --test-concurrency=2 test/*.test.mjs` → **`81 tests, 81 pass, 0 fail, 0 skipped`**（`words.test.mjs` 单独跑 `12/12` 通过；默认 `npm test` 并发开 4 个无头 Edge 时 `words.test.mjs` 的 `tour` 固定 `sleep(1500)` 在本机负载下偶发超时，本次按要求未改动该测试文件）
-- **干净克隆编译签名**：临时目录 `git clone --branch mac-4-camera --single-branch` 执行 `tools/mac/build-app.sh` 并通过 `codesign --verify --deep --strict`（`valid on disk`、`satisfies its Designated Requirement`，产物 `67M`），同时保留最新签名的 `tools/mac/out/歇一会.app` 供手测
+- **前端单测**：`cd tauri-app && npm test` → **`84 tests, 84 pass, 0 fail, 0 skipped`**
+- **干净克隆编译签名**：临时目录 `git clone --branch mac-4-camera --single-branch` 执行 `tools/mac/build-app.sh` 并通过 `codesign --verify --deep --strict`（`valid on disk`、`satisfies its Designated Requirement`），合并 `origin/main` 后已重新运行 `tools/mac/build-app.sh` 更新签名产物 `tools/mac/out/歇一会.app`（`68M`）供手测
 - **未测项与推测项明确标注**：
   - **尺子实测 50 / 60 / 70 厘米距离**：现场无尺子，**没测**（仅按臂长估算大致准确，尺子步骤已写入 `MAX-TEST-4.md`）。
   - **外接显示器插拔与分辨率切换自动恢复**：本机仅内置单屏，**没测**（`DimmerRunner.swift` 已监听 `didChangeScreenParametersNotification` 重建每屏面板）。
   - **纯电池离线掉电百分比**：1 小时测试接电源完成（硬件 `SystemLoad` 瓦数增幅 `+2.409 W` 为**实测**，纯电池续航折算为**推测**）。
-  - **Windows 真机回归**：本机为 macOS，Windows 路径代码未改动且跨平台单测均已通过，但未在 Windows 实体机实跑（**没测**）。
+  - **Windows 真机回归**：本机为 macOS，Windows 路径代码保持 `main` 原样且跨平台单测均已通过，但未在 Windows 实体机实跑（**没测**）。
+
+---
+
+## 8. 合并 `origin/main`（`ff14d8c`）与回归验证
+
+- **合并记录**：以 `git merge` 将 `origin/main` 的 **`ff14d8c`** 合入 `mac-4-camera`（合并提交 `16d7ddc`，已通过 `git merge-base --is-ancestor ff14d8c HEAD`），未 rebase、未强推；完整保留 `main` 上关于眨眼与距离权重、用眼强度与摆件、最大化窗口判断、Windows 屏幕背光调暗及便携 zip 版的全部改动。
+- **冲突与 Mac 适配**：
+  - `eyecare/bridge.py`：保留 Mac 的 `room = None`，同时接入 `self.dimming.lamp` / `self.dimming.frozen` 同步与 `self.dimmer.set(..., lamp=c["dim_by"] == "lamp")` 调用。
+  - `eyecare/platforms/mac/dimmer.py`：`Dimmer.set(amount, pointer=True, lamp=False)` 接受并忽略 `lamp`，类与实例属性 `lamp`、`frozen`、`refused` 恒为 `False`，配置 `dim_by="lamp"` 时仍使用黑色叠加层。
+  - `tauri-app/src/main.js`：Mac 设置页隐藏「调暗方式（`dim_by`）」与显示器背光文案，保留 Mac 专有调暗提示；Windows 端与 `main` 完全一致；核查 `main` 新增的用眼强度、摆件及校准文案在 Mac 端均无 Windows 专用说法。
+  - `tests/test_mac_dimmer.py`（提交 `b8c5d9d`）：新增 2 项跨平台单元测试，覆盖 Mac `Dimmer` 在 `lamp=True` 时照常调暗且 `lamp/frozen/refused` 恒为 `False`，以及 `HeadlessController` 在 Mac 路径下配置 `dim_by="lamp"` 正常走黑色叠加层且不报错。
+- **合并后三套测试与签名构建**：
+  - `python3.13 -m unittest discover -s tests -t .`：**`Ran 322 tests in 41.937s — OK (skipped=27)`**
+  - `cd native/mac && swift test`：**`8 tests, 0 failures`**
+  - `cd tauri-app && npm test`：**`84 tests, 84 pass, 0 fail, 0 skipped`**
+  - `tools/mac/build-app.sh`：重新编译并签名 `tools/mac/out/歇一会.app`（`68M`），`codesign --verify --deep --strict` 通过，仅保留 `com.apple.security.device.camera` 权限声明。
+- **合并后 30% 自动调暗实测**（使用重新签名的 `tools/mac/out/歇一会.app`，独立临时 `EYECARE_DATA` + `EYECARE_TEST=1`，配置 `dim_by="lamp"`、`dim_max=30`，不开真摄像头、不出声，前台静止测试页 `StaticPage85`）：
+  - **0% 基线（`auto_dim=false`）**：`dim = {amount: 0.0, state: "off", lamp: false, refused: false, problem: ""}`，`EyeCareHelper --dim` 进程 `0` 个；画面分析 `sdr_roi` 读数 `p10=0.8334, med=0.8485, p90=0.9599, bright=0.8304, text=0.8333, height=14, density=0.3133`；`live.pace` 正常返回。
+  - **30% 调暗（`auto_dim=true, dim_by="lamp", dim_max=30`）**：`dim = {amount: 0.3, state: "on", why: ["night"], lamp: false, refused: false, problem: ""}`，`EyeCareHelper --dim` 进程 `1` 个（层 `1000` 覆盖窗 `1470×956` 在屏）；3 帧稳定 `sdr_roi` 读数 `p10=0.8333, med=0.8484, p90=0.9602, bright=0.8302, text=0.8333, height=14, density=0.3137`，相对 0% 基线亮度最大差值 **`0.0003`**（≤ `0.001`），`text` 差 `0.0000`、`height` 差 `0`、`density` 差 `0.0004`，`shared_display = 0`（另在傍晚自然触发夜间自动调暗从 `5.1% → 30%` 的一轮中，`max_luma_diff = 0.0000`）。
+  - **恢复 0%（`auto_dim=false`）**：`4.22 s` 内回到 `dim.amount=0.0, state="off"`，`EyeCareHelper --dim` 自动退出（`0` 进程）；恢复后 `sdr_roi` 读数 `p10=0.8334, med=0.8485, p90=0.9599, bright=0.8304, text=0.8333, height=14, density=0.3133`（相对基线 `max_luma_diff = 0.0000`）。
+  - **退出后残留检查**：退出 `歇一会.app` 并关闭测试窗口后，`pgrep` 检查 `adaptive-eye-care`、`EyeCareHelper` 及测试窗口均 **`0` 残留**。
