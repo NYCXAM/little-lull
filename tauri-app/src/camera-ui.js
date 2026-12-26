@@ -28,7 +28,8 @@ export function cameraLine(cam, mac = false) {
   if (cam.presence === "away") return "座位空着，计时已暂停";
   if (cam.presence === "body") return "在座位上，没看到脸";
   if (cam.presence !== "here") return "检测不到头部";
-  return [cam.cm && `离屏幕约 ${cam.cm} 厘米`, cam.rate != null && `每分钟眨眼 ${cam.rate} 次`, cam.dark ? "房间很暗" : cam.room != null && (cam.room < 0.5 ? "房间偏暗" : "房间够亮")]
+  const roomText = !mac && cam.dark ? "房间很暗" : cam.room != null && (cam.room < 0.5 ? "房间偏暗" : "房间够亮");
+  return [cam.cm && `离屏幕约 ${cam.cm} 厘米`, cam.rate != null && `每分钟眨眼 ${cam.rate} 次`, roomText]
     .filter(Boolean).join(" · ") || "看到你了";
 }
 
@@ -62,7 +63,7 @@ export function cameraCells(cam, mac = false) {
   return [
     ["离屏幕", here && cam.cm ? `${cam.cm} 厘米` : "—", cam.near ? "太近了" : cam.usual ? `平时约 ${cam.usual} 厘米` : "校准后更准", cam.near],
     ["眨眼", here && cam.rate != null ? `${cam.rate} 次/分` : "—", here && cam.slow && cam.rate == null ? "画面太慢，开灯试试" : here && cam.rate == null ? "正在数，约一分半" : cam.why?.includes("眨眼偏少") ? "偏少" : "", cam.why?.includes("眨眼偏少")],
-    ["房间", cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", !mac && cam.room == null && !cam.dark ? "校准后显示" : "", cam.dark],
+    ["房间", !mac && cam.dark ? "很暗" : cam.room == null ? "—" : cam.room < 0.5 ? "偏暗" : "够亮", !mac && cam.room == null && !cam.dark ? "校准后显示" : "", !mac && cam.dark],
     ["在看", where, more, cam.presence === "away"],
   ];
 }
@@ -83,8 +84,7 @@ const WITH_MAC = [
   ["什么时候提醒休息", "只看屏幕内容、键鼠和时间", "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点"],
   ["离开座位", "一段时间没操作才算离开", "座位空了约 20 秒就暂停计时，回来时问你有没有放松"],
   ["低头看书、看长文", "可能被当成离开", "看得到你，就接着计时"],
-  ["坐得太近、字太小、房间太暗", "不能提醒", "可以提醒"],
-  ["景色随房间变暗", "不能用", "可以用"],
+  ["坐得太近、字太小", "不能提醒", "可以提醒"],
   ["哪个应用最费眼", "不能用", "可以用，需要单独打开"],
 ];
 
@@ -188,7 +188,7 @@ export const cameraPage = (state) => {
   <div class="tour-picks" role="group"><button type="button" data-cam="off" class="${camera?.on ? "" : "on"}" aria-pressed="${!camera?.on}">不开启</button><button type="button" data-cam="on" class="${camera?.on ? "on" : ""}" aria-pressed="${Boolean(camera?.on)}">开启摄像头</button></div>
   ${problem}
   <section class="cam-body cam-tour" ${camera?.on ? "" : "inert"}>${PICTURE}
-  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li><li>${mac ? "房间太暗：关灯后会提醒。" : "房间有多亮：和屏幕亮度比一比。"}</li><li>人在不在：座位空了就暂停计时。</li></ul>
+  <ul class="tour-tips"><li>离屏幕多远：按眼睛在画面里的大小估算。</li><li>眨眼多不多：盯久了眨眼会变少。</li>${mac ? "" : `<li>${"房间有多亮：和屏幕亮度比一比。"}</li>`}<li>人在不在：座位空了就暂停计时。</li></ul>
   <div class="cam-row">${calButton(config.camera_cal)}<span class="scene-sub" data-cam-line>${cameraLine(camera, mac)}</span></div></section>
   <div class="scene-sub">${PRIVACY}</div>${more(mac)}`;
 };
@@ -223,12 +223,12 @@ export function cameraCard(state, { stepField, checkField }) {
     <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
       <div class="desk-head"><h3>打开与提示</h3></div>
       ${checkField("camera_auto", "启动软件后自动打开摄像头", c.camera_auto !== false, "关掉后，每次启动会先弹窗问你")}
-      ${checkField("camera_tips", "坐姿和光线提示", c.camera_tips !== false, "太近、字太小、房间太暗或检测不到头部时提示，同一种提示至少隔 10 分钟；玩游戏和全屏时不弹")}
+      ${checkField("camera_tips", mac ? "坐姿提示" : "坐姿和光线提示", c.camera_tips !== false, mac ? "太近、字太小或检测不到头部时提示，同一种提示至少隔 10 分钟；玩游戏和全屏时不弹" : "太近、字太小、房间太暗或检测不到头部时提示，同一种提示至少隔 10 分钟；玩游戏和全屏时不弹")}
       <div data-needs="camera_tips">${stepField("near_cm", "离屏幕多近时提示", c.near_cm ?? 45, 30, 110, 5, "厘米")}</div>
     </section>
     <section class="desk-card cam-body" ${cam.on ? "" : "inert"}>
       <div class="desk-head"><h3>更多用处</h3></div>
-      ${checkField("camera_scene", "关灯后，景色慢慢入夜", c.camera_scene !== false, "你手动选了时段就不会变")}
+      ${mac ? "" : checkField("camera_scene", "关灯后，景色慢慢入夜", c.camera_scene !== false, "你手动选了时段就不会变")}
       ${checkField("camera_apps", "哪个应用最费眼", Boolean(c.camera_apps), "结果在「统计与时间线」里。只保存每个应用的累计数字：用了多久、眨眼几次、平均多远。关掉就会清空")}
     </section>`;
 }
