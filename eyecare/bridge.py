@@ -1417,6 +1417,7 @@ class HeadlessController:
                     base_target=st["base_target"],
                     load=st["load"],
                     stamina=st,
+                    pace=m.pace_state(),
                     shares=[dict(name=k, ratio=round(v, 4)) for k, v in shares(m.u)],
                     contributions={k: round(v, 1) for k, v in m.u.contributions().items()},
                     reason=self.reason(),

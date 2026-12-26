@@ -14,6 +14,7 @@ SAFE = {"desktop", "pdf", "code", "other"}
 # What ordinary use adds a second, for the hands and for the picture. It is taken off again, so that a round of
 # ordinary use lasts as long as the user has set, easier use lasts longer and harder use ends sooner.
 ORDINARY = dict(input=.1, visual=.1)
+PACE_S = 20  # seconds that count for how hard the use is right now
 SHORTEST, LONGEST = 2/3, 7/6  # of the time set, whatever happens. Not everything that tires shows, so it gives less than it takes
 
 
@@ -111,13 +112,19 @@ class Usage:
     debt: float = 0.0
     debt_reason: str = ""
     relief_s: float = 0.0
+    pace: float = 1.0  # how fast the load grows at the moment; 1 is ordinary use
 
     def reset_round(self):
+        self.pace = 1.0
         self.streak = self.high = self.late = 0
         self.input_s = self.camera_s = self.ease_s = 0
         self.relief_s = 0.0
         self.visual.clear()
         self.gap = self.idle_paused = False
+
+    def raw(self):
+        """The load before any limit and before what a short rest gave back."""
+        return self.streak + self.input_s + sum(self.visual.values()) + self.camera_s - self.ease_s
 
     def contributions(self):
         return dict(base_s=self.streak, input_s=self.input_s,
@@ -157,6 +164,7 @@ class Usage:
                 self.missing += 1
                 self.gap = True
             elif not idle:
+                grown = -self.raw()
                 self.streak += 1
                 self.daily += 1
                 self.high += intensity == "high"
@@ -173,6 +181,8 @@ class Usage:
                 if camera:
                     weight, rate = camera
                     self.camera_s += weight*(rate-eff*c["input_bonus"]-vsum)  # its share of the opinion replaces as much of the rest
+                grown += self.raw()
+                self.pace += (grown - self.pace) / PACE_S
                 if track_debt and self.streak > c["adaptive_s"]:
                     # Deep fatigue debt builds slowly when pushing significantly past target.
                     debt_rate = 0.06 + 0.08 * eff + 0.08 * min(1.0, vsum / 0.3)
@@ -202,14 +212,18 @@ def limits(set_s):
     return round(set_s * SHORTEST), round(set_s * LONGEST)
 
 
-def load_seconds(u,c,*,inputs=True,visual_seconds=None):
-    """Load so far. With "span" in c (see Live.policy_config) it reaches the target within that many seconds of use."""
+def strained_seconds(u,c,*,inputs=True,visual_seconds=None):
+    """Load so far, before what a short rest gave back. With "span" in c (see Live.policy_config) it reaches the target within that many seconds of use."""
     visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
     raw = u.streak + (u.input_s if inputs else 0) + visual + u.camera_s - u.ease_s
     if "span" in c:
         shortest, longest = c["span"]
         raw = max(u.streak * c["adaptive_s"] / longest, min(u.streak * c["adaptive_s"] / shortest, raw))
-    return max(0.0, raw - u.relief_s)
+    return raw
+
+
+def load_seconds(u,c,**how):
+    return max(0.0, strained_seconds(u,c,**how) - u.relief_s)
 
 
 def _activity_match_mult(activity_name, dominant_dim):

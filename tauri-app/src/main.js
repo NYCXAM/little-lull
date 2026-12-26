@@ -23,7 +23,7 @@ import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./wo
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, themeId, dimCell, dimLine, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -215,7 +215,7 @@ function buildShell() {
                 <div class="hero-rail-wrap">
                   <div class="brief">
                     <span class="hero-line">今日用眼<b id="brief-today"></b></span>
-                    <span class="hero-line">剩余精力<b id="brief-left"></b></span>
+                    <span class="hero-line">用眼强度<b id="brief-pace"></b></span>
                     <span class="hero-line">有效休息<b id="brief-rests"></b></span>
                     <span class="brief-more hero-line">点一下画面，看全部</span>
                     <span class="brief-rest hero-line" id="brief-rest"></span>
@@ -265,18 +265,20 @@ function buildShell() {
               <div id="cam-strip"></div>
 
               <div>
-                <div class="stamina-head">
-                  <div class="stamina-title">
-                    <span>用眼状态</span>
-                    <span class="dom-pill" id="dom-pill">主要来源：小字阅读</span>
+                <div class="pace-head">
+                  <div class="pace-title">
+                    <span>用眼强度</span>
+                    <span class="pace-pill" id="pace-pill"></span>
+                    <span class="pace-speed" id="pace-speed"></span>
                   </div>
-                  <span class="stamina-note" id="stamina-note">剩余精力 45%</span>
+                  <span class="pace-when" id="pace-when"></span>
                 </div>
-                <div class="stamina-bar-wrap">
-                  <div class="stamina-fill" id="stamina-fill" style="width:45%"></div>
-                  <div class="stamina-debt-zone hidden" id="stamina-debt-zone"></div>
+                <div class="pace" id="pace">
+                  <div class="pace-track"><i></i><i></i><i></i></div>
+                  <span class="pace-mark" id="pace-mark"></span>
+                  <div class="pace-names">${PACE_NAMES.map((n) => `<span>${n}</span>`).join("")}</div>
                 </div>
-                <div class="load-strip" id="load-strip"></div>
+                <div class="load-strip" id="load-strip" title="这轮用眼的来源"></div>
                 <div class="load-legend" id="load-legend"></div>
               </div>
 
@@ -981,29 +983,21 @@ function updateMainBody(state) {
     }
   }
 
-  document.getElementById("dom-pill").textContent = t(`主要来源：${PLAIN_DOM[st.dominant_dim] || st.dominant_label || "连续用眼"}`);
-  document.getElementById("stamina-note").textContent =t(
-    st.overtime > 0 ? `已超时 ${fmtDur(st.overtime)}` : `剩余精力 ${st.stamina_pct}%`);
-
-  const capPct = Math.round((st.cap_ratio ?? 1) * 100);
-  const fillPct = Math.max(0, Math.min(capPct, Math.round((st.remaining_ratio ?? 0) * capPct)));
-  const fillEl = document.getElementById("stamina-fill");
-  fillEl.style.width = `${fillPct}%`;
-  fillEl.style.background = st.stamina_pct > 55 ? "var(--accent)" : st.stamina_pct > 25 ? "#e09a40" : "#d65d42";
-
-  const debtZone = document.getElementById("stamina-debt-zone");
-  if (capPct < 99) {
-    debtZone.style.width = `${100 - capPct}%`;
-    debtZone.classList.remove("hidden");
-  } else {
-    debtZone.classList.add("hidden");
-  }
+  const pace = paceLines(live);
+  for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", pace.when], ["brief-pace", pace.name]])
+    document.getElementById(id).textContent = t(text);
+  const gauge = document.getElementById("pace");
+  gauge.dataset.level = pace.level;
+  gauge.title = t(pace.help);
+  gauge.classList.toggle("is-still", pace.still);
+  document.getElementById("pace-mark").style.left = `${(paceMark(live.pace.speed) * 100).toFixed(1)}%`;
 
   updateLoadShares(theme, (live.shares || []).filter((s) => s.ratio > 0.005));
 
-  document.getElementById("reason-box").textContent = t(live.reason || "正在根据画面和操作估算。");
+  const why = pace.why || live.reason || "正在根据画面和操作估算。";
+  document.getElementById("reason-box").textContent = t(why);
   const debtBanner = document.getElementById("debt-banner");
-  if (st.debt_note && !(live.reason || "").includes(st.debt_note)) {
+  if (st.debt_note && !pace.why && !why.includes(st.debt_note)) {
     debtBanner.textContent = t(st.debt_note);
     debtBanner.classList.remove("hidden");
   } else {
@@ -1016,7 +1010,7 @@ function updateMainBody(state) {
     <span>上次休息<b>${live.last_break ? fmtDur(live.last_break.seconds) : "暂无"}</b></span>
   `);
 
-  const brief = { today: fmtDur(live.daily), left: `${Math.max(0, Math.round(st.stamina_pct))}%`, rests: `${live.today_effective} 次` };
+  const brief = { today: fmtDur(live.daily), rests: `${live.today_effective} 次` };
   for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = t(v);
 
   setHTML(document.getElementById("footer-ornament"), renderOrnament(theme));

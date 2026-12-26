@@ -636,14 +636,9 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
   display: block;
 }
 
-.stamina-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
-}
-.stamina-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-.dom-pill {
+.pace-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin-bottom: 7px; }
+.pace-title { font-size: 14.5px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+.pace-pill {
   font-size: 11.5px;
   padding: 2px 9px;
   border-radius: 99px;
@@ -651,23 +646,29 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
   color: var(--accent);
   font-weight: 600;
 }
-.stamina-note { font-size: 12px; color: var(--accent); font-weight: 600; }
-
-.stamina-bar-wrap {
-  position: relative;
-  height: 10px;
-  border-radius: 99px;
-  background: var(--wash);
-  overflow: hidden;
-  margin-bottom: 8px;
-}
-.stamina-fill { height: 100%; border-radius: 99px; transition: width 0.45s ease, background 0.35s ease; }
-.stamina-debt-zone {
+.pace-speed { font-size: 11.5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pace-when { font-size: 12.5px; color: var(--ink); font-weight: 650; }
+.pace { position: relative; margin-bottom: 6px; }
+.pace-track { display: flex; gap: 2px; height: 8px; border-radius: 99px; overflow: hidden; }
+.pace-track i { flex: 1; background: color-mix(in srgb, var(--accent) var(--deep), var(--wash)); }
+.pace-track i:nth-child(1) { --deep: 22%; }
+.pace-track i:nth-child(2) { --deep: 48%; }
+.pace-track i:nth-child(3) { --deep: 85%; }
+.pace-mark {
   position: absolute;
-  right: 0; top: 0; bottom: 0;
-  background: repeating-linear-gradient(-45deg, rgba(160, 170, 166, 0.42) 0 4px, rgba(160, 170, 166, 0.14) 4px 8px);
-  border-left: 1.5px solid rgba(130, 140, 136, 0.7);
+  top: -4px;
+  width: 8px;
+  height: 16px;
+  margin-left: -4px;
+  border-radius: 4px;
+  background: var(--ink);
+  box-shadow: 0 0 0 2px var(--paper);
+  transition: left 0.9s ease-out;
 }
+.pace-names { display: flex; margin-top: 4px; font-size: 11.5px; line-height: 1.3; color: var(--muted); text-align: center; }
+.pace-names span { flex: 1; }
+.pace[data-level="0"] .pace-names span:nth-child(1), .pace[data-level="1"] .pace-names span:nth-child(2), .pace[data-level="2"] .pace-names span:nth-child(3) { color: var(--ink); font-weight: 650; }
+.pace.is-still { opacity: 0.45; }
 .load-strip, .task-mix { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; margin-bottom: 8px; }
 .load-strip > *, .task-mix > * { flex: 1 1 0; min-width: 3px; border-radius: 2px; transition: background 0.4s; }
 .load-legend {
@@ -681,13 +682,7 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
 .load-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .load-legend b { color: var(--ink); font-weight: 600; }
 
-.reason-box {
-  padding: 8px 11px;
-  border-radius: 10px;
-  background: var(--wash);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
+.reason-box { font-size: 12.5px; line-height: 1.5; }
 .debt-banner {
   padding: 7px 11px;
   border-radius: 10px;
@@ -1682,12 +1677,6 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
 }
 .btn-primary:hover::after { transform: translateX(120%) skewX(-18deg); transition: transform 0.6s ease; }
-.stamina-fill { position: relative; overflow: hidden; }
-.stamina-fill::after {
-  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
-  animation: sheen 6s ease-in-out infinite;
-}
 .hero-rail-thumb::after {
   content: ""; position: absolute; inset: -4px; border-radius: inherit; background: var(--light);
   animation: ping 3.2s ease-out infinite;
@@ -1746,7 +1735,6 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 @keyframes ambSand { 0% { transform: translate(-20vw, 0); opacity: 0; } 20%, 80% { opacity: 0.8; } 100% { transform: translate(50vw, -8vh); opacity: 0; } }
 @keyframes ambStar { 0%, 100% { opacity: 0.12; } 50% { opacity: 0.85; } }
 @keyframes ambEmber { 0% { transform: translate(0, 20vh); opacity: 0; } 30%, 70% { opacity: 0.8; } 100% { transform: translate(4vw, -50vh); opacity: 0; } }
-@keyframes sheen { 0%, 55% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 @keyframes ping { 0% { transform: scale(0.7); opacity: 0.6; } 70%, 100% { transform: scale(2); opacity: 0; } }
 @keyframes pop { 0% { transform: scale(0.94); } 55% { transform: scale(1.025); } 100% { transform: none; } }
 @keyframes barGrow { from { transform: scaleY(0); } }

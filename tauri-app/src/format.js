@@ -67,6 +67,38 @@ export function setHTML(el, html) {
   return true;
 }
 
+/** How hard the eyes work right now: 1 is ordinary use, and the countdown runs that many times as fast. */
+const PACE = [[6 / 7, 0], [0.93, 1 / 3], [1.15, 2 / 3], [1.5, 1]]; // the ends are the limits of a round, see engine.py
+export const paceLevel = (speed) => (speed < PACE[1][0] ? 0 : speed > PACE[2][0] ? 2 : 1);
+export const PACE_NAMES = ["轻松", "普通", "费眼"];
+/** Where the pointer stands, 0 to 1; each level has a third. */
+export function paceMark(speed) {
+  const i = paceLevel(speed);
+  const [[a, from], [b, to]] = [PACE[i], PACE[i + 1]];
+  return Math.max(0, Math.min(1, from + ((speed - a) / (b - a)) * (to - from)));
+}
+const bySentence = (text) => text.split(/(?<=。)/).map((s) => t(s)).join(getLang() === "en" ? " " : "");
+/** Pointer, what it does to the countdown, when this round's break comes, and why. */
+export function paceLines(live) {
+  const { speed, fixed, set_s, shift_s, why } = live.pace;
+  const level = paceLevel(speed);
+  const still = live.paused || live.idle_paused;
+  const over = live.stamina.overtime;
+  const off = Math.round((speed - 1) * 100);
+  const mins = Math.round(Math.abs(shift_s) / 60);
+  const none = shift_s == null; // fixed times, or the break is due already
+  const set = `${Math.round(set_s / 60)} 分钟`;
+  return {
+    level,
+    still,
+    name: still ? "已暂停" : PACE_NAMES[level],
+    speed: still || none || Math.abs(off) < 3 ? "" : `倒计时走得${off > 0 ? "快" : "慢"} ${Math.abs(off)}%`,
+    when: over > 0 ? `已超时 ${fmtDur(over)}` : fixed ? `固定每 ${set}提醒` : live.prompt || none ? "现在就可以休息" : !mins ? "这轮按时休息" : `这轮会${shift_s > 0 ? "提前" : "推后"}约 ${mins} 分钟休息`,
+    help: `指针是最近二十来秒有多费眼${fixed ? "" : "，越靠右，倒计时走得越快"}`,
+    why: none ? "" : bySentence(`设定 ${set}一轮。${why || (still || level === 1 ? "目前和平时差不多。" : `照现在这样用下去，会${level ? "提前" : "推后"}休息。`)}`),
+  };
+}
+
 /** What the dimmed screen is doing, in one line. */
 export function dimLine({ amount, state, why, problem }) {
   if (problem === "filter") return t("Windows 的颜色滤镜或放大镜正在用，先不调");

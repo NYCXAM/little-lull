@@ -4,14 +4,14 @@ import json
 import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.camera import AWAY_S
-from eyecare.core.engine import Usage, Policy, validate, limits, load_seconds, suggested_seconds, apply_recovery
+from eyecare.core.engine import Usage, Policy, validate, limits, load_seconds, strained_seconds, SHORTEST, LONGEST, suggested_seconds, apply_recovery
 from eyecare.core.daylight import CITY_ZONE, options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
 from eyecare.core.focus import classify, LABEL
 from eyecare.core.timing import TimingStats, TRIGGERS
 from eyecare.core.game_session import GameSession, PostGameHistory
-from eyecare.core.insights import dominant_dimension_label
+from eyecare.core.insights import dominant, dominant_dimension_label
 from eyecare.core.timeline import Timeline, classify_coarse_task
 from eyecare.core.checkin import Checkin
 from eyecare.core.scenes import COARSE, Scenes
@@ -752,6 +752,7 @@ class Live:
                         self.ml_note=f"根据你的习惯，这轮会{'早' if ml_mult<1 else '晚'}一些提醒。"
                 sens=max(.75,min(1.35,sens))
                 base=max(min(base,c["minimum_s"]),round(base/sens))
+                c["learned_s"]=base
                 if self.u.debt>=60:
                     penalty=min(max(0,base-c["minimum_s"]),round(self.u.debt))
                     c[key]=max(c["minimum_s"],base-penalty)
@@ -760,6 +761,7 @@ class Live:
         shortest,longest=limits(self.c["adaptive_s"])
         if self.recovery and c["long_breaks"]:shortest=min(shortest,c["adaptive_s"])
         c["adaptive_s"]=max(shortest,min(longest,c["adaptive_s"]))
+        c["learned_s"]=max(shortest,min(longest,c["learned_s"]))
         c["span"]=(shortest,longest)
         return c
 
@@ -1078,6 +1080,25 @@ class Live:
             debt_note=self.debt_note,
             dimensions=self.u.dimensions(),
         )
+
+    def pace_state(self):
+        """How hard the eyes work right now, and how far this round has moved from the time set and why.
+        The time used plus the countdown plus "shift_s" is always the time set."""
+        speed=max(1/LONGEST,min(1/SHORTEST,self.u.pace))
+        out=dict(speed=round(speed,3),fixed=not self.active,set_s=self.c["adaptive_s" if self.active else "fixed_s"],shift_s=None,parts=[],why="")
+        if not self.active or self.prompt or self.rest or self.load_value()>=self.policy_config()["adaptive_s"]:return out
+        cfg=self.policy_config()
+        strained=strained_seconds(self.u,cfg)
+        shift=out["set_s"]-self.u.streak-self.estimate()
+        parts=[("eyes",strained-self.u.streak),("relief",self.load_s()-strained),("habit",out["set_s"]-cfg["learned_s"]),
+               ("debt" if self.u.debt>=60 else "long" if self.recovery and self.c["long_breaks"] else "rested",cfg["learned_s"]-cfg["adaptive_s"])]
+        parts=[(k,round(s)) for k,s in parts]
+        parts.append(("wait",shift-sum(s for _,s in parts)))  # a card put off, or the least time between two
+        why=dict(eyes=(dominant(self.u) or "有几项都比较费眼") if strained>self.u.streak else "整体比较轻松",relief="中途歇了一会儿",habit="按你的习惯",
+                 debt=self.u.debt_reason or "之前用眼较久",long="上一轮用眼很久却没歇够",rested="上次休息得不错",
+                 wait="你选了稍后提醒" if self.snooze>self.t else "两次提醒要隔一段时间")
+        said=[f"{why[k]}，{'提前' if s>0 else '推后'}约 {max(1,round(abs(s)/60))} 分钟。" for k,s in parts if abs(s)>=30]
+        return out | dict(shift_s=shift,parts=[dict(key=k,seconds=s) for k,s in parts if s],why="".join(said))
 
     def rate(self,timing,score):
         if self.feedback:

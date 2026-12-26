@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimGuess, dimLine } from "../src/format.js";
+import { dimGuess, dimLine, paceLevel, paceLines, paceMark } from "../src/format.js";
 import { TIP, cameraLine } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
@@ -66,6 +66,24 @@ test("why the screen is not being read", () => {
     "本次采样结束", "采样协议异常，请重新编译 native", "前台窗口已切换，等待新帧", "已急停 · 移除 STOP 后需手动开启", "屏幕分析程序不可用，请运行 native/build.cmd", "屏幕分析暂停中"];
   assert.deepEqual([...reasons, ...paused, ...more].filter((s) => HAN.test(t(s))), []);
   assert.equal(t("没有在分析画面：{a}", { a: t("桌面锁定") }), "Not reading the screen: The desktop is locked");
+  setLang("zh");
+});
+
+test("how hard the eyes work and what it does to the round", () => {
+  assert.deepEqual([0.8, 6 / 7, 0.92, 1, 1.15, 1.2, 1.5, 2].map(paceLevel), [0, 0, 0, 1, 1, 2, 2, 2]);
+  assert.deepEqual([0.8, 6 / 7, 0.93, 1.15, 1.5, 2].map((v) => +paceMark(v).toFixed(2)), [0, 0, 0.33, 0.67, 1, 1]);
+  const live = { stamina: { overtime: 0 }, pace: { speed: 1.25, set_s: 1800, shift_s: 370, why: "键鼠操作较多、小字或文字较密，提前约 4 分钟。之前超时用眼较久，提前约 2 分钟。" } };
+  const { name, speed, when } = paceLines(live);
+  assert.deepEqual([name, speed, when], ["费眼", "倒计时走得快 25%", "这轮会提前约 6 分钟休息"]);
+  setLang("en");
+  assert.equal(t(when), "Break about 6 min early");
+  assert.equal(paceLines(live).why, "Rounds are set to 30 min. About 4 min sooner: a lot of input, small or dense text. About 2 min sooner: you went well past the last break.");
+  const live_py = core("core/live.py");
+  const parts = spoken(live_py.slice(live_py.indexOf("why=dict(eyes="), live_py.indexOf("said=[")));
+  assert.ok(parts.length >= 9);
+  const lines = [...parts.map((p) => `${p}，推后约 3 分钟。`), ...[{ paused: true }, { prompt: {} }, { stamina: { overtime: 90 } }, { pace: { ...live.pace, shift_s: null } }, { pace: { ...live.pace, shift_s: null, fixed: true } },
+    ...[0.88, 1, 1.3].flatMap((speed) => [0, -200].map((shift_s) => ({ pace: { speed, shift_s, set_s: 1800, why: "" } })))].flatMap((o) => Object.values(paceLines({ ...live, ...o })))];
+  assert.deepEqual(lines.filter((s) => HAN.test(t(String(s)))), []);
   setLang("zh");
 });
 

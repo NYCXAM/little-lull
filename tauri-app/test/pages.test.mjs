@@ -192,6 +192,21 @@ test("pages", opts, async (t) => {
     assert.notEqual(await page.run(digits), first, "the countdown runs");
   });
 
+  await t.test("how hard the eyes work says something else than the countdown", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&lang=zh");
+    const [used, left, when, name, bold, inTrack, short] = await page.run(`(() => {
+      const text = (id) => document.getElementById(id).textContent, sec = (s) => s.match(/(\\d+):(\\d+)/).slice(1).reduce((a, b) => a * 60 + Number(b), 0);
+      const mark = document.getElementById("pace-mark").getBoundingClientRect(), track = document.querySelector(".pace-track").getBoundingClientRect();
+      const third = Math.floor(((mark.x + mark.width / 2 - track.x) / track.width) * 3), names = [...document.querySelectorAll(".pace-names span")];
+      return [sec(text("hero-elapsed")), sec(text("hero-digits")), text("pace-when"), text("pace-pill"), names.find((n) => getComputedStyle(n).fontWeight > 500).textContent, names[third].textContent, text("brief-pace")];
+    })()`);
+    assert.equal(when, `这轮会提前约 ${Math.round((1800 - used - left) / 60)} 分钟休息`, "time used, countdown and minutes named add up to the time set");
+    assert.deepEqual([bold, inTrack, short], [name, name, name]);
+    await page.click("#btn-pause");
+    assert.deepEqual(await page.run(`[document.getElementById("pace-pill").textContent, document.getElementById("pace").classList.contains("is-still")]`), ["已暂停", true]);
+  });
+
   await t.test("layouts and the colours of the hour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&view=settings");
