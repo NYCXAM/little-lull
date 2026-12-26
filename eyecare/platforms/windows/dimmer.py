@@ -1,5 +1,5 @@
-"""Darkens the screen: with the lamps of the monitors where all of them can do that (lamps.py), otherwise the whole picture
-with the colour matrix that Windows keeps for its magnifier.
+"""Darkens the screen: the whole picture with the colour matrix that Windows keeps for its magnifier or, if the user chose
+that and every monitor can do it, the lamps of the monitors (lamps.py).
 
 Nothing is drawn on top, so clicks, full screen and the start menu are unaffected, and Windows takes the matrix
 back by itself when this process ends, however it ends. The matrix covers every monitor at once.
@@ -84,6 +84,8 @@ class Dimmer:
         self.lamps=lamps or Lamps()
         self.level=0.  # what the screen shows
         self.matrix=0.  # the part of it that the matrix takes; all of it without the lamps
+        self.by_lamp=self.tried=False  # what the user chose, and what it was when the present dimming began
+        self.refused=False  # the lamps were chosen and a monitor does not let us
         self.goal=0.
         self.heard=time.monotonic()
         self.stopped=False
@@ -91,12 +93,12 @@ class Dimmer:
         self.thread=threading.Thread(target=self._loop,name="dimmer",daemon=True)
         self.thread.start()
 
-    def set(self,amount,pointer=True):
+    def set(self,amount,pointer=True,lamp=False):
         """`pointer`: darken the mouse pointer too. It then moves with the picture, a frame or so later, so not in games."""
         self.heard=time.monotonic()
         amount=max(0.,min(1-DARKEST,float(amount)))
-        if amount!=self.goal or self.problem or pointer!=self.draw:
-            self.goal,self.draw=amount,pointer
+        if amount!=self.goal or self.problem or pointer!=self.draw or lamp!=self.by_lamp:
+            self.goal,self.draw,self.by_lamp=amount,pointer,lamp
             self.wake.set()
 
     def close(self):
@@ -142,8 +144,12 @@ class Dimmer:
             self.drawn=want
 
     def _glide(self):
+        if not self.by_lamp:self.refused=False
+        if self.level and self.by_lamp!=self.tried and self._put(0.,True):self.lamps.back()  # the other way from here on
         if self.level==self.goal:return
-        if not self.level:self.lamps.start()
+        if not self.level:
+            self.tried=self.by_lamp
+            self.refused=self.tried and not self.lamps.start()
         elif self.lamps.on:self.lamps.ask(self.level)
         at=way=start=self.level
         goal=None

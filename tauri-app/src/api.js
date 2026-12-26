@@ -292,7 +292,7 @@ function buildDemoState() {
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
-    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, problem: "" },
+    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, refused: false, problem: "" },
     camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: null },
     desk: {
       theme: 4,
@@ -408,7 +408,7 @@ function buildDemoState() {
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
-      auto_dim: false, dim_max: 30, dim_games: false,
+      auto_dim: false, dim_by: "picture", dim_max: 30, dim_games: false,
     },
     sound_presets: [
       { code: "bell", label: "晨雾轻铃" },

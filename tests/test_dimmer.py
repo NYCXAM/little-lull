@@ -335,7 +335,7 @@ class Lamp(unittest.TestCase):
     def test_only_the_lamps_change_and_come_back(self):
         cable = FakeCable(a=95, b=80)
         d = self.dimmer(cable)
-        d.set(.4)
+        d.set(.4, lamp=True)
         self.until(lambda: d.level == .4)
         self.assertTrue(d.lamp)
         self.assertEqual(cable.set, dict(a=14, b=round(100 * split(.8, .4)[0])))
@@ -347,11 +347,26 @@ class Lamp(unittest.TestCase):
         self.until(lambda: not d.lamp)
         self.assertEqual((cable.set, held, self.note.exists()), (dict(a=95, b=80), {}, False))
 
+    def test_the_picture_unless_chosen_and_changed_on_the_way(self):
+        cable = FakeCable(a=95)
+        d = self.dimmer(cable)
+        d.set(.3)
+        self.until(lambda: d.level == .3)
+        self.assertEqual((cable.log, d.lamp, d.refused), ([], False, False))
+        d.set(.3, lamp=True)
+        self.until(lambda: d.lamp and d.level == .3)
+        self.assertEqual(self.mag.now[0], 1)
+        self.assertEqual(cable.set["a"], round(100 * split(.95, .3)[0]))
+        d.set(.3)
+        self.until(lambda: not d.lamp and d.level == .3)
+        self.assertAlmostEqual(self.mag.now[0], .7, 5)
+        self.assertEqual((cable.set["a"], self.note.exists()), (95, False))
+
     def test_a_slow_way_takes_few_changes_and_small_ones(self):
         cable = FakeCable(a=95)
         d, g = self.dimmer(cable), Glide()
         for _ in range(8):
-            d.set(g.step(.4))
+            d.set(g.step(.4), lamp=True)
             time.sleep(1)
         self.until(lambda: d.level == d.goal)
         seen = [v for _, v in cable.log][1:]
@@ -364,9 +379,9 @@ class Lamp(unittest.TestCase):
             cable.deaf = {"b"} if cable.set["b"] == 80 else set()
             before = dict(cable.set)
             d = self.dimmer(cable)
-            d.set(.2)
+            d.set(.2, lamp=True)
             self.until(lambda: d.level == .2)
-            self.assertFalse(d.lamp)
+            self.assertEqual((d.lamp, d.refused), (False, True))
             self.assertAlmostEqual(self.mag.now[0], .8, 5)
             self.assertEqual(cable.set, before)
             d.close()
@@ -375,7 +390,7 @@ class Lamp(unittest.TestCase):
     def test_closing_puts_it_back_and_so_does_the_next_start(self):
         cable = FakeCable(a=95)
         d = self.dimmer(cable)
-        d.set(.3)
+        d.set(.3, lamp=True)
         self.until(lambda: d.level == .3)
         d.close()
         self.assertEqual((cable.set["a"], self.note.exists()), (95, False))
@@ -540,7 +555,7 @@ class InTheApp(unittest.TestCase):
         self.assertGreater(self.use("code.exe", 60)["amount"], .1)
         self.assertEqual(self.ctrl.last_values[4], self.ctrl.state_snapshot()["dim"]["amount"])
         self.ctrl.perform("set_app_off", dict(app="Photoshop", off=["dim"]))
-        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, problem=""))
+        self.assertEqual(self.use("photoshop.exe"), dict(amount=0, state="app", why=["night"], unknown=["page"], lamp=False, refused=False, problem=""))
         self.assertGreater(self.use("code.exe", 25)["amount"], .1)
         game = self.ctrl.live.c["apps"]["fps"][0].casefold()
         self.assertEqual(self.use(game)["state"], "full")

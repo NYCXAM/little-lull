@@ -95,6 +95,7 @@ test("what the dimmed screen is said to do", () => {
   for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
   assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.ok(/software/.test(dimGuess({ state: "off", refused: true })) && !HAN.test(dimGuess({ state: "on", unknown: ["page"], refused: true })));
   assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
   setLang("zh");
