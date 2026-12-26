@@ -49,7 +49,7 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 <tr>
 <td width="41%"><img src="docs/images/en/immerse.webp" alt="The immersive layout: a record player by the window at sunset"></td>
 <td width="41%"><img src="docs/images/en/stats.webp" alt="The statistics page: a timeline and screen time by the hour"></td>
-<td width="18%"><img src="docs/images/en/widget.webp" alt="The desktop widget: a log cabin showing 16:03, with the camera readings below"></td>
+<td width="18%"><img src="docs/images/en/widget.webp" alt="The desktop widget: a log cabin showing 13:33, with the camera readings below"></td>
 </tr>
 <tr>
 <td align="center">The immersive layout, one of five</td>
