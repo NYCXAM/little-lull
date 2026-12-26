@@ -431,6 +431,12 @@ async function boot() {
   render(initial);
 
   const refresh = async () => render(await fetchState());
+  const syncAsleep = () => document.body.classList.toggle("asleep", document.hidden);
+  syncAsleep();
+  document.addEventListener("visibilitychange", () => {
+    syncAsleep();
+    if (!document.hidden && isMac(st.state)) refresh();
+  });
   onPeer((msg) => {
     if (msg.type === "scale" && st.state) {
       st.scale = msg.value;
@@ -444,7 +450,10 @@ async function boot() {
     syncWindowSize();
     traceShape();
   });
-  startTicker(refresh, 1000, isMac(initial));
+  startTicker(() => {
+    if (document.hidden && isMac(st.state)) return;
+    refresh();
+  }, 1000, isMac(initial));
   if (st.inTauri) {
     const { listen } = await import("@tauri-apps/api/event");
     listen("widget-touched", (ev) => $("widget-root").classList.toggle("is-left", !ev.payload));
