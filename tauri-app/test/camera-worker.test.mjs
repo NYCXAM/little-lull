@@ -191,3 +191,57 @@ test("bootWorker stops stale tracks and reports shutdown cleanly", () => {
   assert.equal(stopped, true, "late or unexpected track is stopped immediately");
   scope.onmessage({ data: { type: "shutdown" } });
 });
+
+test("directVideoFrame skips 640x480 canvas draw for face frames and still matches reports", async () => {
+  class FakeVideoFrame {
+    constructor(f) { Object.assign(this, f); this.displayWidth = 640; this.displayHeight = 480; }
+  }
+  const prevVF = globalThis.VideoFrame;
+  globalThis.VideoFrame = FakeVideoFrame;
+  try {
+    const sequence = buildSequence();
+    const canvasReports = await runWithEngine(sequence, false);
+    let clock = 900;
+    let currentFrame = null;
+    let drawCalls = 0;
+    const reports = [];
+    const track = { label: "Synthetic Camera", stopped: false, stop() { this.stopped = true; } };
+    const driver = { step: null, finish: null };
+    const engine = createEyeEngine({
+      faceBase: "./face",
+      directVideoFrame: true,
+      now: () => clock,
+      setTimeout: (fn) => { fn(); return 1; },
+      setInterval: () => 1,
+      clearInterval: () => {},
+      makeCanvas: (w, h) => ({ width: w, height: h }),
+      draw: () => { drawCalls++; },
+      readSmall: () => currentFrame.rgba,
+      detector: async () => ({ detectForVideo: (input) => { assert.ok(input instanceof FakeVideoFrame); return currentFrame.face; } }),
+      bodies: async () => ({ detect: () => ({ detections: currentFrame.person ? [{ boundingBox: { width: 240 } }] : [] }) }),
+      pace: (step) => (frame) => step(frame, frame.now),
+      watch: async (_track, _going, step) => { driver.step = step; await new Promise((r) => { driver.finish = r; }); },
+      expose: async () => false,
+      tellPeers: () => {},
+      reportEyes: async (told) => { reports.push(told); return { run: true, cal: { k: 810, yaw: 0 }, border: [0.5, 0.2] }; },
+      requestTrack: async () => ({ track, label: track.label, stop: () => track.stop() }),
+    });
+    await engine.report();
+    for (let i = 0; i < 10 && !driver.step; i++) await new Promise((r) => setTimeout(r, 5));
+    for (const frames of sequence) {
+      for (const f of frames) {
+        clock = f.now;
+        currentFrame = f;
+        driver.step(new FakeVideoFrame(f));
+      }
+      await engine.report();
+    }
+    engine.stop();
+    driver.finish?.();
+    assert.deepEqual(reports, canvasReports);
+    assert.ok(drawCalls <= 5, `expected draw only on rare body fallback, got ${drawCalls}`);
+  } finally {
+    if (prevVF === undefined) delete globalThis.VideoFrame;
+    else globalThis.VideoFrame = prevVF;
+  }
+});
