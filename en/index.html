@@ -13,8 +13,8 @@
   <link rel="canonical" href="https://little-lull.maxcai.dev/en/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-CfPQFkDm.js"></script>
-  <link rel="stylesheet" crossorigin href="../assets/page-Da3QwP7w.css">
+  <script type="module" crossorigin src="../assets/page-uNaSzf3r.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-C-UTeHnZ.css">
 </head>
 <body>
   <nav>
@@ -147,7 +147,7 @@
       <div id="cam"></div>
       <div>
         <h2>Add a camera for a closer guess</h2>
-        <p class="lead">Optional, and off by default. It looks at how far you sit, how often you blink, how light the room is and whether you’re there. Each picture is seen once in your computer’s memory and dropped, never saved and never sent.</p>
+        <p class="lead">Optional, and off by default. It looks at how far you sit, how often you blink, how light the room is and whether you’re there. Each picture is seen once in your computer’s memory and dropped, never saved and never sent. <a href="#inside">How it works that out</a></p>
         <div class="choice" id="camPick" role="group" aria-label="Add a camera for a closer guess"><button type="button" data-i="0">Without the camera</button><button type="button" data-i="1">With the camera</button></div>
         <dl id="camList" aria-live="polite"></dl>
       </div>
@@ -210,6 +210,26 @@
       <div><h3>What it looks at</h3><ul><li>How bright the screen is, how much text it has and how fast it changes. The picture is thrown away as soon as it becomes numbers</li><li>How often the keyboard and mouse are used</li><li>Which program is in front</li></ul><p>Screen analysis is off until you turn it on.</p></div>
       <div><h3>What it never does</h3><ul class="no"><li>Upload anything. It goes online only to look for updates, and only if you want that</li><li>Save screenshots or read your text</li><li>Record which keys you press or read window titles</li><li>Open the camera unless you turn that feature on. Even then, no picture is kept or leaves this computer</li></ul></div>
     </div>
+  </section>
+
+  <section id="inside" data-sky="dark">
+    <h2>No big AI model needed to see what you’re doing</h2>
+    <p class="lead">Neither screen analysis nor the camera uses a large language model or an online service. Pictures become numbers on your computer, and only the numbers are used after that.</p>
+    <div class="reel" data-film="screen">
+      <div class="shot" aria-hidden="true"><div class="code"><div class="source"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>12 × 8 patches on a drawn page</p></div>
+      <div><h3>Screen analysis</h3><ol><li><button type="button"><b>It looks at the picture, not the words</b>About once a second it takes in the window you’re using.</button></li><li><button type="button"><b>96 small patches</b>The graphics card works out their brightness, contrast, text density and change.</button></li><li><button type="button"><b>38 numbers name the kind of page</b>A very small neural network says whether it looks like code, a spreadsheet or an article.</button></li><li><button type="button"><b>Put together: you’re coding</b>The app you’re in and the rhythm of your typing and scrolling count too. If it’s wrong, correct it once and it remembers.</button></li></ol><p>A C++ program of its own on Direct3D 11, which is part of Windows. It uses no ready-made recognition library.</p></div>
+    </div>
+    <div class="reel" data-film="eye">
+      <div class="shot" aria-hidden="true"><svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 145Q240-58 440 145 240 322 40 145Z"/></clipPath></defs>
+          <path class="brow" d="M38 83Q220-23 425 80"/>
+          <g class="lids"><g clip-path="url(#lids)"><path fill="#fff9e6" d="M0 0h480v310H0z"/><g class="iris"><circle cx="240" cy="145" r="70" fill="#5ba184" stroke="#245747" stroke-width="7"/><circle cx="240" cy="145" r="42" fill="#132f30"/><circle cx="267" cy="120" r="12" fill="#fff9e6"/><path d="M170 145h140" stroke="#ffbc64" stroke-width="3" stroke-dasharray="5 5"/><circle cx="170" cy="145" r="6" fill="#ffbc64"/><circle cx="310" cy="145" r="6" fill="#ffbc64"/></g></g>
+            <path class="rim" d="M40 145Q240-58 440 145 240 322 40 145Z"/><path class="dots" d="M40 145h.1M140 69h.1M240 44h.1M340 69h.1M440 145h.1M140 211h.1M240 233h.1M340 211h.1"/></g>
+          <path class="ruler" d="M170 260v20M170 270h140M310 260v20"/></svg><p>A drawing, not a real picture<span class="count">Blinks <b>0</b></span></p></div>
+      <div><h3>Camera</h3><ol><li><button type="button"><b>Find the points around the eyes</b>MediaPipe’s face model looks at about 15 pictures a second and marks 478 points on your face.</button></li><li><button type="button"><b>Lean in and the iris gets wider</b>An iris is about 11.7 mm wide in nearly everyone.</button></li><li><button type="button"><b>Compare with the calibration</b>How wide the iris is now tells roughly how far you sit from the screen.</button></li><li><button type="button"><b>Close, then open</b>Lids that close and quickly open again count as one blink.</button></li></ol><p>This is the Face Landmarker model. With no face in view, EfficientDet-Lite0 checks whether somebody is still in the seat. Both models are installed with the app.</p></div>
+    </div>
+    <h3 class="made">Built on open source</h3>
+    <ul class="parts"><li><a href="https://github.com/google-ai-edge/mediapipe">MediaPipe</a><span>Finds your face, or a person in the seat</span><small>Apache-2.0</small></li><li><a href="https://github.com/tauri-apps/tauri">Tauri</a><span>Windows, tray and updates</span><small>MIT / Apache-2.0</small></li><li><a href="https://www.python.org/">Python</a><span>Timing and estimates in the background</span><small>PSF-2.0</small></li><li><a href="https://github.com/vitejs/vite">Vite</a><span>Bundles the interface and this page</span><small>MIT</small></li></ul>
+    <p class="small">The app itself is open source too, under GPL-3.0. <a href="https://github.com/NYCXAM/little-lull/blob/main/README.md#how-it-works">Read more about it on GitHub</a></p>
   </section>
 
   <footer data-sky="dark">

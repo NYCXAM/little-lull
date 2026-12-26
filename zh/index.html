@@ -13,8 +13,8 @@
   <link rel="canonical" href="https://little-lull.maxcai.dev/zh/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-CfPQFkDm.js"></script>
-  <link rel="stylesheet" crossorigin href="../assets/page-Da3QwP7w.css">
+  <script type="module" crossorigin src="../assets/page-uNaSzf3r.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-C-UTeHnZ.css">
 </head>
 <body>
   <nav>
@@ -147,7 +147,7 @@
       <div id="cam"></div>
       <div>
         <h2>想更准，再打开摄像头</h2>
-        <p class="lead">可选，默认关闭。它看你离屏幕多远、眨眼多不多、房间亮不亮、人在不在。画面只在你电脑的内存里看一眼就丢掉，不保存，不上传。</p>
+        <p class="lead">可选，默认关闭。它看你离屏幕多远、眨眼多不多、房间亮不亮、人在不在。画面只在你电脑的内存里看一眼就丢掉，不保存，不上传。 <a href="#inside">它是怎么算出来的</a></p>
         <div class="choice" id="camPick" role="group" aria-label="想更准，再打开摄像头"><button type="button" data-i="0">不开摄像头</button><button type="button" data-i="1">打开摄像头</button></div>
         <dl id="camList" aria-live="polite"></dl>
       </div>
@@ -210,6 +210,26 @@
       <div><h3>它会看</h3><ul><li>画面有多亮、有多少字、变化多快。变成数字后，画面马上丢掉</li><li>键盘和鼠标动了多少次</li><li>前台是哪个程序</li></ul><p>屏幕分析默认关闭，由你决定开不开。</p></div>
       <div><h3>它不做</h3><ul class="no"><li>不上传任何内容，只有检查更新时才联网，由你决定</li><li>不保存截图，不识别文字</li><li>不记录你按了什么键，不读窗口标题</li><li>你不启用，就不会打开摄像头。启用后画面也不保存，不离开这台电脑</li></ul></div>
     </div>
+  </section>
+
+  <section id="inside" data-sky="dark">
+    <h2>不用大模型，也看得出你在做什么</h2>
+    <p class="lead">屏幕分析和摄像头都没用大语言模型，也不连在线服务。画面在你的电脑上变成数字，后面只用这些数字判断。</p>
+    <div class="reel" data-film="screen">
+      <div class="shot" aria-hidden="true"><div class="code"><div class="source"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>12 × 8 个小块，画面是示意</p></div>
+      <div><h3>屏幕分析</h3><ol><li><button type="button"><b>只看画面特征，不认字</b>大约每秒看一次你正在用的窗口。</button></li><li><button type="button"><b>取 96 个小块</b>显卡算出它们的亮度、对比度、文字疏密和画面变化。</button></li><li><button type="button"><b>用 38 个数判断页面类型</b>一个很小的神经网络，看它像代码、表格还是文章。</button></li><li><button type="button"><b>合起来猜：正在写代码</b>再加上你用的软件、打字和滚动的节奏。猜错了，改一次就记得。</button></li></ol><p>自己写的 C++ 程序，用 Windows 自带的 Direct3D 11，没有用现成的识别库。</p></div>
+    </div>
+    <div class="reel" data-film="eye">
+      <div class="shot" aria-hidden="true"><svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 145Q240-58 440 145 240 322 40 145Z"/></clipPath></defs>
+          <path class="brow" d="M38 83Q220-23 425 80"/>
+          <g class="lids"><g clip-path="url(#lids)"><path fill="#fff9e6" d="M0 0h480v310H0z"/><g class="iris"><circle cx="240" cy="145" r="70" fill="#5ba184" stroke="#245747" stroke-width="7"/><circle cx="240" cy="145" r="42" fill="#132f30"/><circle cx="267" cy="120" r="12" fill="#fff9e6"/><path d="M170 145h140" stroke="#ffbc64" stroke-width="3" stroke-dasharray="5 5"/><circle cx="170" cy="145" r="6" fill="#ffbc64"/><circle cx="310" cy="145" r="6" fill="#ffbc64"/></g></g>
+            <path class="rim" d="M40 145Q240-58 440 145 240 322 40 145Z"/><path class="dots" d="M40 145h.1M140 69h.1M240 44h.1M340 69h.1M440 145h.1M140 211h.1M240 233h.1M340 211h.1"/></g>
+          <path class="ruler" d="M170 260v20M170 270h140M310 260v20"/></svg><p>动画示意，不是真实画面<span class="count">眨眼 <b>0</b></span></p></div>
+      <div><h3>摄像头</h3><ol><li><button type="button"><b>找到眼睛上的关键点</b>MediaPipe 的人脸模型每秒看大约 15 张画面，在脸上标出 478 个点。</button></li><li><button type="button"><b>往前凑，虹膜就变宽</b>人的虹膜都差不多宽，约 11.7 毫米。</button></li><li><button type="button"><b>和校准时比一比</b>看虹膜现在有多宽，就能估出你离屏幕多远。</button></li><li><button type="button"><b>闭眼，再睁开</b>眼皮合上又很快张开，算眨一次。</button></li></ol><p>用的是 Face Landmarker 模型。看不到脸时，换 EfficientDet-Lite0 看看座位上还有没有人。两个模型都随软件安装。</p></div>
+    </div>
+    <h3 class="made">用到的开源项目</h3>
+    <ul class="parts"><li><a href="https://github.com/google-ai-edge/mediapipe">MediaPipe</a><span>识别人脸，找座位上的人</span><small>Apache-2.0</small></li><li><a href="https://github.com/tauri-apps/tauri">Tauri</a><span>窗口、托盘和软件内更新</span><small>MIT / Apache-2.0</small></li><li><a href="https://www.python.org/">Python</a><span>后台的计时和估算</span><small>PSF-2.0</small></li><li><a href="https://github.com/vitejs/vite">Vite</a><span>打包界面和这个网页</span><small>MIT</small></li></ul>
+    <p class="small">软件自己也是开源的，许可证是 GPL-3.0。 <a href="https://github.com/NYCXAM/little-lull/blob/main/README.zh-CN.md#怎么实现的">在 GitHub 上看更详细的说明</a></p>
   </section>
 
   <footer data-sky="dark">
