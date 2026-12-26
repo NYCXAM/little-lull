@@ -1,0 +1,1 @@
+"NSCameraUsageDescription" = "Optionally uses the camera on this Mac to estimate blink rate, screen distance, and desk presence. Frames stay in memory and are never saved or uploaded.";

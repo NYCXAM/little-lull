@@ -6,5 +6,7 @@
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSCameraUsageDescription</key>
+  <string>歇一会可选使用摄像头估算眨眼频率、观看距离与是否在座位上。画面只在本机内存中分析并立刻丢弃，不保存也不上传。 / Optionally uses the camera to estimate blink rate, screen distance, and desk presence. Frames stay in memory on this Mac and are never saved or uploaded.</string>
 </dict>
 </plist>
