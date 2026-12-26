@@ -1,4 +1,5 @@
 """Collects the licence texts of everything that ends up in the installer."""
+import argparse
 import html
 import json
 from pathlib import Path
@@ -6,12 +7,13 @@ import re
 import subprocess
 
 TARGET = "x86_64-pc-windows-msvc"
+MAC_TARGET = "aarch64-apple-darwin"
 TEXTS = ("license", "licence", "copying", "notice", "unlicense", "copyright")
 
 
-def crates(shell):
+def crates(shell, target=TARGET):
     """Every Rust package compiled into the program. Build tools and macros are not part of it."""
-    raw = subprocess.run(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", TARGET],
+    raw = subprocess.run(["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target],
                          cwd=shell, check=True, capture_output=True).stdout
     meta = json.loads(raw)
     packages = {p["id"]: p for p in meta["packages"]}
@@ -44,12 +46,37 @@ def rust_library():
     return version, re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def write(out, root, python):
+def _python_license_file(python):
+    for candidate in (python / "LICENSE.txt", python / "lib" / "python3.13" / "LICENSE.txt"):
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Python LICENSE.txt not found under {python}")
+
+
+def _bundled_openssl_version(python):
+    lib = python / "lib" / "libpython3.13.dylib"
+    if lib.is_file():
+        m = re.search(rb"OpenSSL ([0-9]+\.[0-9]+\.[0-9]+)", lib.read_bytes())
+        if m:
+            return m.group(1).decode("ascii")
+    return "3.x"
+
+
+def write(out, root, python, *, platform="windows"):
+    if platform not in ("windows", "macos"):
+        raise ValueError(f"unsupported platform: {platform}")
     app = root / "tauri-app"
     modules = app / "node_modules"
     own = Path(__file__).with_name("licenses")
-    entries = [("Python 3.13 (runtime folder)", "PSF-2.0", "https://www.python.org", [(python / "LICENSE.txt").read_text(encoding="utf-8").strip(),
-                                                                                       (own / "python-parts.txt").read_text(encoding="utf-8").strip()])]
+    python_parts = (own / "python-parts.txt").read_text(encoding="utf-8").strip()
+    if platform == "windows":
+        entries = [("Python 3.13 (runtime folder)", "PSF-2.0", "https://www.python.org", [(python / "LICENSE.txt").read_text(encoding="utf-8").strip(), python_parts])]
+    else:
+        py_license = _python_license_file(python).read_text(encoding="utf-8").strip()
+        entries = [
+            ("Python 3.13 (python-build-standalone, runtime folder)", "PSF-2.0", "https://www.python.org", [py_license, python_parts]),
+            ("python-build-standalone (standalone CPython distribution)", "MPL-2.0", "https://github.com/astral-sh/python-build-standalone", []),
+        ]
     version, text = rust_library()
     entries.append((f"Rust standard library {version}", "MIT OR Apache-2.0", "https://www.rust-lang.org", [text]))
     for name in ("@mediapipe/tasks-vision", "@tauri-apps/api", "vite"):
@@ -60,11 +87,19 @@ def write(out, root, python):
                     "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker", [apache]))
     entries.append(("EfficientDet-Lite0 model (efficientdet_lite0.tflite)", "Apache-2.0",
                     "https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector", [apache]))
-    entries.append(("Microsoft WebView2 SDK loader", "BSD-3-Clause", "https://www.nuget.org/packages/Microsoft.Web.WebView2",
-                    [(own / "webview2.txt").read_text(encoding="utf-8").strip()]))
-    entries.append(("NSIS (the installer itself)", "Zlib", "https://nsis.sourceforge.io", [(own / "nsis.txt").read_text(encoding="utf-8").strip()]))
+    if platform == "windows":
+        entries.append(("Microsoft WebView2 SDK loader", "BSD-3-Clause", "https://www.nuget.org/packages/Microsoft.Web.WebView2",
+                        [(own / "webview2.txt").read_text(encoding="utf-8").strip()]))
+        entries.append(("NSIS (the installer itself)", "Zlib", "https://nsis.sourceforge.io", [(own / "nsis.txt").read_text(encoding="utf-8").strip()]))
+    else:
+        openssl_ver = _bundled_openssl_version(python)
+        entries.append((f"OpenSSL {openssl_ver} (bundled in standalone Python)", "Apache-2.0", "https://www.openssl.org", [apache]))
+        entries.append(("libffi (bundled in standalone Python _ctypes)", "MIT", "https://sourceware.org/libffi/", [python_parts]))
+        entries.append(("libmpdec / mpdecimal (bundled in standalone Python _decimal)", "BSD-2-Clause", "https://www.bytereef.org/mpdecimal/", [python_parts]))
+        entries.append(("BLAKE2 / libb2 (bundled in standalone Python)", "CC0-1.0", "https://github.com/BLAKE2/libb2", []))
     missing = []
-    for name, licence, url, folder, authors in crates(app / "src-tauri"):
+    target = TARGET if platform == "windows" else MAC_TARGET
+    for name, licence, url, folder, authors in crates(app / "src-tauri", target=target):
         found = list(texts(folder))
         if not found:
             missing.append(name)
@@ -81,3 +116,18 @@ def write(out, root, python):
         lines += ["", "=" * 78, f"Text {number}", "=" * 78, "", text]
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(entries), missing
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate THIRD-PARTY-NOTICES.txt for Windows or macOS.")
+    parser.add_argument("--platform", choices=("windows", "macos"), default="windows")
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--root", default=Path(__file__).resolve().parents[2], type=Path)
+    parser.add_argument("--python", required=True, type=Path)
+    args = parser.parse_args()
+    count, missing = write(args.out, args.root, args.python, platform=args.platform)
+    print(f"{count} components in {args.out} ({args.platform}); without a text of their own: {', '.join(missing) or 'none'}")
+
+
+if __name__ == "__main__":
+    main()
