@@ -48,8 +48,8 @@ export function createEyeEngine(host) {
   const watchTrack = host.watch ?? watch;
   const drawFrame = host.draw ?? draw;
   const makeCanvas = host.makeCanvas ?? ((w, h) => new OffscreenCanvas(w, h));
-  const readSmall = host.readSmall ?? ((canvas) => {
-    small.drawImage(canvas, 0, 0, 32, 24);
+  const readSmall = host.readSmall ?? ((source) => {
+    small.drawImage(source, 0, 0, 32, 24);
     return small.getImageData(0, 0, 32, 24).data;
   });
 
@@ -95,17 +95,27 @@ export function createEyeEngine(host) {
 
   /** One picture in, a few numbers out. */
   function examine(source, now) {
-    drawFrame(canvas, source);
-    const rgba = readSmall(canvas);
+    let input = canvas;
+    let dims = canvas;
+    if (host.directVideoFrame && typeof VideoFrame !== "undefined" && source instanceof VideoFrame) {
+      const w = source.displayWidth || source.codedWidth || WIDTH;
+      const h = source.displayHeight || source.codedHeight || 480;
+      const high = Math.round((WIDTH * h) / w) || 480;
+      input = source;
+      dims = { width: WIDTH, height: high };
+    } else {
+      drawFrame(canvas, source);
+    }
+    const rgba = readSmall(input);
     const px = new Uint8Array(768);
     let luma = 0;
     for (let i = 0; i < 768; i++) luma += px[i] = 0.2126 * rgba[4 * i] + 0.7152 * rgba[4 * i + 1] + 0.0722 * rgba[4 * i + 2];
     luma /= 768;
 
     const t0 = nowFn();
-    const detected = face.detectForVideo(canvas, now);
+    const detected = face.detectForVideo(input, now);
     const dt = Math.max(0, nowFn() - t0);
-    const { yaw, closed, iris } = readFace(detected, canvas) ?? { yaw: null, closed: null, iris: 0 };
+    const { yaw, closed, iris } = readFace(detected, dims) ?? { yaw: null, closed: null, iris: 0 };
     look?.rows.push({ yaw, iris });
     if (light) { // a fixed exposure can hide the face, so these pictures tell only about the light
       if (now - light.from > LIGHT.settle) light.list.push(luma);
@@ -119,7 +129,10 @@ export function createEyeEngine(host) {
     dark.tick(now, luma);
     const blinked = blinks.tick(now, closed);
     if (blinked) blinkedAt = now;
-    if ((yaw === null || now - blinkedAt > BODY.unblinking) && now - asked >= BODY.every) findBody(now);
+    if ((yaw === null || now - blinkedAt > BODY.unblinking) && now - asked >= BODY.every) {
+      if (input !== canvas) drawFrame(canvas, source);
+      findBody(now);
+    }
     if (yaw !== null) {
       second.faces++;
       const turned = Math.abs(yaw - screens.main);

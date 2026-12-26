@@ -67,6 +67,7 @@ export function bootWorker(scope) {
         tellPeers: (msg) => scope.postMessage({ type: "tell-peers", msg }),
         requestTrack,
         expose: async () => false,
+        directVideoFrame: true,
       });
       engine.start();
     } else if (data.type === "bridge") {

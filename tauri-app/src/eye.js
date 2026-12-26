@@ -78,7 +78,8 @@ async function runInWorker() {
       const { seq } = data;
       try {
         await ensureCameraAuthorized();
-        const got = await navigator.mediaDevices.getUserMedia(WANTED);
+        // Worker path processes at ~15 fps (paced 62 ms); requesting 15 fps avoids transferring unused frames.
+        const got = await navigator.mediaDevices.getUserMedia({ video: { ...WANTED.video, frameRate: { ideal: 15 } } });
         const [track, ...extra] = got.getVideoTracks();
         extra.forEach((t) => t.stop());
         got.getAudioTracks().forEach((t) => t.stop());
