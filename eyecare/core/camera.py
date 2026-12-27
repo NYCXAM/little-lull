@@ -12,6 +12,7 @@ from eyecare.core.vision import unit
 STALE_S = 5  # no report for this long: carry on without the camera
 AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
 ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
+DARK, LIGHT = .17, .3  # shares of the light at the calibration: up to here the lamps are off, from here on they are on
 NOISE = 2  # by which two readings of the same room differ
 LIT = 60  # brightness of a lit room at the fixed exposure, at most: calibrated by day, an evening with the lamps on is not a dark room
 BACK = 3  # somebody without a face found this many times in a row is back at the desk, one mistake is not
@@ -281,7 +282,9 @@ class Camera:
             # One reading may have met a screen that had just changed. More than all screens can do is a lamp for certain.
             if other and (was is None or self.odd > 1 or abs(rest - was) > NOISE + 1.3 * white):
                 self.lamps, self.odd = (rest, share), 0
-                self.room = unit((rest / max(1., min(LIT, cal["black"])) - .15) / .6)
+                # Whoever sits in the picture covers more or less of it, which alone makes this go up and down between .35 and
+                # .85 within minutes (Max, 2026-12-26, the same lamps and page). So it says little more than lamps on or off.
+                self.room = unit((rest / max(1., min(LIT, cal["black"])) - DARK) / (LIGHT - DARK))
         off = self.room < .2 if self.room is not None else r["dark"]
         self.dark_s = min(9, self.dark_s + 1) if off else max(0, self.dark_s - 3)
 

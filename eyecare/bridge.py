@@ -682,6 +682,8 @@ class HeadlessController:
             if self.dimmer:
                 self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
             return self._note_dimming(now, ctx, seen)
+        if len(self.screens) > 1:
+            part = 0  # all of them change together, so a look at the other one must not change this one; using it does
         side = self.aside.cached if part and not self.unsure else None
         here = self.signals.cached if part < 1 and not self.unsure else None
         all_of_it = [(w, whole(f)) for w, f in ((1 - part, here), (part, side)) if w and f]

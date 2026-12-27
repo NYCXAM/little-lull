@@ -747,6 +747,23 @@ class InTheApp(unittest.TestCase):
         self.assertIsNone(c.aside.cached)
         self.assertEqual(c.aside_part, 0)
 
+    def test_all_together_a_look_at_the_other_screen_changes_nothing(self):
+        # from Max's notes of 2026-12-26: 25, 12, 0, 13, 25 % within seconds, on the same two pages
+        look, c = self.two("picture"), self.ctrl
+        look(2, "chrome.exe", .15, 10)
+        look(1, "claude.exe", .93, 60)
+        first, seen = c.dimming.target, set()
+        self.assertGreater(first, .02)
+        for part, side in ((.5, .15), (0, None), (.5, None), (1, .15), (.5, .15), (0, None)):
+            for _ in range(8):
+                c.aside.cached = side and Beside.f(side)
+                c.aside_part = part
+                look(1, "claude.exe", .93, 1, part=part or 1)
+                seen.add(round(c.dimming.target, 6))
+        self.assertEqual(len(seen), 1, seen)
+        look(1, "claude.exe", .1, 40)
+        self.assertLess(c.dimming.target, .01)
+
     def test_both_halves_of_a_split_screen_get_the_same(self):
         look = self.two()
         whole_ = lambda f: replace(f, whole=.52)

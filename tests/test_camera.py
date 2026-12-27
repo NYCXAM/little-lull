@@ -152,7 +152,20 @@ class Numbers(unittest.TestCase):
             self.run_for(1, room=None, glow=.9, monitor=.95)
             self.assertEqual(self.cam.room, now)
             self.run_for(1, room=6 + 18.3 * lit * .9, glow=.9, monitor=.95)  # but a lamp that goes out is seen in the first reading
-            self.assertLess(self.cam.room, .1)
+            self.assertLess(self.cam.room, .25)
+
+    def test_the_numbers_of_an_evening_are_one_lit_room(self):
+        # (mean of the picture, light of the screens) as noted on 2026-12-26 from 20:33 to 21:13, about once a minute
+        noted = [(59.9, .30), (58.7, .63), (56.1, .63), (53.2, .61), (46.9, .59), (49.6, .59), (48.7, .59), (51., .6), (42.3, .59), (43.2, .59), (42.6, .5),
+                 (36.1, .49), (30.6, .5), (53.3, .54), (52.3, .58), (50.6, .58), (33., .27), (26.3, .27), (49.1, .56), (36.4, .56), (35.2, .46), (33.1, .46),
+                 (32.8, .46), (30.2, .46), (39.9, .46), (32.5, .46), (40.8, .46), (50.7, .55), (38.4, .6), (49., .6), (40.9, .61), (42., .63), (36.3, .53),
+                 (34.2, .54), (48.1, .54), (45.1, .6), (35.8, .6), (36.6, .6)]
+        self.c["camera_cal"] = CAL | dict(black=72.5, white=90.8, level=.95)
+        for raw, glow in noted:
+            self.run_for(1, room=raw, glow=glow, monitor=.95)
+            self.assertEqual(self.cam.room, 1, (raw, glow))
+        self.run_for(2, room=5 + 8, glow=.5, monitor=.95)
+        self.assertLess(self.cam.room, .1)
 
     def test_calibrated_by_day_an_evening_with_lamps_is_not_a_dark_room(self):
         self.c["camera_cal"] = CAL | dict(black=190, white=225)
