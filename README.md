@@ -2,11 +2,11 @@
 
 # Little Lull
 
-**An eye-care companion for the Windows desktop that waits for a good moment before it suggests a break.**
+**An eye-care companion for the Windows and Mac desktop that waits for a good moment before it suggests a break.**
 
 ### [Try it in your browser](https://little-lull.maxcai.dev/en/?ref=github)
 
-The real interface with sample numbers, nothing to install. Or [download it for Windows](https://github.com/NYCXAM/little-lull/releases/latest).
+The real interface with sample numbers, nothing to install. Or [download it for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest).
 
 English · [简体中文](README.zh-CN.md)
 
@@ -62,7 +62,14 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 
 ## Install
 
-You need **Windows 11, 64-bit**. Windows 10 has not been tested. A Mac version is being worked on.
+Everything is on the page of the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). Please do not use files from anywhere else.
+
+| Your computer | What it needs | Which file |
+| --- | --- | --- |
+| Windows | Windows 11, 64-bit. Windows 10 has not been tested | The installer ending in `-setup.exe`, or `-portable.zip`, which needs no installing |
+| Mac | Apple silicon (M1 or newer) and macOS 14 or newer. Intel Macs are not supported | The file ending in `.dmg` |
+
+### Windows
 
 1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 20 MB.
 2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
@@ -72,7 +79,7 @@ If Windows does not offer **Run anyway**:
 - **Smart App Control** is probably on. It blocks unsigned apps and has [no exception for a single app](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions). Turning it off lowers the protection of the whole computer, so I do not recommend doing that just for this app.
 - On a work or school computer, the administrator may have blocked unsigned apps.
 
-Only download the installer from this repository's Releases page. To check your copy, compare its SHA-256 with the one on that page:
+To check your copy, compare its SHA-256 with the one on the release page:
 
 ```powershell
 Get-FileHash .\*-setup.exe
@@ -82,9 +89,32 @@ Get-FileHash .\*-setup.exe
 
 The interface runs on Microsoft Edge WebView2, which is part of Windows 11. If it is missing, the installer downloads it from Microsoft; the zip version only tells you where to get it.
 
+### Mac
+
+The app is called 歇一会 in Finder.
+
+1. Open the DMG, drag 歇一会 into Applications next to it, and open it from there. Run straight from the DMG, it cannot update itself.
+2. The app is not in Apple's paid developer programme and **not notarised by Apple**, so macOS stops it the first time. Click **Done**, not the blue **Move to Trash**.
+3. Open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway**. The button stays for about an hour. If it is not there, open the app once more.
+4. Click **Open Anyway** again in the window that follows, and confirm with Touch ID or an administrator password. From then on it opens normally.
+
+It asks for no permission when it starts, only when something needs it:
+- **Screen recording,** when you turn on screen analysis. Without it the app cannot tell what you are doing or dim the screen by itself; everything else works. macOS may ask again from time to time.
+- **Camera,** when you turn on the camera. If you refuse at first and allow it later in System Settings, quit the app and open it again.
+
+**Different from Windows**
+- The camera cannot judge how bright the room is, so the screen is dimmed in the evening only.
+- Screen analysis covers the main screen only and does not follow you to a second one.
+- The screen can only be dimmed by software, and screenshots and recordings get darker with it.
+- When the camera has seen nobody and nothing was touched for 5 minutes, it turns off so that the screen can go to sleep. It comes back as soon as you do something.
+
+### Updating and uninstalling
+
 **Updating:** go to **Settings → General → Version and updates** and click **Check**, then **Update and restart** if there is a new version. "Look for new versions by itself" does the asking for you; it is off by default. A download is installed only if its signature is right, and your settings and statistics stay. Version 2.0.0 cannot do this yet: download the newer installer once and run it. The zip version only tells you that there is a new version: download the new zip, quit the app from the tray, and replace the old folder with the new one.
 
-**Uninstalling:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data. For the zip version, turn off starting with Windows in the settings, quit the app from the tray and delete the folder; settings and statistics are deleted separately, in the place named above.
+**Uninstalling on Windows:** use Windows Settings → Apps. Your settings and statistics are kept unless you tick the box that deletes the app's data. For the zip version, turn off starting with Windows in the settings, quit the app from the tray and delete the folder; settings and statistics are deleted separately, in the place named above.
+
+**Uninstalling on a Mac:** turn off starting at sign-in in the settings, quit the app from the menu bar and drag 歇一会 from Applications to the Trash. Your settings and statistics are in `~/Library/Application Support/AdaptiveEyeCare`; delete that folder too if you no longer want them.
 
 ## First setup
 
@@ -97,7 +127,7 @@ A tour of about a minute opens the first time. Every choice takes effect at once
 5. **Focus timer, to-do list, desktop widget, sounds.** Also whether to start with Windows.
 
 After that:
-- Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit.
+- Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit. On a Mac it stays in the menu bar, and a click on the icon shows all of these.
 - Rested already? Click **Just rested** and the time starts over.
 - It got wrong what you are doing? Pick the right one under **Wrong?**.
 - Reminders are unwelcome in one app? Go to **Settings → Apps**.
@@ -118,6 +148,8 @@ Everything else works without it. With the camera on, the reminders have more to
 
 ![The camera page in the settings, with a drawing that explains each reading](docs/images/en/camera.webp)
 
+The Mac version does not have room light and the second screen yet.
+
 Calibrate it once after turning it on, which takes about a minute. Distance, room light and the second screen are unreliable before that. Each camera keeps its own calibration.
 
 ## How it works
@@ -125,7 +157,7 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 Neither screen analysis nor the camera uses a large language model or any online service. Pictures become numbers on your own computer, and everything after that works with the numbers only.
 
 **Screen analysis: how it can tell that you are coding**
-1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. If the window does not fill the screen, the whole screen is read once more, only for the average brightness of the rest, which counts for dimming. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library.
+1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. If the window does not fill the screen, the whole screen is read once more, only for the average brightness of the rest, which counts for dimming. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library. On a Mac a Swift program does the same sums and gets the picture from ScreenCaptureKit, which is part of macOS.
 2. A very small neural network takes 38 numbers and says which of nine kinds the page looks like: code, a document, a chat, a spreadsheet and so on. It was trained for this app and has fewer than 700 parameters. The [weights](eyecare/core/scene_weights.json) and the [training scripts](tools/scenes) are in this repository.
 3. From the picture alone it is right about two times in three on websites it has never seen. So the app you are in, the rhythm of your typing and scrolling, and your earlier corrections count as well.
 
@@ -157,27 +189,29 @@ These are the main ones. The full list with the licence texts is in `THIRD-PARTY
 - **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
 - **The camera is off by default.** Pictures are analysed in memory and dropped. Distance and blinks are not recorded. Only the calibration is saved. If you separately turn on "Which app is hardest on your eyes", totals for each app are saved too, and you can clear them at any time.
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
-- **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare`: your settings, to-do list, notes and usage totals.
+- **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare` (on a Mac `~/Library/Application Support/AdaptiveEyeCare`): your settings, to-do list, notes and usage totals.
 
 For those who want to check: [MediaPipe](#how-it-works), which the camera uses, would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
 
 ## Known limits
 
-- Developed and tested on one Windows 11 computer. The installer has not been tried on a freshly installed computer yet.
+- Developed and tested on one Windows 11 computer and one M2 MacBook Air (macOS 26, built-in screen only). It has not been tried on a freshly installed computer yet.
 - Eye strain is an estimate from time, input, screen and camera. Two people with the same numbers may feel quite different.
 - Blinks are undercounted when you look down at the keyboard or sit in front of a bright window. They are not counted while you look at a second screen.
-- Built-in laptop cameras have not been tested with a real laptop.
+- Built-in cameras have not been tested on a real Windows laptop.
 - Dimming darkens the picture on all screens together. Some screenshots and recordings get darker too, and pictures may appear about 0.01 s later, so it stays off in games unless you allow it. You can choose to lower the brightness of the monitors instead, each by its own picture, if all of them support it. A screen you are not using is adjusted to a new picture only when you use it again. All monitors count as equally bright, so set them to look alike first. Some monitors save every brightness change, and after very many they may no longer keep their settings, though the screen itself is not harmed. So each one is changed by at most 192 small steps a day, 72 on average; after that its brightness stays put for a few hours.
 
-Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows you use. Check screenshots for private content first.
+Found a problem? Please [open an issue](https://github.com/NYCXAM/little-lull/issues) and say which version of Windows or macOS you use. Check screenshots for private content first.
 
 ## Disclaimer
 
 Little Lull is not a medical device. It does not diagnose, treat or prevent any condition, and its numbers are not medical measurements. If your eyes hurt, your sight changes or discomfort does not go away, see an eye doctor.
 
-The software is provided as is, without warranty of any kind, and you use it at your own risk. The installer is not code-signed, so Windows cannot confirm who published it. If you would rather not run it, you can read the code and [build it yourself](#build-from-source).
+The software is provided as is, without warranty of any kind, and you use it at your own risk. It has no signature that Microsoft or Apple recognises, so your system cannot confirm who published it. If you would rather not run it, you can read the code and [build it yourself](#build-from-source).
 
 ## Build from source
+
+These are the steps for Windows. The Mac version is built with [`tools/mac/build-app.sh`](tools/mac/build-app.sh); what it needs is listed at the top of that file.
 
 You need Windows 11, [Python 3.13 from python.org](https://www.python.org/downloads/), [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with C++, [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/). The backend uses Python's standard library only.
 
@@ -214,14 +248,17 @@ py -3.13 tools/installer/build.py
 | --- | --- |
 | `eyecare/core` | Timing, estimate, activity recognition, suggestions and statistics. Does not depend on Windows |
 | `eyecare/platforms/windows` | Foreground window, input, screen, brightness, dimming, start with Windows |
+| `eyecare/platforms/mac` | The same for the Mac |
 | `eyecare/bridge.py` | The background process. Serves the interface on 127.0.0.1 only |
 | `native` | Two C++ helpers: `capture.exe` turns the screen into numbers, `input.dll` counts input |
+| `native/mac` | The Swift program that reads the screen, counts input and dims on a Mac |
 | `tauri-app/src` | Interface, desktop widget and reminder card. Landscapes and animals are in `scenes` |
 | `tauri-app/src/en.js` | The English texts. The code is written with Chinese texts, which are replaced when shown; `test/words.test.mjs` finds missing ones |
 | `tauri-app/src/brand.js` | The product's name and the address of this repository |
 | `tauri-app/src-tauri` | Windows, tray, starting the background process |
 | `site` | The product page. In `tauri-app`: `npm run site` builds it, `npm run site:view` shows it. Every push to main publishes it at [little-lull.maxcai.dev](https://little-lull.maxcai.dev/?ref=github) |
 | `tools/installer` | Makes the installer, the zip and the list of third-party licences |
+| `tools/mac` | Builds the Mac version and adds it to `latest.json` |
 | `tools/readme` | Takes the pictures on this page, with sample data |
 | `tests`, `tauri-app/test` | Tests |
 

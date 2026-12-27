@@ -61,7 +61,7 @@ export function page(lang) {
       <div class="words">
         <h1>${w.title}</h1>
         <p>${w.lead}</p>
-        <p class="go"><a class="main" href="${REPO}/releases/latest">${w.goGet}</a><a href="#try">${w.goTry}</a><a href="${REPO}">${w.goHub}</a></p>
+        <p class="go">${w.goGet.map((x) => `<a class="main" href="${REPO}/releases/latest">${x}</a>`).join("")}<a href="#try">${w.goTry}</a><a href="${REPO}">${w.goHub}</a></p>
       </div>
       <div id="piece"></div>
     </div>
