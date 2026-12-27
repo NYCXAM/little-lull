@@ -68,6 +68,7 @@ export function bootWorker(scope) {
         requestTrack,
         expose: async () => false,
         directVideoFrame: true,
+        adaptivePace: true,
       });
       engine.start();
     } else if (data.type === "bridge") {

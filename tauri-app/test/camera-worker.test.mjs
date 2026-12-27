@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEyeEngine, shouldUseWorker } from "../src/eye-core.js";
+import { EVERY, IDLE_EVERY } from "../src/lens.js";
 import { bootWorker } from "../src/eye-worker-entry.js";
 
 test("platform selection keeps Windows in-page and puts macOS WKWebView in a Worker", () => {
@@ -243,5 +244,73 @@ test("directVideoFrame skips 640x480 canvas draw for face frames and still match
   } finally {
     if (prevVF === undefined) delete globalThis.VideoFrame;
     else globalThis.VideoFrame = prevVF;
+  }
+});
+
+test("macOS adaptivePace lowers to 5 fps when no face or turned away and restores 15 fps immediately on return", async () => {
+  const emptyRgba = new Uint8ClampedArray(32 * 24 * 4).fill(110);
+  for (const adaptive of [true, false]) {
+    let clock = 1000;
+    let currentFace = fakeFaceResult(2, 0.1, 13.5);
+    const intervals = [];
+    const reports = [];
+    const driver = { step: null, interval: null, finish: null };
+    const track = { label: "Synthetic Camera", stop() {} };
+    const engine = createEyeEngine({
+      faceBase: "./face",
+      adaptivePace: adaptive,
+      now: () => clock,
+      setTimeout: (fn) => { fn(); return 1; },
+      setInterval: () => 1,
+      clearInterval: () => {},
+      makeCanvas: (w, h) => ({ width: w, height: h }),
+      draw: () => {},
+      readSmall: () => emptyRgba,
+      detector: async () => ({ detectForVideo: () => currentFace }),
+      bodies: async () => ({ detect: () => ({ detections: [] }) }),
+      pace: (step, interval) => {
+        driver.interval = interval;
+        return (frame) => {
+          step(frame, clock);
+          intervals.push(interval());
+        };
+      },
+      watch: async (_track, _going, step) => { driver.step = step; await new Promise((r) => { driver.finish = r; }); },
+      expose: async () => false,
+      tellPeers: () => {},
+      reportEyes: async (told) => { reports.push(told); return { run: true, cal: { k: 810, yaw: 0 }, border: [0.5, 0.2] }; },
+      requestTrack: async () => ({ track, label: track.label, stop: () => {} }),
+    });
+    await engine.report();
+    for (let i = 0; i < 10 && !driver.step; i++) await new Promise((r) => setTimeout(r, 5));
+
+    // Front face -> full 15 fps (62 ms)
+    clock = 1200;
+    driver.step({});
+    assert.equal(intervals.at(-1), EVERY);
+
+    // No face for 2 seconds -> macOS adaptive switches to 5 fps (200 ms), Windows stays 62 ms
+    currentFace = { faceLandmarks: [], faceBlendshapes: [], facialTransformationMatrixes: [] };
+    clock = 3000;
+    driver.step({});
+    assert.equal(intervals.at(-1), adaptive ? IDLE_EVERY : EVERY);
+    await engine.report();
+    const idleReport = reports.at(-1);
+    if (adaptive) assert.equal(idleReport.slow, false, "intentional 5 fps throttle must not flag slow camera");
+
+    // Front face returns -> immediately back to 15 fps (62 ms) on that very frame
+    currentFace = fakeFaceResult(4, 0.1, 13.5);
+    clock = 3200;
+    driver.step({});
+    assert.equal(intervals.at(-1), EVERY);
+
+    // Head turned >= 25 deg (not counting blinks) for 2 seconds -> macOS drops to 5 fps again
+    currentFace = fakeFaceResult(35, 0.1, 13.5);
+    clock = 5000;
+    driver.step({});
+    assert.equal(intervals.at(-1), adaptive ? IDLE_EVERY : EVERY);
+
+    engine.stop();
+    driver.finish?.();
   }
 });

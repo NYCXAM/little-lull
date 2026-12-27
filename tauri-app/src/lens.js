@@ -4,6 +4,7 @@ import { SURE } from "./signals.js";
 
 export const WIDTH = 640;
 export const EVERY = 62; // ms between two pictures looked at: about 15 a second
+export const IDLE_EVERY = 200; // ms between pictures when no face or not counting blinks (~5 a second)
 
 export async function detector(base = "./face") {
   const { FaceLandmarker, FilesetResolver } = await import("@mediapipe/tasks-vision");
@@ -78,13 +79,14 @@ export async function watch(track, going, step) {
   }
 }
 
-/** Lets a picture through about every 62 ms, however many the camera sends. */
-export function paced(step) {
+/** Lets a picture through about every 62 ms (or `interval()` ms when adaptive), however many the camera sends. */
+export function paced(step, interval = () => EVERY) {
   let next = 0;
   return (source) => {
     const now = performance.now();
     if (now < next) return;
-    next = Math.max(next + EVERY, now + EVERY / 2);
     step(source, now);
+    const gap = typeof interval === "function" ? interval() : EVERY;
+    next = Math.max(next + gap, now + gap / 2);
   };
 }
