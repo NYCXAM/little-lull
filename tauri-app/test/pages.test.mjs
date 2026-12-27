@@ -254,6 +254,21 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await page.run(`[document.getElementById("pace-pill").textContent, document.getElementById("pace").classList.contains("is-still")]`), ["已暂停", true]);
   });
 
+  await t.test("back on the home page the bars stand behind the words at once", async () => {
+    const page = await browser.page(1240, 760);
+    for (const lang of ["zh", "en"]) {
+      await page.open(`index.html?theme=4&lang=${lang}`);
+      await page.run(`document.querySelector('[data-nav="settings"]').click()`);
+      await sleep(1300); // the widget is brought up to date once while it cannot be seen
+      const [end, start] = await page.run(`(() => {
+        document.querySelector('[data-nav="main"]').click();
+        const at = (slot) => document.querySelector("#widget-preview-stage [data-slot=" + slot + "]").getBoundingClientRect();
+        return [at("meta").right, at("sbars").left];
+      })()`);
+      assert.ok(start - end > 0, `${lang}: words end at ${end}, bars start at ${start}`);
+    }
+  });
+
   await t.test("buttons keep their text nodes across 1 s refreshes and update on state and language changes", async () => {
     const ids = ["btn-pause", "btn-toggle-capture", "btn-toggle-charts", "scene-pin", "btn-pom-toggle", "btn-sound-toggle"];
     const page = await browser.page(1240, 760);
