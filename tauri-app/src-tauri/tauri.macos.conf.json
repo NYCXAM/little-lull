@@ -32,6 +32,7 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
+        "acceptFirstMouse": true,
         "backgroundThrottling": "disabled"
       },
       {
@@ -49,6 +50,7 @@
         "visible": false,
         "focusable": false,
         "focus": false,
+        "acceptFirstMouse": true,
         "backgroundThrottling": "disabled"
       }
     ]
