@@ -46,7 +46,7 @@ const STEPS = [
   {
     at: "#view-main .desk-top-split > .desk-card",
     title: "专心一段时间",
-    text: "拖动圆环定时长，按开始就行。专注时默认不打扰你，结束时再建议休息。",
+    text: "专注和休息会自动轮换，默认 25 分钟加 5 分钟，拖动圆环可以改。专注时默认不打扰你，到点叫你休息。",
     body: ({ config }) => field("专注期间的休息提醒", pick("pom_remind", [["smart", "太累才提醒"], ["always", "照常"], ["never", "不提醒"]], config.pom_remind || "smart")),
   },
   {

@@ -29,6 +29,8 @@ class WindowInfo:
     border: float = .5  # where between the middles of the main (0) and the other screen (1) the main one ends, in angles
     beside: str = ""  # "left" or "right": where the only other screen stands, "" with one screen, three or one above
     part: float = 1.  # how much of its screen the window covers
+    screen: int = 0  # the screen it is on, 0 when unknown
+    screens: tuple = ()  # all of them, the main one first; empty where they cannot be told apart
 
 
 class Capture(Protocol):

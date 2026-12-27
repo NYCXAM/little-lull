@@ -292,7 +292,7 @@ function buildDemoState() {
       joint_summary: "本轮联合检测 13:55，疑似读写 12:18（小行高 02:10）",
       text_baseline: { ready: true, median_h: 15, count: 620, last_small: false, last_rel_small: true },
     },
-    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, refused: false, problem: "" },
+    dim: { amount: 0, state: "off", why: [], unknown: [], lamp: false, screens: [], together: false, resting: false, refused: false, problem: "" },
     camera: { on: false, state: "off", hold: "off", presence: "", cm: null, rate: null, room: null, dark: false, tip: null, apps: null },
     desk: {
       theme: 4,
@@ -312,8 +312,14 @@ function buildDemoState() {
       active_task: 0,
       note: t("晚间写代码记得调低屏幕亮度，每完成一轮番茄钟顺便远眺 70 秒。"),
       minutes: 25,
+      break_minutes: 5,
+      phase: "focus",
+      total: 1500,
       left: 1500,
       running: false,
+      waiting: false,
+      fresh: true,
+      card: "",
       rounds: 2,
       sound: true,
     },
@@ -451,6 +457,16 @@ function getDemoState() {
       Object.assign(_demoState.camera, { on: true, hold: "", state: "on", presence: "here", tip: tip ? { id: 1, kind: tip, cm: 41 } : null, side: "main", second: !mac, beside: mac ? "" : "left", usual: 65, cm: 62, near: false, rate: 14, room: mac ? null : 0.9, why: [], apps: demoApps(), aside: mac ? null : { seconds: 140, title: "看视频", now: false, ago: 20 } });
     }
     if (q.has("due")) _demoState.live.prompt = { key: 1, activity: "室内远眺", seconds: 70, reason: "你刚切换了窗口，离该休息还差约 1 分 20 秒，不如现在歇一会儿。", pre_due_note: true }; // ?due shows the reminder
+    const pom = q.get("pom"); // ?pom=focus, break, rest or back shows a pomodoro there
+    if (pom) {
+      const { desk, live } = _demoState;
+      demoTurn(desk, pom === "focus" || pom === "back" ? "focus" : "break");
+      if (pom === "back") Object.assign(desk, { running: false, waiting: true });
+      else desk.left = Math.round(desk.total * 0.7);
+      if (pom === "break" || pom === "back") desk.card = pom;
+      if (pom === "rest" || pom === "back") demoRest(live, desk);
+      if (pom === "back") Object.assign(live.rest, { left: 0, milestone: true });
+    }
     const dim = Number(q.get("dim")); // ?dim=9 shows a dimmed screen
     if (dim) Object.assign(_demoState.dim, { amount: dim / 100, state: "on", why: ["night"] });
     _demoState.analytics.timeline_today = [..._demoState.analytics.timeline_round];
@@ -463,8 +479,18 @@ function getDemoState() {
 
 /** The sample round runs like a real one: every second of use adds to the load. */
 function demoSecond({ live, desk, signals }) {
-  if (desk.running && desk.left > 0) desk.left -= 1;
+  if (desk.running && desk.left > 0 && (desk.left -= 1) === 0) {
+    if (live.rest?.pomodoro) endDemoRest(live);
+    if (desk.phase === "focus") desk.rounds += 1;
+    demoTurn(desk, desk.phase === "focus" ? "break" : "focus");
+    if (desk.phase === "break") demoRest(live, desk);
+  }
   const rest = live.rest;
+  if (rest?.pomodoro) {
+    rest.elapsed += 1;
+    rest.left = rest.milestone ? 0 : desk.left;
+    return;
+  }
   if (rest) {
     rest.elapsed += 1;
     rest.left = Math.max(0, rest.target - rest.elapsed);
@@ -479,6 +505,20 @@ function demoSecond({ live, desk, signals }) {
   setDemoLoad(live, live.stamina.load + live.pace.speed);
   live.reason = `连续用眼 ${fmtDur(live.streak)}，小字比较密集、键鼠操作频繁，提醒会早一些。`;
   signals.history.push(signals.history.shift());
+}
+
+/** The pomodoro of the sample goes on to its other half. The real one is in eyecare/core/workspace.py. */
+function demoTurn(desk, phase, running = true) {
+  const left = 60 * (phase === "break" ? desk.break_minutes : desk.minutes);
+  Object.assign(desk, { phase, left, total: left, running, waiting: false, fresh: !running, holding: running, card: "" });
+}
+function demoRest(live, desk) {
+  const { name: activity, guide } = live.choice;
+  live.rest = { activity, guide, target: desk.total, elapsed: 0, left: desk.left, milestone: false, dim_rest: false, pomodoro: true };
+}
+function endDemoRest(live) {
+  live.rest = null;
+  demoRested(live);
 }
 
 function setDemoLoad(live, load) {
@@ -515,13 +555,17 @@ function applyDemoAction(action, p = {}) {
     s.config.sound_preset = demoSounds[s.desk.theme] = p.preset;
   }
   else if (action === "desk_pom_set") {
-    s.desk.minutes = Math.max(5, Math.min(180, Number(p.minutes || 25)));
-    s.desk.left = s.desk.minutes * 60;
-    s.desk.running = false;
-  } else if (action === "desk_pom_toggle") s.desk.running = !s.desk.running;
-  else if (action === "desk_pom_reset") {
-    s.desk.running = false;
-    s.desk.left = s.desk.minutes * 60;
+    if (p.phase === "break") s.desk.break_minutes = Math.max(1, Math.min(60, Number(p.minutes || 5)));
+    else s.desk.minutes = Math.max(5, Math.min(180, Number(p.minutes || 25)));
+    if (s.desk.phase === (p.phase || "focus")) demoTurn(s.desk, s.desk.phase, false);
+  } else if (action === "desk_pom_toggle") {
+    if (s.live.rest?.pomodoro) endDemoRest(s.live);
+    Object.assign(s.desk, { running: !s.desk.running, holding: !s.desk.running, waiting: false, fresh: false, card: "" });
+  } else if (action === "desk_pom_skip" || action === "desk_pom_reset" || (action === "complete_rest" && s.live.rest?.pomodoro)) {
+    if (s.live.rest?.pomodoro) endDemoRest(s.live);
+    const back = action === "desk_pom_reset" || s.desk.phase === "break";
+    demoTurn(s.desk, back ? "focus" : "break", action !== "desk_pom_reset");
+    if (!back) demoRest(s.live, s.desk);
   } else if (action === "desk_task_add" && p.text) {
     s.desk.tasks.push({ text: String(p.text).trim(), done: false, rounds: 0 });
   } else if (action === "desk_task_toggle") {
@@ -562,6 +606,10 @@ function applyDemoAction(action, p = {}) {
     s.live.paused = !s.live.paused;
   } else if (action === "set_focus") {
     s.live.focus_left = Number(p.minutes || 30) * 60;
+  } else if (action === "start_rest" && s.desk.phase === "break") {
+    if (!s.desk.running) Object.assign(s.desk, { running: true, holding: true });
+    s.desk.card = "";
+    demoRest(s.live, s.desk);
   } else if (action === "start_rest") {
     s.live.rest = {
       activity: s.live.choice.name,

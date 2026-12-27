@@ -56,6 +56,27 @@ const LOAD_NAMES = {
 };
 export const loadName = (key) => LOAD_NAMES[key] || key;
 
+/** Words of a line or a button in the reader's language, written only when they changed: a button rewritten between press and release loses the click. */
+export function setText(el, text, values) {
+  const said = String(t(text, values) ?? "");
+  if (!el || el.textContent === said) return false;
+  el.textContent = said;
+  return true;
+}
+
+/**
+ * What the big clock counts down to. During a pomodoro that is its own break, unless one for the eyes comes sooner.
+ * `half`: "focus", "break", "back" while the next round waits for the user, or "" outside a pomodoro.
+ */
+export function bigClock({ live, desk }) {
+  const now = (half, left = desk.left) => ({ half, left });
+  if (live.paused) return now("", live.estimate);
+  if (desk.waiting) return now("back");
+  if (live.rest && !live.rest.pomodoro || !desk.running) return now("", live.estimate);
+  if (desk.phase === "break") return now("break");
+  return desk.holding || desk.left <= live.estimate ? now("focus") : now("", live.estimate);
+}
+
 const htmlCache = new WeakMap();
 /** Replace markup, in the reader's language, only when it changed, so scroll, hover and clicks survive the 1 s refresh. */
 export function setHTML(el, html) {
@@ -64,14 +85,6 @@ export function setHTML(el, html) {
   const scroll = [...el.querySelectorAll("[data-keep-scroll]")].map((n) => n.scrollTop);
   el.innerHTML = say(html);
   el.querySelectorAll("[data-keep-scroll]").forEach((n, i) => (n.scrollTop = scroll[i] || 0));
-  return true;
-}
-
-/** Replace text only when it changed, so a press spanning a 1 s refresh keeps its text node and fires click. */
-export function setText(el, text) {
-  const value = String(text ?? "");
-  if (!el || el.textContent === value) return false;
-  el.textContent = value;
   return true;
 }
 
@@ -116,12 +129,16 @@ export function dimLine({ amount, state, why, problem }) {
   return t(held || `现在调暗了 ${Math.round(amount * 100)}%，因为${place}${why.includes("tired") ? "，眼睛也有点累" : ""}`);
 }
 
+/** With two monitors that are dimmed each by its own picture, how much each of them is. */
+export const dimEach = ({ state, screens = [], problem }) =>
+  screens.length !== 2 || problem || state === "off" ? "" : t(`（主屏 ${Math.round(screens[0] * 100)}%，副屏 ${Math.round(screens[1] * 100)}%）`);
+
 /** The same as a number, for the live readings. */
 export const dimCell = (dim) => (!dim || dim.state === "off" ? "未开" : `${Math.round(dim.amount * 100)}%`);
 
 /** What had to be guessed about the screen, so that it is dimmed less than it might be. */
-export function dimGuess({ state, unknown = [], refused }) {
-  const no = refused ? t("有显示器不支持屏幕调光，现在用的是软件调光。") : "";
+export function dimGuess({ state, unknown = [], refused, together, resting }) {
+  const no = refused ? t("有显示器不支持屏幕调光，现在用的是软件调光。") : together && state !== "off" ? t("现在是软件调光，所有显示器一起变。想让每块屏分开调，请改成屏幕调光。") : resting && state !== "off" ? t("今天调得够多了，先保持不动，过几个小时再继续。") : "";
   if (state === "off" || !unknown.length) return no;
   const what = { page: "现在没有画面读数，不知道画面有多亮", monitor: "读不到显示器的亮度，可以在「屏幕亮度」里自己选一档" };
   return [no, ...[...unknown.map((k) => what[k]), "先调得轻一些"].map((s) => t(`${s}。`))].filter(Boolean).join(getLang() === "en" ? " " : "");

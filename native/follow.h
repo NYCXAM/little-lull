@@ -149,6 +149,12 @@ struct DesktopStream {
         if(front!=last||!features.region.same(region))features.have=false;
         features.region=region;
         auto frame=source.next();
+        // After a glance at the other screen, too short to leave this one, nothing may have been drawn here meanwhile. Only a
+        // new start hands out the picture that is still on show.
+        if(!frame && !features.have){
+            source.open(device,output);
+            for(int i=0;i<50&&!frame;i++){Sleep(1);frame=source.next();}
+        }
         if(!frame && !features.have){puts("timeout");return;}
         guard();
         auto after=visibleRegion(front,desc);

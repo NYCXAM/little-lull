@@ -215,6 +215,9 @@ class MacDimmerTests(unittest.TestCase):
             self.assertGreater(dim["amount"], 0.1)
             self.assertIs(dim["lamp"], False)
             self.assertIs(dim["refused"], False)
+            # Either one would tell the user to choose dimming by the monitor, which a Mac does not have.
+            self.assertIs(dim["together"], False)
+            self.assertIs(dim["resting"], False)
             self.assertEqual(dim["problem"], "")
             self.assertIs(ctrl.dimming.lamp, False)
             self.assertIs(ctrl.dimming.frozen, False)

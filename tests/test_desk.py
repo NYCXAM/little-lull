@@ -19,8 +19,8 @@ class DeskTest(unittest.TestCase):
             d.tick(False)
             self.assertEqual(d.left,40)
             now[0]+=40
-            self.assertTrue(d.tick(False))
-            self.assertFalse(d.tick(False))
+            self.assertEqual(d.tick(False),"break")
+            self.assertIsNone(d.tick(False))
             saved=Desk(path)
             self.assertEqual(saved.task["rounds"],1)
             self.assertEqual(saved.data["note"],"明天")

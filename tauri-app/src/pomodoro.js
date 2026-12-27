@@ -1,19 +1,69 @@
 /**
  * Draggable round timer, 5 to 180 minutes. One turn is one hour, as on a kitchen timer:
  * dragging past twelve o'clock starts another turn, and while running the arc unwinds
- * on the same scale. Used by the main window and by the desktop widget.
+ * on the same scale. It sets both halves of a pomodoro, the focus and the break, and shows which one runs.
+ * Used by the main window, by the desktop widget and by the site.
  */
 import { playDialSet, playDialTick } from "./audio.js";
-import { fmtClock } from "./format.js";
+import { fmtClock, setText } from "./format.js";
 import { say, t } from "./i18n.js";
 
 export const MIN_MINUTES = 5;
 export const MAX_MINUTES = 180;
 const TURN = 60;
-const clamp = (m) => Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, m));
+/** The shortest and the longest of each half. */
+export const LIMITS = { focus: [MIN_MINUTES, MAX_MINUTES], break: [1, 60] };
+export const PRESETS = { focus: [25, 45, 60, 90, 120], break: [3, 5, 10, 15, 20] };
 
-export function mountPomodoroDial(container, { onSetMinutes, compact = false } = {}) {
-  let state = { theme: 0, minutes: 25, left: 1500, running: false };
+/** What the two buttons say. No second one before the start, or while the next round waits. */
+export const pomButtons = ({ running, waiting, fresh, phase }) => ({
+  toggle: running ? "暂停" : waiting ? "开始专注" : fresh ? "开始" : "继续",
+  skip: fresh || waiting ? "" : phase === "break" ? "跳过休息" : "去休息",
+});
+/** Where the pomodoro is, in a word or two. */
+export const pomStatus = ({ running, waiting, phase }) =>
+  waiting ? "等你回来" : phase === "break" ? (running ? "休息中" : "休息已暂停") : running ? "专注中" : "专注已暂停";
+
+/** Two tabs that choose which half to set, before the start. While it runs they show which one it is. */
+export function mountPomodoroTabs(el, onPick) {
+  let picked = "focus";
+  let desk = null;
+  el.classList.add("pom-tabs");
+  el.innerHTML = say(`<div class="seg-picker" role="group" aria-label="番茄钟的专注和休息">
+    <button type="button" data-half="focus"></button><button type="button" data-half="break"></button></div>`);
+  const tabs = [...el.querySelectorAll("button")];
+  el.addEventListener("click", (ev) => {
+    const half = ev.target.closest("[data-half]")?.dataset.half;
+    if (!half || !desk?.fresh) return;
+    picked = half;
+    draw();
+    onPick();
+  });
+  const half = () => (desk?.fresh === false ? desk.phase : picked);
+  function draw() {
+    for (const b of tabs) {
+      const on = b.dataset.half === half();
+      setText(b, b.dataset.half === "break" ? `休息 ${desk.break_minutes}` : `专注 ${desk.minutes}`);
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on);
+      b.disabled = !desk.fresh;
+    }
+    el.classList.toggle("is-break", half() === "break");
+  }
+  return {
+    half,
+    update(next) {
+      desk = next;
+      if (!desk.fresh) picked = "focus";
+      draw();
+    },
+  };
+}
+
+/** `half()` says which half the ring sets before the start; left out, it is the focus. */
+export function mountPomodoroDial(container, { onSetMinutes, compact = false, half = () => "focus" } = {}) {
+  let state = { theme: 0, minutes: 25, left: 1500, running: false, phase: "focus" };
+  const clamp = (m) => Math.max(LIMITS[state.phase][0], Math.min(LIMITS[state.phase][1], m));
   let dragging = false;
   let lastDeg = 0;
   let wound = 25; // unrounded minutes while dragging
@@ -30,7 +80,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
   container.classList.toggle("is-compact", compact);
   container.innerHTML = say(`
     <svg class="pom-svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="slider" tabindex="0"
-         aria-label="番茄钟时长（分钟）" aria-valuemin="${MIN_MINUTES}" aria-valuemax="${MAX_MINUTES}">
+         aria-label="专注时长（分钟）" aria-valuemin="${MIN_MINUTES}" aria-valuemax="${MAX_MINUTES}">
       <g class="pom-deco"></g>
       <circle class="pom-track" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${compact ? 7.5 : 9}"/>
       <circle class="pom-laps" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke-width="${compact ? 7.5 : 9}" opacity="0"/>
@@ -44,7 +94,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     </svg>
     <div class="pom-center">
       <div class="pom-digits">25:00</div>
-      <div class="pom-sub">拖动调整</div>
+      <div class="pom-sub">拖动调专注</div>
     </div>
   `);
 
@@ -104,9 +154,13 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     arc.style.strokeDashoffset = (circ * (1 - ratio)).toFixed(2);
     laps.setAttribute("opacity", full ? 0.28 + 0.16 * (full - 1) : 0);
     knobWrap.setAttribute("transform", `rotate(${(ratio * 360).toFixed(1)} ${cx} ${cy})`);
+    const pause = state.phase === "break";
+    const idle = state.fresh ?? (!state.running && shownSec >= state.minutes * 60);
     digits.textContent = fmtClock(shownSec);
-    sub.textContent = t(dragging ? `${state.minutes} 分钟` : state.running ? "专注中" : shownSec < state.minutes * 60 ? "已暂停" : "拖动调整");
-    svg.setAttribute("aria-valuenow", state.minutes);
+    setText(sub, dragging ? (pause ? `休息 ${state.minutes} 分钟` : `专注 ${state.minutes} 分钟`) : !idle ? pomStatus(state) : pause ? "拖动调休息" : "拖动调专注");
+    const [min, max] = LIMITS[state.phase];
+    for (const [name, value] of [["aria-valuenow", state.minutes], ["aria-valuemin", min], ["aria-valuemax", max], ["aria-label", t(pause ? "休息时长（分钟）" : "专注时长（分钟）")]]) svg.setAttribute(name, value);
+    container.classList.toggle("is-break", pause);
     container.classList.toggle("is-dragging", dragging);
     container.classList.toggle("is-running", state.running);
     container.classList.toggle("is-urgent", state.running && state.left > 0 && state.left <= 5);
@@ -128,7 +182,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
   }
 
   svg.addEventListener("pointerdown", (ev) => {
-    if (state.running) return; // a stray click must not throw away a running round
+    if (state.running || state.waiting) return; // a stray click must not throw away a running round
     ev.stopPropagation();
     ev.preventDefault();
     dragging = true;
@@ -138,7 +192,7 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     lastDeg = pointerDeg(ev);
     // Of the hours this angle could mean, take the one nearest to the current setting.
     const base = (lastDeg / 360) * TURN;
-    const options = [0, 1, 2, 3].map((k) => base + k * TURN).filter((m) => m <= MAX_MINUTES + 0.5);
+    const options = [0, 1, 2, 3].map((k) => base + k * TURN).filter((m) => m <= LIMITS[state.phase][1] + 0.5);
     wind(options.reduce((a, b) => (Math.abs(b - state.minutes) < Math.abs(a - state.minutes) ? b : a)));
     render();
   });
@@ -161,20 +215,21 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
     try { svg.releasePointerCapture(ev.pointerId); } catch {}
     render();
     if (state.minutes !== before) playDialSet(state.theme, state.minutes);
-    if (onSetMinutes) onSetMinutes(state.minutes);
+    if (onSetMinutes) onSetMinutes(state.minutes, state.phase);
   }
 
   svg.addEventListener("pointerup", endDrag);
   svg.addEventListener("pointercancel", endDrag);
   svg.addEventListener("keydown", (ev) => {
-    const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[ev.key];
-    if (!step || state.running) return;
+    const by = state.phase === "break" ? 1 : 5;
+    const step = { ArrowUp: by, ArrowRight: by, ArrowDown: -by, ArrowLeft: -by }[ev.key];
+    if (!step || state.running || state.waiting) return;
     ev.preventDefault();
     ticked = state.minutes;
     wind(state.minutes + step);
     state.left = state.minutes * 60;
     render();
-    if (onSetMinutes) onSetMinutes(state.minutes);
+    if (onSetMinutes) onSetMinutes(state.minutes, state.phase);
   });
 
   render();
@@ -185,7 +240,11 @@ export function mountPomodoroDial(container, { onSetMinutes, compact = false } =
         state.theme = next.theme ?? state.theme;
         return;
       }
-      Object.assign(state, next);
+      const { phase = "focus", break_minutes, ...rest } = next;
+      Object.assign(state, rest);
+      state.phase = next.fresh ? half() : phase;
+      if (state.phase === "break") state.minutes = break_minutes;
+      if (next.fresh) state.left = state.minutes * 60;
       render();
     },
   };

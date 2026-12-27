@@ -46,12 +46,12 @@ export function showUpdate() {
   const busy = step === "checking" || step === "download";
   const pill = document.getElementById("btn-update");
   pill.hidden = !info?.found;
-  if (info?.found) setText(pill, t("更新到 {v}", { v: info.found }));
+  if (info?.found) setText(pill, "更新到 {v}", { v: info.found });
   const card = document.getElementById("update-card");
   if (!card) return;
   card.hidden = !info; // a web preview cannot look for updates
   if (!info) return;
-  setText(document.getElementById("update-version"), t("当前 {v}", { v: info.version }));
+  setText(document.getElementById("update-version"), "当前 {v}", { v: info.version });
   setText(document.getElementById("update-line"), updateLine(now));
   const show = { check: !info.found, install: info.found && info.installed, page: step === "silent" || step.startsWith("no-") || (info.found && !info.installed) };
   for (const b of card.querySelectorAll("[data-update]")) {

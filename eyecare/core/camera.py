@@ -12,6 +12,8 @@ from eyecare.core.vision import unit
 STALE_S = 5  # no report for this long: carry on without the camera
 AWAY_S = 20  # no face, no input and nothing moving for this long: the chair is empty
 ALONE_S = 75  # no face and no input for this long: empty too, whatever still moves in the picture
+DARK, LIGHT = .17, .3  # shares of the light at the calibration: up to here the lamps are off, from here on they are on
+NOISE = 2  # by which two readings of the same room differ
 LIT = 60  # brightness of a lit room at the fixed exposure, at most: calibrated by day, an evening with the lamps on is not a dark room
 BACK = 3  # somebody without a face found this many times in a row is back at the desk, one mistake is not
 SAT_S = 10  # somebody was found this lately: still there, though the last looks may have missed
@@ -111,6 +113,9 @@ class Camera:
         self.gap = None  # the last absence and what was made of it, so that the user can check it. Never saved
         self.lids = deque(maxlen=240)  # (blinks, share of the second the lids were readable)
         self.cm = None
+        self.lamps = None  # what was left of the picture without the screens when `room` was decided, and their light then
+        self.odd = 0  # readings in a row that say otherwise
+        self.read = None  # the last number of the camera, for the notes
         self.room = None  # 0 dark to 1 as light as at the calibration, None while not measured
         self.dark_s = 0
         self.slow_s = 0
@@ -177,8 +182,9 @@ class Camera:
         """The light is off. Waits a moment, so that a hand before the lens is not a night."""
         return self.dark_s >= 6
 
-    def tick(self, c, mono, *, active, page=None, monitor=None, dimmed=0., text=None, dpi=0):
-        """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one."""
+    def tick(self, c, mono, *, active, page=None, monitor=None, dimmed=0., glow=None, text=None, dpi=0):
+        """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one.
+        `page`, `monitor` and `dimmed` are of the screen that is looked at, `glow` is the light of all of them together."""
         self.t += 1
         self.testing = max(0, self.testing - 1)
         if self.tip and self.t - self.tip["t"] >= (ONCE_S if self.tip["kind"] in ONCE else TIP_S):
@@ -202,7 +208,7 @@ class Camera:
                 self.cm = r["cm"] if self.cm is None else self.cm + .3 * (r["cm"] - self.cm)
                 (self.first if len(self.first) < 240 else self.last).append(r["cm"])
         shining = (SCREEN if page is None else page) * (1 if monitor is None else monitor) * (1 - dimmed)
-        self._light(r, cal, shining, monitor)
+        self._light(r, cal, shining if glow is None else glow, monitor)
         self.parts = self._parts(shining, cal) if here else {}
         r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
         r["room"], r["pan"], r["person"] = None, False, None
@@ -261,13 +267,24 @@ class Camera:
             self.presence = sitting
 
     def _light(self, r, cal, shining, monitor):
+        if r["room"] is not None:
+            self.read = r["room"], shining
         if r["room"] is not None and cal.get("white", 0) > cal.get("black", 0):
-            # Take away what this screen itself throws into the room, then compare with the calibration.
-            screen = (cal["white"] - cal["black"]) * shining / max(.1, cal.get("level", 1) if monitor is not None else 1)
-            part = max(0., r["room"] - screen) / max(1., min(LIT, cal["black"]))
-            level = unit((part - .15) / .6)
-            sudden = self.room is None or abs(level - self.room) > .25  # a lamp, not a cloud
-            self.room = level if sudden else (self.room + level) / 2
+            # Take away what the screens themselves throw into the room, then compare with the calibration.
+            white, most = cal["white"] - cal["black"], max(.1, cal.get("level", 1) if monitor is not None else 1)
+            rest, share = max(0., r["room"] - white * shining / most), shining / most
+            # The number is the mean of the whole picture with the face in it, and a screen lights the face. How much is only
+            # roughly known: it depends on where the face is and what is on the screen. What that may explain is no other room.
+            was, then = self.lamps or (None, 0)
+            unsure = NOISE + white * (.6 * abs(share - then) + .15 * max(share, then))
+            other = was is None or abs(rest - was) > unsure
+            self.odd = self.odd + 1 if other else 0
+            # One reading may have met a screen that had just changed. More than all screens can do is a lamp for certain.
+            if other and (was is None or self.odd > 1 or abs(rest - was) > NOISE + 1.3 * white):
+                self.lamps, self.odd = (rest, share), 0
+                # Whoever sits in the picture covers more or less of it, which alone makes this go up and down between .35 and
+                # .85 within minutes (Max, 2026-12-26, the same lamps and page). So it says little more than lamps on or off.
+                self.room = unit((rest / max(1., min(LIT, cal["black"])) - DARK) / (LIGHT - DARK))
         off = self.room < .2 if self.room is not None else r["dark"]
         self.dark_s = min(9, self.dark_s + 1) if off else max(0, self.dark_s - 3)
 

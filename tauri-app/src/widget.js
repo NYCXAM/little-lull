@@ -270,7 +270,7 @@ function patchEditor(desk, attached) {
     .map((k) => `<button type="button" class="chip-toggle ${attached.includes(k) ? "on" : ""}" data-att-toggle="${k}">${attached.includes(k) ? "✓" : "+"} ${MODULES[k].label}</button>`)
     .join("");
   setHTML($("w-chips"), chips);
-  setText($("w-hint"), t(attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容"));
+  setText($("w-hint"), attached.length ? "拖动卡片调整顺序，⇄ 换样式" : "点选要挂在下面的内容");
 }
 
 const hiddenOnMac = () => Boolean(isMac(st.state) && (document.hidden || st.state?.desk?.widget_open === false));
@@ -294,7 +294,7 @@ function render(state) {
   setAudioMac(isMac(state));
   $("widget-stage").classList.toggle("paused", live.paused);
 
-  const art = artOf(live);
+  const art = artOf(live, desk);
   if (st.theme !== theme) {
     st.theme = theme;
     $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
@@ -351,6 +351,7 @@ const HOVER = {
 
 const CARD_ACTIONS = {
   pom_toggle: () => dispatch("desk_pom_toggle"),
+  pom_skip: () => dispatch("desk_pom_skip"),
   pom_reset: () => dispatch("desk_pom_reset"),
   replace: () => dispatch("replace_activity"),
   async todo_clear() {

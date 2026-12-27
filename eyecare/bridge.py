@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
+from pathlib import Path
 import secrets
 import sys
 import threading
@@ -18,10 +19,10 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.beside import Beside, mix, mix_frames, share
-from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
+from eyecare.core.camera import CAL, ONCE, SCREEN, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
-from eyecare.core.dimmer import PREVIEW_S, Dimming
+from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of, whole
 from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
@@ -45,7 +46,7 @@ from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
-from eyecare.core.workspace import MAX_MINUTES, THEMES, Desk
+from eyecare.core.workspace import GONE_S, MAX_MINUTES, SLEPT_S, THEMES, Desk
 from eyecare.platforms import Availability, backend
 
 
@@ -55,6 +56,7 @@ SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell",
 OWN_EXE = "adaptive-eye-care.exe"
 SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
+UNSURE_S = 4  # after a click on the other screen, readings may still be from the one before
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 CAMERA_IDLE_OFF_S = 300  # 5 minutes of camera-away + no input on Mac: release camera so display can sleep
 # Why an activity was recognised
@@ -71,7 +73,9 @@ SETTINGS = (
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
-POM_OFFER_S = 90  # how long after a round a break may still be suggested
+POM_QUIET_S = 15  # hands off for this long in the break of the pomodoro: the rest has begun
+POM_BACK_S = 10  # touched within this time: the user is there, and the next round can begin
+POM_CARD_S = 60  # how long the card stays when the break has come and the user works on
 
 
 def _secs(v):
@@ -100,7 +104,6 @@ class HeadlessController:
         if self.backend is not None:
             self.data_dir = self.backend.DATA
         else:
-            from pathlib import Path
             self.data_dir = Path.home() / ".adaptive_eyecare"
         self.pref_path = self.data_dir / "preferences.json"
         self.state_path = self.data_dir / "totals.json"
@@ -163,7 +166,14 @@ class HeadlessController:
         self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
-        self.dimming = Dimming()
+        self.dimming = Dimming()  # of the screen that is looked at
+        self.dims = {None: self.dimming}  # by screen; None stands for all of them, when they can only be dimmed together
+        self.dim_exe = {}  # screen: (program, whether it is a game or fills the screen), as last seen there
+        self.screen, self.screens = 0, ()
+        self.dim_log = None
+        self.dim_names, self.dim_noted = {}, None  # for _note_dimming
+        self.unsure = 0  # seconds until readings are surely of the screen in use
+        self.shows = {}  # screen: how bright its picture was when it was last read
         self.camera = Camera()
         # Whether the user still has to say if the camera may open this time: "ask", "no" once refused, "" when it may.
         self.camera_answer = "ask" if c["camera"] and not c["camera_auto"] else ""
@@ -187,7 +197,8 @@ class HeadlessController:
         self.deadline_mono = None
         self.end_pending = False
         self.last_save = 0
-        self.pom_offer = 0
+        self.pom_card, self.pom_card_s = "", 0  # "break" when it has come, "back" when it is over and the next round waits; seconds left to show it
+        self.pom_rested = False  # in this break of the pomodoro
         self.cleared = []  # last batch of deleted to-dos, for undo
         self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
         self.last_values = [None, None, None, None, 0]
@@ -230,8 +241,10 @@ class HeadlessController:
         return list(dict.fromkeys(k for k in keys if k in MODULES))
 
     def _pomodoro_hold(self):
-        """Whether the running focus round should keep break reminders back."""
+        """Whether the pomodoro keeps break reminders back. Its own break is one already; for a focus round the user decides."""
         mode = self.live.c["pom_remind"]
+        if self.desk.on_break or self.desk.waiting:
+            return True
         if self.desk.deadline is None or mode == "always":
             return False
         if mode == "never":
@@ -239,6 +252,80 @@ class HeadlessController:
         st = self.live.stamina_state()
         limit = POM_LIMIT_ENDING if self.desk.left <= POM_ENDING_S else POM_LIMIT
         return st["load"] < limit * st["effective_target"]
+
+    def _pom_note(self, outcome):
+        """How the break of the pomodoro was taken, for the list of what works as a reminder."""
+        self.live.timing.record("pomodoro_end", outcome)
+        self.live.archive.record_prompt(self.live.u.now, "pomodoro_end", outcome)
+
+    def _pom_rest(self, how, since=0):
+        """The rest within the break of the pomodoro begins, or began a few seconds ago."""
+        m = self.live
+        m.pomodoro_rest(self.desk.total, how, since)
+        if not m.rest:
+            return
+        self.started_mono = self.deadline_mono = None  # the pomodoro has the clock
+        self.end_pending, self.return_active, self.pom_card = False, 0, ""
+        if not self.pom_rested:
+            self.pom_rested = True
+            self._pom_note("accept")
+
+    def _end_pom_rest(self, back=0):
+        m = self.live
+        if m.pom_rest:
+            if m.end_pomodoro_rest(back) and m.last_break["effective"]:
+                self.signals.round.clear()
+            self.return_active = 0
+            self.persist()
+
+    def _leave_break(self, outcome):
+        """Out of the break by hand. What there was of a rest counts."""
+        self._end_pom_rest()
+        if self.desk.on_break and not self.pom_rested:
+            self._pom_note(outcome)
+        self.pom_card = ""
+
+    def _tick_pomodoro(self, gap, locked):
+        m, d = self.live, self.desk
+        if d.on_break and not m.rest and SLEPT_S <= gap < d.left + GONE_S:
+            self._pom_rest("quiet")  # the computer slept, and nobody looked at it
+        turned = d.tick(bool(m.rest), away=locked, gap=gap)
+        if turned == "break":
+            m.withdraw()  # one reminder is enough
+            self.pom_card_s, self.pom_rested = POM_CARD_S, False
+            self._pom_note("shown")
+            self._emit_event("pomodoro_break", "该休息了", sound="start")
+        elif turned == "focus":
+            if m.pom_rest:
+                m.timer_elapsed()
+            self._emit_event("pomodoro_back", "休息够了", sound="finish")
+        elif turned == "gone":
+            self._end_pom_rest()
+        m.pom_hold = self._pomodoro_hold()
+
+    def _follow_pomodoro(self, ctx, active):
+        """Whether the user rests in the break, and is back after it."""
+        m, d = self.live, self.desk
+        quiet = 0 if active else self.interruption.quiet
+        if d.on_break and not m.pom_rest:
+            spent = d.total - d.left
+            if m.rest:
+                self._pom_rest("asked")
+            elif ctx == "locked" or self.camera.presence == "away":
+                self._pom_rest("quiet")
+            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"}:  # a film is no rest
+                self._pom_rest("quiet", since=min(quiet, spent))
+        elif d.waiting and not m.rest and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
+            d.toggle()
+
+    def _show_pomodoro(self, ctx, exe):
+        """The card of the pomodoro, in ordinary apps only. Elsewhere there is the sound."""
+        d = self.desk
+        self.pom_card_s = max(0, self.pom_card_s - 1)
+        card = "back" if d.waiting else "break" if d.on_break and not self.live.rest and self.pom_card_s else ""
+        if card and ctx == "unknown":  # in the middle of a change of windows
+            return
+        self.pom_card = card if card and ctx in ELIGIBLE and self.can_deliver(exe) else ""
 
     def _game_chime(self):
         """A short sound is the only reminder that reaches a game which has the screen to itself."""
@@ -263,6 +350,38 @@ class HeadlessController:
             path.write_text("\n".join([*lines, f"{datetime.now():%m-%d %H:%M:%S} {what}"]) + "\n", encoding="utf-8")
         except OSError:
             pass  # a note, nothing depends on it
+
+    def _note_dimming(self, now, ctx, seen):
+        """Only with EYECARE_DIM_LOG set, or a file DIM_LOG beside this folder, for looking into a fault: what each screen was dimmed to and from which numbers.
+        Stays on this computer, no names, titles or pictures, and nothing older than two days."""
+        if self.dim_log is None:
+            self.dim_log = Path(__file__).resolve().parents[1].joinpath("DIM_LOG").exists() and not self.testing
+        if not (self.dim_log or os.environ.get("EYECARE_DIM_LOG")):
+            return
+        # A small number stands for each program, so that a change of it can be seen and nothing else.
+        names = self.dim_names
+        n = lambda exe: names.setdefault(exe, len(names)) if exe else None
+        row = dict(use=self.screens.index(self.screen) if self.screen in self.screens else None, app=n(self.exe), part=self.aside_part, unsure=self.unsure, ctx=ctx,
+                   to=[round(d.target, 4) for d in self.dims.values()], why=[d.cause for d in self.dims.values()], state=[d.state for d in self.dims.values()])
+        since = self.dim_noted[1] + 1 if self.dim_noted and self.dim_noted[0].get("use") == row["use"] else 0
+        if self.dim_noted and self.dim_noted[0] == row and since > 10 and since % 60:
+            self.dim_noted = row, since
+            return
+        self.dim_noted = row, since
+        r = lambda v: None if v is None else round(v, 3)
+        f, a = self.signals.cached, self.aside.cached
+        row = dict(at=f"{now:%m-%d %H:%M:%S}", **row, shown=[r(d.shown) for d in self.dims.values()], page=[r(d.page) for d in self.dims.values()],
+                   whole=[r(d.whole) for d in self.dims.values()], here=r(whole(f)) if f else self.signals.status, beside=r(whole(a)) if a else None,
+                   head=self.camera.side if self.camera.now else None, read=[r(v) for v in self.camera.read or ()], room=r(seen["room"]), eyes=r(seen["eyes"]), load=r(seen["load"]),
+                   lamps=[[m[2], m[4]] for m in list(getattr(getattr(self.dimmer, "lamps", None), "now", {}).values())] if self.dimmer else None)
+        path = self.state_path.with_name("dimming.log")
+        try:
+            if path.exists() and (time.time() - path.stat().st_ctime > 2 * 86400 or path.stat().st_size > 3_000_000):
+                path.unlink()
+            with path.open("a", encoding="utf-8") as out:
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except (OSError, TypeError):
+            pass
 
     def _emit_event(self, kind, title="", body="", sound=None):
         self._event_seq += 1
@@ -404,12 +523,14 @@ class HeadlessController:
             return
         sample, owner = self.aside_monitor.sample(), self.aside_monitor.owner
         self.aside_exe, self.aside_dpi = self.backend.owner_of(owner) if owner else ("", 96)
-        if self._off(self.aside_exe, "watch"):
+        if self.unsure:
+            sample = (0, None, "switching")
+        elif self._off(self.aside_exe, "watch"):
             sample = (0, None, "shared_display")
         if sample[1]:
             self.aside_health.success(mono)
         self.aside.tick(sample, owner, self.live._is_night(now) or not daylight(c, now)[0],
-                        baseline=self.signals.text_baseline, dpi=self.aside_dpi, backlight=self._light())
+                        baseline=self.signals.text_baseline, dpi=self.aside_dpi, backlight=self._light(beside=True))
         self.aside_part = part if self.aside.known else 0.  # until it answers, the screen in use stands for both
 
     def _in_view(self):
@@ -478,35 +599,110 @@ class HeadlessController:
         return self.live.ctx not in UNSAFE_PROMPT and self.backend.foreground_exe() == exe
 
     def elapsed_rest(self):
+        if self.live.pom_rest:
+            return max(0, self.live.t - self.live.rest[1])
         return int(max(0, time.monotonic() - self.started_mono)) if self.started_mono is not None else 0
 
     def _off(self, exe, what):
         """Whether the user switched this off for the app."""
         return what in self.live.c["app_off"].get(exe, ())
 
-    def _light(self):
-        """The monitor setting as it reaches the eyes, None when unknown."""
-        level = self.backlight_level()
-        return None if level is None else level * (1 - self.dimming.shown)
+    def _beside(self):
+        """The screen without the window in front, None unless there are exactly two."""
+        return next((s for s in self.screens if s != self.screen), None) if len(self.screens) == 2 else None
 
-    def _dim(self, now, ctx, exe, frame, shell_state, small=False):
-        """Darken the screen while it is too bright for the evening or, with a camera, for the room."""
+    def _glow(self):
+        """The light of all screens together, as at the calibration, when all of them turn white. It must not depend on which
+        one is in use: the room would seem to change with every click. None with a single one. The main one counts twice, as
+        the camera stands on it."""
+        beside = self._beside()
+        for screen, f in ((self.screen, self.signals.cached), (beside, self.aside.cached if self.aside_part else None)):
+            if f and screen in self.screens and not self.unsure:
+                self.shows[screen] = whole(f)
+        if len(self.screens) < 2:
+            return None
+        light = weight = 0.
+        for i, screen in enumerate(self.screens):
+            level, w = self.backlight_level(), 1 if i else 2
+            shown = self.dims.get(screen, self.dimming).shown
+            light += w * self.shows.get(screen, SCREEN) * (1 if level is None else level) * (1 - shown)
+            weight += w
+        return light / weight
+
+    def _light(self, beside=False):
+        """The monitor setting as it reaches the eyes, None when unknown. Of the screen in use, or the one beside it."""
+        screen = self._beside() if beside else self.screen
+        level = self.backlight_level()
+        return None if level is None else level * (1 - self.dims.get(screen, self.dimming).shown)
+
+    def _dim(self, now, ctx, exe, shell_state, state=None):
+        """Darken the screens while they are too bright for the evening or, with a camera, for the room. The lamps of the
+        monitors go by the picture on each; one that is not in use keeps to what was last seen there."""
         m, c = self.live, self.live.c
         full = ctx in GAMES | {"busy"} or shell_state != Availability.AVAILABLE
         if ctx == "missing" and not self.dimming.preview:
             return  # a second got lost, nothing changed on the screen
         cam = self.camera
-        hold = ("off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep")
-                else "app" if self._off(exe, "dim") or self.aside_part and self._off(self.aside_exe, "dim") else "full" if full and not c["dim_games"] else "")
+        hold = "off" if not c["auto_dim"] else "paused" if m.paused or cam.testing or ctx in ("locked", "sleep") else ""
+        part, small = self.aside_part, bool(state and state.part < .15)
+        if self.signals.cached and self.signals.cached.rest >= 0:
+            small = False  # the rest of the screen was measured with it
         st = m.stamina_state()
         room = None if sys.platform == "darwin" else cam.lit()
-        self.dimming.lamp, self.dimming.frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
+        seen = dict(night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
+                    room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+        lamp, frozen = getattr(self.dimmer, "lamp", False), getattr(self.dimmer, "frozen", False)
+        by_lamp = c["dim_by"] == "lamp"
+        apart = by_lamp and self.screen in self.screens and not getattr(self.dimmer, "refused", False)
+        names = self.screens if apart else (None,)
+        if set(self.dims) != set(names):
+            preview = self.dimming.preview
+            self.dims = {s: self.dims.get(s) or Dimming() for s in names}
+            self.dim_exe = {s: v for s, v in self.dim_exe.items() if s in names}
+            for d in self.dims.values():
+                d.preview = max(d.preview, preview)
+        for s, d in self.dims.items():
+            d.lamp, d.frozen = lamp, s in frozen if frozen and apart else bool(frozen)
+
+        def held(app, busy):
+            return hold or ("app" if self._off(app, "dim") else "full" if busy and not c["dim_games"] else "")
+
+        if apart:
+            beside = self._beside()
+            self.dim_exe[self.screen] = exe, full
+            if part and self.aside_exe:
+                self.dim_exe[beside] = self.aside_exe, False
+            each = {}
+            here, side = parts_of(self.signals.cached), parts_of(self.aside.cached) if part else []
+            for s, d in self.dims.items():
+                page, fresh = (here, not small) if s == self.screen else (side, bool(side))
+                f = None if self.unsure else self.signals.cached if s == self.screen else self.aside.cached if part else None
+                if s == self.screen and small:
+                    f = None
+                if not f:
+                    page, fresh = [], False
+                app, busy = self.dim_exe.get(s, ("", False))
+                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, whole=whole(f) if f else None, used=s == self.screen, keep=True, monitor=self.backlight_level(), **seen)
+            self.dimming = self.dims[beside if part == 1 and beside else self.screen]
+            if self.dimmer:
+                self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
+            return self._note_dimming(now, ctx, seen)
+        if len(self.screens) > 1:
+            part = 0  # all of them change together, so a look at the other one must not change this one; using it does
+        side = self.aside.cached if part and not self.unsure else None
+        here = self.signals.cached if part < 1 and not self.unsure else None
+        all_of_it = [(w, whole(f)) for w, f in ((1 - part, here), (part, side)) if w and f]
+        if small and not part:
+            all_of_it = []
+        page = parts_of(here, 1 - part if side else 1.) + parts_of(side, part if here else 1.)
+        self.dimming = self.dims[None]
         amount = self.dimming.tick(
-            c, hold=hold, night=m._is_night(now), dark=not daylight(c, now)[0], load=st["load"] / max(1, st["effective_target"]),
-            page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None, monitor=self.backlight_level(),
-            app=self.aside_exe if self.aside_part == 1 else exe, small=small and not self.aside_part, room=room, eyes=cam.strain()[0] if cam.strain()[1] >= .5 else None)
+            c, hold=held(exe, full) or (held(self.aside_exe, False) if part else ""), page=page, monitor=self.backlight_level(),
+            app=self.aside_exe if part == 1 else exe, small=small and not part or self.unsure > 0, keep=True,
+            whole=sum(w * v for w, v in all_of_it) / sum(w for w, _ in all_of_it) if all_of_it else None, **seen)
         if self.dimmer:
-            self.dimmer.set(amount, pointer=not full, lamp=c["dim_by"] == "lamp")
+            self.dimmer.set(amount, pointer=not full, lamp=by_lamp)
+        self._note_dimming(now, ctx, seen)
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""
@@ -553,7 +749,7 @@ class HeadlessController:
         frame = self._in_view()[1] if self.aside_part else self.signals.cached
         cam.tick(
             c, time.monotonic(), active=active, page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None,
-            monitor=self.backlight_level(), dimmed=self.dimming.shown,
+            monitor=self.backlight_level(), dimmed=self.dimming.shown, glow=self._glow(),
             text=frame.height if frame and frame.text >= .12 and not self.aside_part else None, dpi=getattr(state, "pitch", 0) or 0)
         if c["camera_apps"] and cam.second and exe and exe != OWN_EXE and ctx in ELIGIBLE | GAMES | {"video", "busy"} and not self._off(exe, "watch"):
             self.app_eyes.add(exe, *cam.second)
@@ -704,11 +900,17 @@ class HeadlessController:
         )
 
     def backlight_level(self):
-        """0-1 monitor setting, None when unknown."""
+        """0-1 monitor setting, None when unknown. One for all monitors: 76 on one make and 95 on another may be equally
+        bright, and whoever has two sets them to look alike. The main one stands for all, or the first that answers."""
         chosen = self.live.c["backlight"]
         if chosen != "auto":
             return dict(low=.3, mid=.65, high=.95)[chosen]
-        return self.backlight.level if self.backlight else None
+        return self._backlight_read()
+
+    def _backlight_read(self):
+        if not self.backlight:
+            return None
+        return next((v for v in map(self.backlight.of, self.screens) if v is not None), self.backlight.level) if len(self.screens) > 1 else self.backlight.level
 
     @staticmethod
     def _as_told(asked, ctx, kind, full):
@@ -784,11 +986,7 @@ class HeadlessController:
                 self._emit_event("rest_done", f"已休息 {self.elapsed_rest()} 秒", f"{m.rest[2]['name']} 休息够了，可以再歇一会儿，也可以结束。", sound="finish")
                 self.persist()
 
-        # Tick Pomodoro Desk
-        if self.desk.tick(bool(m.rest)):
-            self._emit_event("pomodoro_done", "番茄钟结束", f"专注了 {self.desk.data['minutes']} 分钟，歇一会儿吧。", sound="finish")
-            self.pom_offer = 0 if m.c["pom_remind"] == "never" else POM_OFFER_S
-        m.pom_hold = self._pomodoro_hold()
+        self._tick_pomodoro(max(0, int((now - m.u.now).total_seconds())), s.session == 0)
 
         own = exe == OWN_EXE
         m.quiet_app = self._off(exe, "remind")
@@ -837,6 +1035,12 @@ class HeadlessController:
             ctx, level = "missing", "unknown"
         state = self.backend.snapshot() if self.backend else None
         dpi_now = getattr(state, "dpi", 96) or 96
+        self.unsure = max(0, self.unsure - 1)
+        if state:
+            if state.screen != self.screen and self.screen:
+                self.unsure = UNSURE_S
+                self.aside.clear()  # what was the other screen is now the one in use
+            self.screen, self.screens = state.screen, state.screens
         self._observe(
             now, ctx, exe, s, pad, level,
             full=bool(state and state.window_id == window_id and state.full),
@@ -906,18 +1110,17 @@ class HeadlessController:
             boundary = "code_pause" if ctx == "code" or self.signals.scene[0] == "疑似编辑" else "work_pause"
         self.prev_busy = self.interruption.busy
         self.prev_ctx = ctx
-        if self.pom_offer:
-            self.pom_offer -= 1
-            boundary = "pomodoro_end"
 
-        # Auto-complete rest after milestone on 6s sustained return
-        if m.rest and m.milestone and m.c.get("auto_end_rest", True):
+        # Auto-complete rest after milestone on 6s sustained return; within a pomodoro any time
+        if m.rest and (m.pom_rest or m.milestone and m.c.get("auto_end_rest", True)):
             deliberate = not own and (
                 controller or s.releases > 0 or s.clicks > 0 or s.moving >= 2
                 or getattr(s, "scroll", 0) > 0 or getattr(s, "session_slots", 0) >= 2
             )
             self.return_active = self.return_active + 1 if deliberate else 0
-            if self.return_active >= 6:
+            if self.return_active >= 6 and m.pom_rest:
+                self._end_pom_rest(self.return_active)
+            elif self.return_active >= 6:
                 actual = max(m.rest[2]["seconds"], self.elapsed_rest() - self.return_active)
                 self.return_active = 0
                 m.action("complete", elapsed=actual)
@@ -929,9 +1132,10 @@ class HeadlessController:
                 self._emit_event("auto_rest", f"休息结束 · {_secs(actual)}", "你已经回来操作电脑，按实际休息的时间记录。")
         else:
             self.return_active = 0
+        self._follow_pomodoro(ctx, active)
 
         if self.backlight:
-            self.backlight.look(window_id)
+            self.backlight.look(window_id, *([self.screens] if self.screens else []))
         fine = None if own or m.rest or ctx == "assistant" else (
             self._name_beside(getattr(s, "scroll", 0) > 0) if aside else self._name_scene(ctx, exe, s, moving, self.signals.exposure, pad))
         dense, small, dpi_seen = self.signals.last_dense, self.signals.last_small, dpi_now
@@ -959,8 +1163,7 @@ class HeadlessController:
         )
         if not own and m.ask_eyes(self.interruption.quiet):
             self._emit_event("checkin", "眼睛累吗？")
-        if delivery or m.rest:
-            self.pom_offer = 0
+        self._show_pomodoro(ctx, exe)
         self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot)
         outcome = m.ring(self.interruption.quiet, self._game_chime) if self.enabled() else None
         if outcome is not None:
@@ -978,7 +1181,7 @@ class HeadlessController:
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
 
-        self._dim(now, ctx, exe, exp_frame if self.aside_part else self.signals.cached, shell_state, bool(state and state.part < .15))
+        self._dim(now, ctx, exe, shell_state, state)
 
         # Update 60s sparkline buffer
         fallback_slots = getattr(s, "session_slots", 0) if s.valid else 0
@@ -1109,7 +1312,19 @@ class HeadlessController:
         p = payload or {}
         with self.lock:
             m = self.live
-            if action == "start_rest":
+            if action == "start_rest" and self.desk.phase == "break":
+                if not self.desk.on_break:
+                    self.desk.toggle()
+                self._pom_rest("asked")
+                return dict(ok=bool(m.rest), rest_seconds=self.desk.left)
+            elif action in ("complete_rest", "interrupt_rest") and m.pom_rest:
+                self._end_pom_rest()
+                if self.desk.phase == "break":
+                    self.desk.turn("focus")
+                elif self.desk.waiting:
+                    self.desk.toggle()
+                return dict(ok=True)
+            elif action == "start_rest":
                 if not m.rest and m.choice():
                     m.action("start")
                     dur = m.rest[2]["seconds"]
@@ -1243,7 +1458,8 @@ class HeadlessController:
                 self.persist()
                 return dict(ok=True, app=app)
             elif action == "preview_dim":
-                self.dimming.preview = PREVIEW_S
+                for d in self.dims.values():
+                    d.preview = PREVIEW_S
                 return dict(ok=True)
             elif action == "camera_testing":  # a calibration runs: no dimming, no holds, for this many seconds
                 self.camera.testing = max(0, min(120, int(p.get("seconds", 60))))
@@ -1342,15 +1558,35 @@ class HeadlessController:
                     save(self.pref_path, m.c)
                 return dict(ok=True, preset=code)
             elif action == "desk_pom_set":
-                mins = max(5, min(MAX_MINUTES, int(p.get("minutes", 25))))
-                self.desk.reset(mins)
+                if p.get("phase") == "break":
+                    self.desk.set_break(int(p.get("minutes", 5)))
+                else:
+                    self._leave_break("withdrawn")
+                    self.desk.reset(max(5, min(MAX_MINUTES, int(p.get("minutes", 25)))))
                 self.desk.write()
-                return dict(ok=True, minutes=mins, left=self.desk.left)
+                return dict(ok=True, minutes=self.desk.data["minutes"], break_minutes=self.desk.data["break_minutes"], left=self.desk.left)
             elif action == "desk_pom_toggle":
+                self._end_pom_rest()
+                self.pom_card = ""
                 self.desk.toggle()
                 return dict(ok=True, running=self.desk.deadline is not None, left=self.desk.left)
+            elif action == "desk_pom_skip":  # on to the other half
+                if self.desk.phase == "break" or self.desk.waiting:
+                    self._leave_break("ignore")
+                    self.desk.turn("focus")
+                else:
+                    self.desk.turn("break")
+                    self.pom_card_s, self.pom_rested = 0, True  # asked for, so it says nothing about reminders
+                    self._pom_rest("asked")
+                return dict(ok=True, phase=self.desk.phase, left=self.desk.left)
+            elif action == "desk_pom_more":  # a few minutes more before the break
+                if self.desk.phase == "break":
+                    self._leave_break("snooze")
+                    self.desk.more()
+                return dict(ok=True, left=self.desk.left)
             elif action == "desk_pom_reset":
-                self.desk.reset(self.desk.data["minutes"])
+                self._leave_break("withdrawn")
+                self.desk.reset()
                 self.desk.write()
                 return dict(ok=True, left=self.desk.left)
             elif action == "desk_task_add":
@@ -1433,6 +1669,9 @@ class HeadlessController:
             st = m.stamina_state()
             choice = m.choice()
             avail_opts = options(m.c, now)
+            d_left = self.desk.left
+            if self.desk.deadline is not None:
+                d_left = max(0, math.ceil(self.desk.deadline - self.desk.clock()))
             rest_info = None
             if m.rest:
                 a = m.rest[2]
@@ -1443,8 +1682,9 @@ class HeadlessController:
                     blink=bool(a.get("blink")),
                     target=a["seconds"],
                     elapsed=elapsed,
-                    left=max(0, a["seconds"] - elapsed),
+                    left=(d_left if self.desk.on_break else 0) if m.pom_rest else max(0, a["seconds"] - elapsed),
                     milestone=m.milestone,
+                    pomodoro=bool(m.pom_rest),
                     dim_rest=bool(m.c.get("dim_rest", True) and elapsed >= 3 and ("闭眼" in a["name"] or a.get("blink"))),
                 )
             prompt_info = None
@@ -1460,9 +1700,6 @@ class HeadlessController:
                     escalation=m.escalation,
                     trigger=m.prompt_trigger,
                 )
-            d_left = self.desk.left
-            if self.desk.deadline is not None:
-                d_left = max(0, math.ceil(self.desk.deadline - time.monotonic()))
             tasks = self.desk.data["tasks"]
             act_idx = self.desk.data.get("active_task", -1)
             if not (0 <= act_idx < len(tasks)) or tasks[act_idx].get("done"):
@@ -1534,7 +1771,8 @@ class HeadlessController:
                     lines=self.signals.lines(False),
                     joint_summary=self.signals.joint_summary(False),
                     backlight=self.backlight_level(),
-                    backlight_read=self.backlight.level if self.backlight else None,
+                    backlight_read=self._backlight_read(),
+                    monitors=len(self.screens),
                     text_baseline=dict(
                         ready=self.signals.text_baseline.ready,
                         median_h=self.signals.text_baseline.median_height,
@@ -1545,7 +1783,10 @@ class HeadlessController:
                 ),
                 dim=dict(
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
-                    lamp=getattr(self.dimmer, "lamp", False), refused=getattr(self.dimmer, "refused", False),
+                    lamp=getattr(self.dimmer, "lamp", False), screens=[round(self.dims[s].shown, 3) for s in self.screens if s in self.dims],
+                    together=len(self.screens) > 1 and m.c["dim_by"] == "picture",
+                    resting=bool(getattr(self.dimmer, "frozen", False)),
+                    refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
                 camera=(self.camera.snapshot(m.c["near_cm"]) | ({"presence": "away"} if self.camera_sleep_hold else {})) | dict(
@@ -1569,8 +1810,14 @@ class HeadlessController:
                     active_task=act_idx,
                     note=self.desk.data["note"],
                     minutes=self.desk.data["minutes"],
+                    break_minutes=self.desk.data["break_minutes"],
+                    phase=self.desk.phase,
+                    total=self.desk.total,
                     left=d_left,
                     running=self.desk.deadline is not None,
+                    waiting=self.desk.waiting,
+                    fresh=self.desk.fresh,
+                    card=self.pom_card,
                     holding=m.pom_hold,
                     rounds=self.desk.data["rounds"],
                     sound=self.desk.data["sound"],

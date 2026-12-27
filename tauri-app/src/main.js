@@ -19,12 +19,12 @@ import {
   playSwitch,
   wireTouch,
 } from "./audio.js";
-import { mountPomodoroDial } from "./pomodoro.js";
+import { PRESETS, mountPomodoroDial, mountPomodoroTabs, pomButtons } from "./pomodoro.js";
 import { GALLERY, WORLDS, keepTime, renderHeroWorld, renderOrnament } from "./worlds.js";
 import { artOf, renderSculpturalWidget, patchSculpturalWidget } from "./widgets.js";
 import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
-import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, setText, themeId, dimCell, dimLine, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
+import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, setText, themeId, bigClock, dimCell, dimLine, dimEach, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
@@ -44,7 +44,7 @@ const POM_REMIND = [["smart", "智能"], ["always", "照常"], ["never", "不提
 const POM_REMIND_HELP = {
   smart: "先不打扰，太累时才提醒",
   always: "到时间就提醒",
-  never: "直到这轮结束",
+  never: "只在番茄钟休息时提醒",
 };
 
 const PLAIN_DOM = {
@@ -131,6 +131,7 @@ const ui = {
   noteDirty: false,
   noteSaveTimer: null,
   pomDial: null,
+  pomTabs: null,
   armed: "", // the reset button waiting for a second click
   cleared: 0, // to-dos just removed in bulk, while undo is offered
   clearedTimer: null,
@@ -329,15 +330,15 @@ function buildShell() {
                 <small id="desk-rounds">今日 0 轮</small>
               </div>
               <div class="pom-layout">
+                <div id="pom-tabs"></div>
                 <div id="pom-dial-container"></div>
-                <div class="chip-row pom-presets" id="pom-presets">
-                  ${[25, 45, 60, 90, 120].map((m) => `<button class="chip-toggle" data-pom-min="${m}">${m}</button>`).join("")}
-                </div>
+                <div class="chip-row pom-presets" id="pom-presets"></div>
                 <div class="pom-controls">
                   <button class="btn-primary" id="btn-pom-toggle" style="padding:7px 16px;font-size:12.5px;">开始</button>
-                  <button class="btn-ghost" id="btn-pom-reset">重置</button>
+                  <button class="btn-ghost hidden" id="btn-pom-skip"></button>
+                  <button class="btn-ghost" id="btn-pom-reset" title="重新开始" aria-label="重新开始">↺</button>
                 </div>
-                <label class="pom-remind">期间休息提醒
+                <label class="pom-remind">专注时的提醒
                   <select id="pom-remind">${POM_REMIND.map(([v, name]) => `<option value="${v}">${name}</option>`).join("")}</select>
                 </label>
                 <div class="scene-sub pom-remind-help" id="pom-remind-help"></div>
@@ -400,8 +401,10 @@ function buildShell() {
     </div>
   `);
 
+  ui.pomTabs = mountPomodoroTabs(document.getElementById("pom-tabs"), () => updatePomodoro(ui.state));
   ui.pomDial = mountPomodoroDial(document.getElementById("pom-dial-container"), {
-    onSetMinutes: (mins) => dispatch("desk_pom_set", { minutes: mins }),
+    half: ui.pomTabs.half,
+    onSetMinutes: (minutes, phase) => dispatch("desk_pom_set", { minutes, phase }),
   });
 
   wireStaticEvents();
@@ -586,6 +589,10 @@ function wireStaticEvents() {
     playSnap(ui.state?.desk?.theme || 0);
     dispatch("desk_pom_toggle");
   });
+  document.getElementById("btn-pom-skip").addEventListener("click", () => {
+    playSnap(ui.state?.desk?.theme || 0);
+    dispatch("desk_pom_skip");
+  });
   document.getElementById("btn-pom-reset").addEventListener("click", () => {
     playSnap(ui.state?.desk?.theme || 0);
     dispatch("desk_pom_reset");
@@ -594,7 +601,7 @@ function wireStaticEvents() {
     const minutes = Number(ev.target.closest("[data-pom-min]")?.dataset.pomMin);
     if (!minutes || ui.state?.desk?.running) return;
     playSnap(ui.state?.desk?.theme || 0);
-    dispatch("desk_pom_set", { minutes });
+    dispatch("desk_pom_set", { minutes, phase: ui.pomTabs.half() });
   });
   document.getElementById("pom-remind").addEventListener("change", (ev) => {
     dispatch("save_config", { config: { pom_remind: ev.target.value } });
@@ -724,6 +731,9 @@ function wireStaticEvents() {
       dispatch("complete_rest");
     } else if (ev.target.closest("[data-ract='interrupt']")) {
       dispatch("interrupt_rest");
+    } else if (ev.target.closest("[data-ract='stop']")) {
+      playSnap(ui.state?.desk?.theme || 0);
+      dispatch("desk_pom_reset");
     }
   });
   document.getElementById("inline-return-banner").addEventListener("click", (ev) => {
@@ -791,6 +801,7 @@ function updateHero(state) {
     keepTime(document.getElementById("hero-art"));
     document.getElementById("hero-map").style.setProperty("--focus", view.scene.focus);
   }
+  const clock = bigClock(state);
   const spots = SCENES[theme];
   const spotRow = document.getElementById("hero-spots");
   setHTML(spotRow, spots.length < 2 ? "" :
@@ -800,15 +811,16 @@ function updateHero(state) {
   seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id, view.phase);
   document.getElementById("hero-kicker").textContent = t(live.paused
     ? "提醒已暂停"
+    : clock.half
+    ? { focus: "专注中 · 距离番茄钟休息", break: "番茄钟休息时间", back: "休息好了 · 回来就开始专注" }[clock.half]
     : live.focus_left > 0
     ? `免打扰还剩 ${fmtClock(live.focus_left)}`
     : live.idle_paused
     ? "你没有在操作，计时已暂停"
-    : state.desk.holding
-    ? "距离下次休息 · 番茄钟期间先不打扰"
     : "距离下次休息");
-  document.getElementById("hero-digits").textContent = fmtClock(live.estimate);
-  document.getElementById("hero-mode-tag").textContent = t(state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
+  document.getElementById("hero-map").dataset.half = clock.half;
+  document.getElementById("hero-digits").textContent = fmtClock(clock.left);
+  document.getElementById("hero-mode-tag").textContent = t(clock.half ? `专注 ${state.desk.minutes} 分钟，休息 ${state.desk.break_minutes} 分钟` : state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
 
   const tasks = state.desk.tasks || [];
   const activeTask = state.desk.active_task >= 0 ? tasks[state.desk.active_task] : null;
@@ -824,8 +836,11 @@ function updateHero(state) {
   document.getElementById("btn-pause").classList.toggle("active", live.paused);
   document.getElementById("btn-focus").classList.toggle("active", live.focus_left > 0);
 
-  document.getElementById("hero-rail-fill").style.width = `${Math.min(100, Math.round(progress * 100))}%`;
-  const debtRatio = Math.max(0, 1 - (st.cap_ratio ?? 1));
+  // Under the big clock is its own way there and back: the pomodoro's while that counts, else the round of the eyes
+  const { total } = state.desk;
+  const gone = clock.half === "back" ? 0 : total - clock.left;
+  document.getElementById("hero-rail-fill").style.width = `${Math.min(100, Math.round((clock.half ? gone / total : progress) * 100))}%`;
+  const debtRatio = clock.half ? 0 : Math.max(0, 1 - (st.cap_ratio ?? 1));
   const debtRail = document.getElementById("hero-rail-debt");
   if (debtRatio > 0.01) {
     debtRail.style.width = `${Math.round(debtRatio * 100)}%`;
@@ -833,8 +848,8 @@ function updateHero(state) {
   } else {
     debtRail.classList.add("hidden");
   }
-  document.getElementById("hero-elapsed").textContent = t(`已用 ${fmtClock(live.streak)}`);
-  document.getElementById("hero-target").textContent = t(`目标 ${fmtClock(live.target)}`);
+  document.getElementById("hero-elapsed").textContent = t(clock.half ? `已过 ${fmtClock(gone)}` : `已用 ${fmtClock(live.streak)}`);
+  document.getElementById("hero-target").textContent = t(clock.half ? `共 ${fmtClock(total)}` : `目标 ${fmtClock(live.target)}`);
 
   ui.legible ??= keepLegible(document.getElementById("hero-map"), [
     ...document.querySelectorAll("#hero-map .hero-line"),
@@ -896,7 +911,8 @@ function updateMainBody(state) {
     workBox.classList.add("hidden");
     restBox.classList.toggle("is-dimmed", Boolean(live.rest.dim_rest));
     const left = live.rest.left;
-    if (left > 0 && left <= 5 && left !== ui.lastRestTick) {
+    const pom = live.rest.pomodoro; // the ring counts its last seconds
+    if (!pom && left > 0 && left <= 5 && left !== ui.lastRestTick) {
       ui.lastRestTick = left;
       playApproachingEnd(theme, left);
     } else if (left > 5) {
@@ -905,20 +921,25 @@ function updateMainBody(state) {
     const pet = document.getElementById("rest-pet");
     const petOn = state.config.pet !== false;
     mountPet(pet, theme, live, petOn);
-    const restBody = document.getElementById("rest-body");
-    setHTML(restBody, `
+    // The buttons stay the same ones from second to second, or a click between two of them would be lost
+    const { milestone } = live.rest;
+    const { minutes } = state.desk;
+    const [go, stop] = pom ? [[milestone ? "开始专注" : "跳过休息，开始专注", "complete"], ["结束番茄钟", "stop"]] : [[milestone ? "结束休息" : "提前结束", "complete"], ["中断", "interrupt"]];
+    setHTML(document.getElementById("rest-body"), `
       ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
+      ${pom ? `<div class="rest-kind">${milestone ? "番茄钟休息结束" : "番茄钟休息"}</div>` : ""}
       <div class="rest-clock"></div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
-      <div class="rest-progress" style="font-size:12px;opacity:0.7;"></div>
+      <div class="rest-note" style="font-size:12px;opacity:0.7;"></div>
       <div style="display:flex;gap:10px;margin-top:8px;">
-        <button class="btn-primary" data-ract="complete"></button>
-        <button class="btn-ghost" data-ract="interrupt">中断</button>
+        <button class="btn-primary" data-ract="${go[1]}">${go[0]}</button>
+        <button class="btn-ghost" data-ract="${stop[1]}">${stop[0]}</button>
       </div>`);
-    setText(restBody.querySelector(".rest-clock"), fmtClock(left));
-    setText(restBody.querySelector(".rest-progress"), t(live.rest.milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`));
-    setText(restBody.querySelector('[data-ract="complete"]'), t(live.rest.milestone ? "结束休息" : "提前结束"));
+    setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
+    setText(document.querySelector("#rest-body .rest-note"), pom
+      ? (milestone ? `回来操作电脑，就开始 ${minutes} 分钟专注` : `你回来后，自动开始 ${minutes} 分钟专注`)
+      : milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`);
     return;
   }
   restBox.classList.add("hidden");
@@ -943,7 +964,7 @@ function updateMainBody(state) {
   const pin = document.getElementById("scene-pin");
   pin.classList.toggle("hidden", !sig.scene?.pin);
   Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
-  setText(pin, t(`这个应用一直算「${sig.scene?.title}」`));
+  setText(pin, `这个应用一直算「${sig.scene?.title}」`);
 
   const mac = isMac(state);
   const closeBtn = document.querySelector('#win-controls [data-win="close"]');
@@ -951,7 +972,7 @@ function updateMainBody(state) {
   const capBtn = document.getElementById("btn-toggle-capture");
   capBtn.classList.remove("hidden");
   const showCharts = state.desk.show_charts !== false;
-  setText(document.getElementById("btn-toggle-charts"), t(showCharts ? "收起曲线" : "显示曲线"));
+  setText(document.getElementById("btn-toggle-charts"), showCharts ? "收起曲线" : "显示曲线");
   const grid = document.getElementById("signals-grid");
   grid.classList.toggle("hidden", !showCharts);
   const permDenied = mac && Boolean(sig.permission_denied);
@@ -967,7 +988,7 @@ function updateMainBody(state) {
     setHTML(blind, `<span translate="no">${esc(t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) }))}</span>`);
     capLabel = "屏幕分析暂停中";
   }
-  setText(capBtn, t(capLabel));
+  setText(capBtn, capLabel);
 
   setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
 
@@ -986,7 +1007,7 @@ function updateMainBody(state) {
   }
 
   const pace = paceLines(live);
-  for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", pace.when], ["brief-pace", pace.name]])
+  for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", { focus: live.stamina.overtime ? pace.when : "番茄钟到点再休息", break: "现在就可以休息" }[bigClock(state).half] ?? pace.when], ["brief-pace", pace.name]])
     document.getElementById(id).textContent = t(text);
   const gauge = document.getElementById("pace");
   gauge.dataset.level = pace.level;
@@ -1133,30 +1154,39 @@ function fitNote() {
   note.style.maxHeight = `${Math.round(Math.max(68, room * 0.45, room - Math.max(90, need + 6)))}px`;
 }
 
+function updatePomodoro({ desk, config }) {
+  document.getElementById("desk-rounds").textContent = t(`今日 ${desk.rounds || 0} 轮`);
+
+  ui.pomTabs.update(desk);
+  ui.pomDial.update({ ...desk, theme: themeId(desk.theme) });
+  const half = ui.pomTabs.half();
+  setHTML(document.getElementById("pom-presets"), PRESETS[half].map((m) => `<button class="chip-toggle" data-pom-min="${m}">${m}</button>`).join(""));
+  document.querySelectorAll("[data-pom-min]").forEach((b) => {
+    b.classList.toggle("on", Number(b.dataset.pomMin) === (half === "break" ? desk.break_minutes : desk.minutes));
+    b.disabled = desk.running || desk.waiting;
+  });
+  const said = pomButtons(desk);
+  const skip = document.getElementById("btn-pom-skip");
+  setText(document.getElementById("btn-pom-toggle"), said.toggle);
+  if (said.skip) setText(skip, said.skip);
+  skip.classList.toggle("hidden", !said.skip);
+
+  const remind = document.getElementById("pom-remind");
+  const mode = config.pom_remind || "smart";
+  if (document.activeElement !== remind) remind.value = mode;
+  setText(document.getElementById("pom-remind-help"), POM_REMIND_HELP[mode]);
+}
+
 function updateDesk(state) {
   const desk = state.desk;
   const theme = themeId(desk.theme);
-  document.getElementById("desk-rounds").textContent = t(`今日 ${desk.rounds || 0} 轮`);
-
-  if (ui.pomDial) {
-    ui.pomDial.update({ theme, minutes: desk.minutes, left: desk.left, running: desk.running });
-  }
+  updatePomodoro(state);
   if (desk.running && desk.left > 0 && desk.left <= 5 && desk.left !== ui.lastPomTick) {
     ui.lastPomTick = desk.left;
     playApproachingEnd(theme, desk.left);
   } else if (!desk.running || desk.left > 5) {
     ui.lastPomTick = -1;
   }
-  const fresh = !desk.running && desk.left >= desk.minutes * 60;
-  setText(document.getElementById("btn-pom-toggle"), t(desk.running ? "暂停" : fresh ? "开始" : "继续"));
-  document.querySelectorAll("[data-pom-min]").forEach((b) => {
-    b.classList.toggle("on", Number(b.dataset.pomMin) === desk.minutes);
-    b.disabled = desk.running;
-  });
-  const remind = document.getElementById("pom-remind");
-  const mode = state.config.pom_remind || "smart";
-  if (document.activeElement !== remind) remind.value = mode;
-  document.getElementById("pom-remind-help").textContent = t(POM_REMIND_HELP[mode]);
 
   const tasks = desk.tasks || [];
   const doneCount = tasks.filter((t) => t.done).length;
@@ -1192,7 +1222,7 @@ function updateDesk(state) {
   if (!ui.scaling) showScale(desk.scale ?? 1);
 
   const stage = document.getElementById("widget-preview-stage");
-  const wData = artOf(state.live);
+  const wData = artOf(state.live, desk);
   if (ui.widgetPrevTheme !== theme || !stage.firstElementChild) {
     ui.widgetPrevTheme = theme;
     stage.innerHTML = say(`<div class="w-art">${renderSculpturalWidget(theme, wData)}<div class="pet-host"></div></div>`);
@@ -1659,7 +1689,7 @@ function renderSettingsView(state) {
           ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
           ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
           <div class="form-row">
-            <div><div>番茄钟期间的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒；番茄钟结束时会建议休息</div></div>
+            <div><div>番茄钟专注时的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒。到了番茄钟自己的休息，不会再另外提醒</div></div>
             <select id="cfg-pom_remind">
               ${POM_REMIND.map(([v, name]) => `<option value="${v}" ${(c.pom_remind || "smart") === v ? "selected" : ""}>${name}</option>`).join("")}
             </select>
@@ -1769,7 +1799,7 @@ function renderSettingsView(state) {
             ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
           </div>
           <div class="form-row">
-            <div><div>屏幕亮度</div><div class="scene-sub">${mac ? "Mac 版读不到屏幕亮度，保持未知，可以自己选一档" : state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
+            <div><div>屏幕亮度</div><div class="scene-sub">${mac ? "Mac 版读不到屏幕亮度，保持未知，可以自己选一档" : state.signals.backlight_read != null ? `读到${state.signals.monitors > 1 ? "主屏" : "当前屏幕"}是 ${Math.round(state.signals.backlight_read * 100)}%${state.signals.monitors > 1 ? "。其他屏幕按同样亮来算，请把它们调到看起来差不多亮" : ""}` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
             <select id="cfg-backlight">${[[ "auto", mac ? "保持未知" : "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>
           ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
@@ -1781,9 +1811,13 @@ function renderSettingsView(state) {
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
           ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
           ${mac ? "" : `<div class="form-row">
-            <div><div>调暗方式</div><div class="scene-sub">软件调光把所有显示器的画面一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，但要每台显示器都支持</div></div>
+            <div>调暗方式</div>
             <select id="cfg-dim_by">${[["picture", "软件调光"], ["lamp", "屏幕调光"]].map(([v, n]) => `<option value="${v}" ${(c.dim_by || "picture") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
-          </div>`}
+          </div>
+          <dl class="dim-ways scene-sub">
+            <div><dt>软件调光</dt><dd>把画面变暗，不动显示器的设置，没有次数限制。所有显示器一起变，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点</dd></div>
+            <div><dt>屏幕调光</dt><dd>直接调低显示器自己的亮度，白底更干净，每台按自己的画面分开调，但要每台都支持</dd><dd>有的显示器会记住每次亮度改动，次数太多，以后可能存不住设置，但不会伤屏幕。所以屏幕调光会尽量少调，当天调得太多时，亮度先停几个小时不变</dd></div>
+          </dl>`}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
           ${stepField("dim_max", "最多调暗", c.dim_max ?? 30, 10, 50, 5, "%")}
           <div data-needs="auto_dim">
@@ -2145,7 +2179,7 @@ function renderApps(c) {
 function showDimming(state) {
   const line = document.getElementById("dim-now");
   if (line && state.dim) {
-    line.textContent = dimLine(state.dim);
+    line.textContent = dimLine(state.dim) + dimEach(state.dim);
     const guess = document.getElementById("dim-guess");
     guess.textContent = dimGuess(state.dim);
     guess.hidden = !guess.textContent;
@@ -2218,6 +2252,8 @@ function applyState(state) {
       ? `p:${state.live.prompt.key}:${state.live.prompt.escalation}`
       : state.live.pending_return
       ? `r:${state.live.pending_return.away_s}`
+      : state.desk.card
+      ? `b:${state.desk.card}`
       : state.live.checkin
       ? "c"
       : state.camera?.hold === "ask"

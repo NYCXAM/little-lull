@@ -767,6 +767,45 @@ test("pages", opts, async (t) => {
     assert.deepEqual(page.errors, []);
   });
 
+  await t.test("the pomodoro says which half it is in, on the home page and on the widget", async () => {
+    const page = await browser.page(1280, 860), widget = await browser.page(420, 520);
+    const seen = `[document.querySelector("#pom-tabs .active").dataset.half, Boolean(document.querySelector("#pom-dial-container.is-break")), document.getElementById("btn-pom-skip").textContent]`;
+    for (const [pom, half] of [["focus", "focus"], ["break", "break"]]) {
+      await page.open(`index.html?pom=${pom}`);
+      const [tab, tinted, skip] = await page.run(seen);
+      assert.deepEqual([tab, tinted], [half, half === "break"], pom);
+      assert.ok(skip, "the other half is one press away");
+      await widget.open(`widget.html?pom=${pom}`);
+      assert.match(await widget.run(`document.querySelector("[data-slot=meta]").textContent`), half === "break" ? /休息/ : /专注/, pom);
+    }
+    // Pressing goes on to the other half; until then the seconds never replace a button under the pointer
+    await page.open("index.html?pom=focus");
+    await page.run(`window.kept = [...document.querySelectorAll(".pom-controls button")].map((b) => [b, b.firstChild])`);
+    await sleep(2200);
+    assert.equal(await page.run(`window.kept.every(([b, text]) => b.isConnected && b.firstChild === text)`), true);
+    await page.run(`document.getElementById("btn-pom-skip").click()`);
+    await sleep(150);
+    assert.equal((await page.run(seen))[0], "break");
+    assert.deepEqual([...page.errors, ...widget.errors], []);
+  });
+
+  await t.test("both halves of the pomodoro can be set", async () => {
+    const page = await browser.page(1280, 860);
+    await page.open("index.html");
+    const digits = `document.querySelector("#pom-dial-container .pom-digits").textContent`;
+    const focus = await page.run(digits);
+    await page.run(`document.querySelector('#pom-tabs [data-half="break"]').click()`);
+    await sleep(100);
+    assert.match(await page.run(digits), /^0?5:00$/);
+    await page.run(`document.querySelector('[data-pom-min="10"]').click()`);
+    await sleep(150);
+    assert.equal(await page.run(digits), "10:00");
+    await page.run(`document.querySelector('#pom-tabs [data-half="focus"]').click()`);
+    await sleep(100);
+    assert.equal(await page.run(digits), focus, "the length of the focus is as it was");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("a break brings its countdown into view from anywhere", async () => {
     const page = await browser.page(1100, 560);
     const seen = `(() => { const r = document.querySelector(".rest-clock")?.getBoundingClientRect(); return Boolean(r?.width) && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className === "rest-clock"; })()`;

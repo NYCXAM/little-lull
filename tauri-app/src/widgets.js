@@ -6,7 +6,7 @@
  * art, which keeps an always-on-top widget cheap to repaint. Every drawing keeps a margin
  * inside its viewBox so neither the shadow nor a moving part reaches the window edge.
  */
-import { fmtClock, paceLines, paceMark } from "./format.js";
+import { bigClock, fmtClock, paceLines, paceMark } from "./format.js";
 import { t } from "./i18n.js";
 import { VINYL_DISCS } from "./worlds.js";
 import { widgetDetails } from "./scenes/details.js";
@@ -31,8 +31,11 @@ const vuAngle = (d) => (-46 + (d.paused || d.resting || d.idle ? 0 : paceMark(d.
 
 /** What is being done and how hard it is on the eyes. How much of the round is left shows in the drawing. */
 function metaText(d) {
+  if (d.half === "back") return "等你回来专注";
+  if (d.half === "break") return "番茄钟休息";
   if (d.resting) return d.rested ? "休息够了" : "正在休息";
   if (d.paused) return "已暂停";
+  if (d.half === "focus") return `专注中 · ${strainName(d)}`;
   return d.idle ? "没在操作" : `${shortName(d.scene || d.task)} · ${strainName(d)}`;
 }
 
@@ -394,8 +397,9 @@ function turntable(id, d) {
 }
 
 /** What a widget shows of the state: during a break its clock counts the break, not the time to the next one. */
-export const artOf = (live) => ({
-  timeStr: fmtClock(live.rest ? live.rest.left : live.estimate),
+export const artOf = (live, desk) => ({
+  half: bigClock({ live, desk }).half,
+  timeStr: fmtClock(live.rest ? live.rest.left : bigClock({ live, desk }).left),
   staminaPct: live.stamina.stamina_pct,
   task: live.coarse_task,
   scene: live.scene,

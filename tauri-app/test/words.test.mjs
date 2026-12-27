@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
+import { dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
 import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
@@ -27,6 +27,13 @@ test("setText skips identical writes and updates when text changes", () => {
   assert.equal(setText(el, "暂停"), false);
   assert.equal(writes, 1);
   assert.equal(setText(null, "x"), false);
+  setLang("en"); // translated here, and only once
+  assert.equal(setText(el, "暂停"), true);
+  assert.equal(cur, t("暂停"));
+  assert.equal(setText(el, "更新到 {v}", { v: "2.3.0" }), true);
+  assert.ok(cur.includes("2.3.0") && !HAN.test(cur));
+  assert.equal(setText(el, t("更新到 {v}", { v: "2.3.0" })), false);
+  setLang("zh");
 });
 
 test("sentences, numbers and the user's own words", () => {
@@ -112,7 +119,11 @@ test("what the dimmed screen is said to do", () => {
   for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
   assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.ok(/few hours/.test(dimGuess({ state: "on", resting: true })) && !HAN.test(dimGuess({ state: "on", resting: true })));
   assert.ok(/software/.test(dimGuess({ state: "off", refused: true })) && !HAN.test(dimGuess({ state: "on", unknown: ["page"], refused: true })));
+  assert.equal(dimEach({ state: "on", screens: [0.12, 0], problem: "" }), " (main screen 12%, second screen 0%)");
+  assert.match(dimGuess({ state: "on", together: true }), /^Dimmed by software, all/);
+  assert.equal(dimEach({ state: "on", screens: [0.12] }) + dimEach({ state: "off", screens: [0, 0] }), "");
   assert.equal(dimGuess({ state: "off", unknown: ["page"] }) + dimGuess({ state: "on", unknown: [] }), "");
   assert.ok(!HAN.test(t("不检测这个应用") + t("只记用眼时间") + t("应用已排除")));
   setLang("zh");
@@ -193,6 +204,20 @@ test("pages in English", opts, async (t) => {
     assert.deepEqual(await page.run(LEFT), [], "break");
     assert.equal(await page.run(`document.documentElement.lang`), "en");
     assert.deepEqual(page.errors, []);
+  });
+  await t.test("the pomodoro, in all its states", async () => {
+    const [page, widget, cue] = [await browser.page(1280, 860), await browser.page(420, 520), await browser.page(424, 300)];
+    for (const pom of ["focus", "break", "rest", "back"]) {
+      await page.open(`index.html?lang=en&pom=${pom}`);
+      assert.deepEqual(await page.run(LEFT), [], `home, ${pom}`);
+      await widget.open(`widget.html?lang=en&pom=${pom}&attach=pomodoro`);
+      assert.deepEqual(await widget.run(LEFT), [], `widget, ${pom}`);
+      if (pom === "focus" || pom === "rest") continue;
+      await cue.open(`cue.html?lang=en&pom=${pom}`);
+      assert.ok(await cue.run(`document.getElementById("cue-card").offsetHeight`), `a card for ${pom}`);
+      assert.deepEqual(await cue.run(LEFT), [], `card, ${pom}`);
+    }
+    assert.deepEqual([...page.errors, ...widget.errors, ...cue.errors], []);
   });
   await t.test("tour", async () => {
     const page = await browser.page(1240, 760);
