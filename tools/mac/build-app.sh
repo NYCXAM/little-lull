@@ -16,6 +16,7 @@
 #   SKIP_DMG                  Set to 1 to skip DMG creation (e.g. isolated updater test builds)
 #   CARGO_TARGET_DIR          Optional separate Cargo target directory
 set -euo pipefail
+export LC_ALL=en_US.UTF-8 # tar spells the Chinese name of the app in octal otherwise
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
