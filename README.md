@@ -29,40 +29,33 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
-<img width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another and Later">
+[![After 10 idle seconds in a game, a reminder appears in the corner. Timer sped up.](docs/images/en/game.webp)](docs/images/en/card.webp)
 
 **Optional screen analysis**
 - With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
 - It can slowly dim a screen that is too bright for the evening, never beyond the limit you set. On Windows, the optional camera can also estimate room brightness for daytime dimming.
+
+![The screen dims gradually on a white webpage and brightens again in the dark editor.](docs/images/en/dimming.webp)
 
 **Themes and desktop companions**
 - Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
 - The desktop widget shows the time left. Hang other cards below it: focus timer, to-do list, notes, live readings, today's totals.
 - Five layouts for the home page, from a full-window landscape to all the numbers at once.
 
+[![The landscape, animal and desktop widget change together as you switch themes.](docs/images/en/companions.webp)](docs/images/en/widget.webp)
+
 **Tools and statistics**
 - A focus timer that switches between focus and breaks by itself (25 and 5 minutes to start with, both can be changed), a to-do list and quick notes.
 - Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
 - English and Chinese. Switching takes effect at once.
 
+[![The focus timer and to-do list sit side by side on the home page.](docs/images/en/focus.webp)](docs/images/en/main.webp)
+
 ## Screenshots
 
-![The home page: time until the next break, what the screen looks like now, a focus timer, a to-do list and the desktop widget](docs/images/en/main.webp)
+![The home screen, immersive layout and statistics page with sample data.](docs/images/en/tour.webp)
 
-<table>
-<tr>
-<td width="41%"><img src="docs/images/en/immerse.webp" alt="The immersive layout: a record player by the window at sunset"></td>
-<td width="41%"><img src="docs/images/en/stats.webp" alt="The statistics page: a timeline and screen time by the hour"></td>
-<td width="18%"><img src="docs/images/en/widget.webp" alt="The desktop widget: a log cabin showing 13:33, with the camera readings below"></td>
-</tr>
-<tr>
-<td align="center">The immersive layout, one of five</td>
-<td align="center">Statistics and timeline</td>
-<td align="center">The desktop widget with one card</td>
-</tr>
-</table>
-
-<sub>All pictures show sample data.</sub>
+Full-size screenshots with sample data · [Home](docs/images/en/main.webp) · [Immersive layout](docs/images/en/immerse.webp) · [Statistics](docs/images/en/stats.webp) · [Widget](docs/images/en/widget.webp)
 
 ## Install
 
@@ -137,6 +130,10 @@ After that:
 - Reminders are unwelcome in one app? Go to **Settings → Apps**.
 - The tour can be opened again from **Settings → Take the tour**.
 
+Click the animal in any theme to see it react. Here’s the space cat settling down for a nap.
+
+![The space cat reacts to a click, yawns and falls asleep.](docs/images/en/pet.webp)
+
 ## The camera is optional
 
 Everything else works without it. With the camera on, the reminders have more to go by:
@@ -150,7 +147,7 @@ Everything else works without it. With the camera on, the reminders have more to
 | Automatic dimming | Only in the evening, by how bright the picture and the monitor are | By how far the screen outshines the room, by day too when the room is dark |
 | Too close, text too small, room too dark | Cannot tell | Can tell you |
 
-![The camera page in the settings, with a drawing that explains each reading](docs/images/en/camera.webp)
+[![Illustration of viewing distance and blinking. Click to view the camera settings.](docs/images/en/camera-demo.webp)](docs/images/en/camera.webp)
 
 The Mac version does not have room light and the second screen yet.
 
@@ -161,11 +158,17 @@ Calibrate it once after turning it on, which takes about a minute. Distance, roo
 Neither screen analysis nor the camera uses a large language model or any online service. Pictures become numbers on your own computer, and everything after that works with the numbers only.
 
 **Screen analysis: how it can tell that you are coding**
+
+![A grid of 96 samples measures brightness, text density and contrast.](docs/images/en/sampling.webp)
+
 1. About once a second it takes the window you are using. The graphics card reads 96 small patches spread evenly over it and works out brightness, contrast, how dense the text is, the height of a line and how much has changed. If the window does not fill the screen, the whole screen is read once more, only for the average brightness of the rest, which counts for dimming. This is a C++ program written for the app, on top of DXGI and Direct3D 11, which are part of Windows. It uses no ready-made recognition library. On a Mac a Swift program does the same sums and gets the picture from ScreenCaptureKit, which is part of macOS.
 2. A very small neural network takes 38 numbers and says which of nine kinds the page looks like: code, a document, a chat, a spreadsheet and so on. It was trained for this app and has fewer than 700 parameters. The [weights](eyecare/core/scene_weights.json) and the [training scripts](tools/scenes) are in this repository.
 3. From the picture alone it is right about two times in three on websites it has never seen. So the app you are in, the rhythm of your typing and scrolling, and your earlier corrections count as well.
 
 **Camera: how it measures distance and blinks**
+
+![As you lean closer, the iris appears wider in the camera image.](docs/images/en/distance.webp)
+
 1. The Face Landmarker model of [MediaPipe](https://github.com/google-ai-edge/mediapipe) looks at about 15 pictures a second. It marks 478 points on the face and tells how far the lids are closed and which way the head is turned.
 2. **Distance:** an iris is about 11.7 mm wide in nearly everyone. The wider it is in the picture, the closer you sit. The calibration measures this once, because every camera has a different lens.
 3. **Blinks:** lids that drop below their usual level and open again quickly count as one. When there are too few pictures to count reliably, it does not count.
@@ -188,6 +191,9 @@ These numbers, your screen time and your keyboard and mouse activity together de
 These are the main ones. The full list with the licence texts is in `THIRD-PARTY-NOTICES.txt` in the installation folder.
 
 ## Privacy
+
+![Screen analysis and the camera start off. You can enable either one. Images stay on your device.](docs/images/en/privacy.webp)
+
 
 - **Nothing is uploaded.** The app sends nothing of yours and has no account, no ads and no usage statistics. It goes online for updates only: when you click **Check**, or have turned on "Look for new versions by itself" (off by default), it asks GitHub for the latest version, and it downloads only when you click update. GitHub sees your IP address, as it does when you open a web page.
 - **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
