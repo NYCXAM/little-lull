@@ -48,6 +48,8 @@ function resetDismissTimer(ms) {
   }, ms);
 }
 
+const POMODORO = { pom_more: "desk_pom_more", pom_skip: "desk_pom_skip", pom_go: "desk_pom_toggle", pom_stop: "desk_pom_reset" };
+
 async function act(action, payload = {}) {
   const theme = currentState?.desk?.theme ?? 0;
   if (action === "start_rest") {
@@ -57,6 +59,10 @@ async function act(action, payload = {}) {
       await tauriCall("show_cue", { show: false });
       await tauriCall("open_main");
     }
+  } else if (POMODORO[action]) {
+    playSnap(theme);
+    await performAction(POMODORO[action]);
+    if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "replace_activity") {
     playSnap(theme);
     const res = await performAction("replace_activity");
@@ -107,12 +113,13 @@ function render(state) {
   const prompt = state.live.prompt;
   const pending = state.live.pending_return;
 
-  const asking = !prompt && !pending && state.live.checkin;
+  const pom = !prompt && !pending && state.desk.card; // "break" when the pomodoro's has come, "back" when it is over
+  const asking = !prompt && !pending && !pom && state.live.checkin;
 
-  const open = !prompt && !pending && !asking && state.camera?.hold === "ask"; // may the camera open this time?
-  const tip = !prompt && !pending && !asking && !open && state.camera?.tip;
+  const open = !prompt && !pending && !pom && !asking && state.camera?.hold === "ask"; // may the camera open this time?
+  const tip = !prompt && !pending && !pom && !asking && !open && state.camera?.tip;
 
-  if (!prompt && !pending && !asking && !open && !tip) {
+  if (!prompt && !pending && !pom && !asking && !open && !tip) {
     lastRenderKey = "";
     lastFit = "";
     root.innerHTML = "";
@@ -121,7 +128,7 @@ function render(state) {
 
   const key = prompt
     ? `p:${prompt.key}:${prompt.activity}:${prompt.seconds}:${prompt.escalation}:${theme}`
-    : pending ? `r:${pending.away_s}:${theme}` : open ? `a:${theme}` : tip ? `t:${tip.id}:${theme}` : `c:${theme}`;
+    : pending ? `r:${pending.away_s}:${theme}` : pom ? `b:${pom}:${theme}` : open ? `a:${theme}` : tip ? `t:${tip.id}:${theme}` : `c:${theme}`;
   if (key === lastRenderKey) {
     fitWindow();
     return;
@@ -130,8 +137,7 @@ function render(state) {
 
   if (prompt) {
     const badge =
-      prompt.trigger === "pomodoro_end" ? "番茄钟完成"
-      : prompt.debrief ? "游戏结束"
+      prompt.debrief ? "游戏结束"
       : prompt.pre_due_note ? "现在正好有空"
       : "该休息了";
     root.innerHTML = say(`
@@ -169,6 +175,21 @@ function render(state) {
         </div>
       </div>`);
     resetDismissTimer(pending.seen ? 25000 : 9000); // whoever just came back is still sitting down
+  } else if (pom) {
+    const { minutes, break_minutes: rest } = state.desk;
+    const [badge, title, text, ...buttons] = pom === "break"
+      ? ["番茄钟完成", `休息 ${rest} 分钟`, "看看远处，或者起来走走。手停下来，就开始算休息。", ["start_rest", "开始休息"], ["pom_more", "再专注 5 分钟"], ["pom_skip", "跳过"]]
+      : ["番茄钟休息结束", `开始 ${minutes} 分钟专注`, "回来操作电脑，就会自动开始。", ["pom_go", "开始专注"], ["pom_stop", "结束番茄钟"]];
+    root.innerHTML = say(`
+      <div class="cue-card" id="cue-card">
+        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">${badge}</div>
+        <div style="font-size:17px;font-weight:750;margin-bottom:4px;">${title}</div>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:13px;">${text}</div>
+        <div style="display:flex;gap:7px;">
+          ${buttons.map(([id, name], i) => `<button class="${i ? "btn-ghost" : "btn-primary"}" data-cact="${id}" style="${i ? "" : "flex:1;"}padding:8px 12px;font-size:12.5px;">${name}</button>`).join("")}
+        </div>
+      </div>`);
+    clearTimeout(dismissTimer); // the bridge takes it back
   } else if (open) {
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">

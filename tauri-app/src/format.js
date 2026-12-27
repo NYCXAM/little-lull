@@ -56,6 +56,25 @@ const LOAD_NAMES = {
 };
 export const loadName = (key) => LOAD_NAMES[key] || key;
 
+/** Words of a line or a button, written only when they changed: a button rewritten between press and release loses the click. */
+export function setText(el, text) {
+  const said = t(text);
+  if (el.textContent !== said) el.textContent = said;
+}
+
+/**
+ * What the big clock counts down to. During a pomodoro that is its own break, unless one for the eyes comes sooner.
+ * `half`: "focus", "break", "back" while the next round waits for the user, or "" outside a pomodoro.
+ */
+export function bigClock({ live, desk }) {
+  const now = (half, left = desk.left) => ({ half, left });
+  if (live.paused) return now("", live.estimate);
+  if (desk.waiting) return now("back");
+  if (live.rest && !live.rest.pomodoro || !desk.running) return now("", live.estimate);
+  if (desk.phase === "break") return now("break");
+  return desk.holding || desk.left <= live.estimate ? now("focus") : now("", live.estimate);
+}
+
 const htmlCache = new WeakMap();
 /** Replace markup, in the reader's language, only when it changed, so scroll, hover and clicks survive the 1 s refresh. */
 export function setHTML(el, html) {

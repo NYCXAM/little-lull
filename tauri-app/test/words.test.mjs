@@ -168,6 +168,20 @@ test("pages in English", opts, async (t) => {
     assert.equal(await page.run(`document.documentElement.lang`), "en");
     assert.deepEqual(page.errors, []);
   });
+  await t.test("the pomodoro, in all its states", async () => {
+    const [page, widget, cue] = [await browser.page(1280, 860), await browser.page(420, 520), await browser.page(424, 300)];
+    for (const pom of ["focus", "break", "rest", "back"]) {
+      await page.open(`index.html?lang=en&pom=${pom}`);
+      assert.deepEqual(await page.run(LEFT), [], `home, ${pom}`);
+      await widget.open(`widget.html?lang=en&pom=${pom}&attach=pomodoro`);
+      assert.deepEqual(await widget.run(LEFT), [], `widget, ${pom}`);
+      if (pom === "focus" || pom === "rest") continue;
+      await cue.open(`cue.html?lang=en&pom=${pom}`);
+      assert.ok(await cue.run(`document.getElementById("cue-card").offsetHeight`), `a card for ${pom}`);
+      assert.deepEqual(await cue.run(LEFT), [], `card, ${pom}`);
+    }
+    assert.deepEqual([...page.errors, ...widget.errors, ...cue.errors], []);
+  });
   await t.test("tour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?tour=0&lang=zh");

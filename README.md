@@ -41,7 +41,7 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 - Five layouts for the home page, from a full-window landscape to all the numbers at once.
 
 **Tools and statistics**
-- A focus timer from 5 to 180 minutes, a to-do list and quick notes.
+- A focus timer that switches between focus and breaks by itself (25 and 5 minutes to start with, both can be changed), a to-do list and quick notes.
 - Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
 - English and Chinese. Switching takes effect at once.
 

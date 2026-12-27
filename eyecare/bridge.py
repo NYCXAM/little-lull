@@ -46,7 +46,7 @@ from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
-from eyecare.core.workspace import MAX_MINUTES, THEMES, Desk
+from eyecare.core.workspace import GONE_S, MAX_MINUTES, SLEPT_S, THEMES, Desk
 from eyecare.platforms import Availability, backend
 
 
@@ -72,7 +72,9 @@ SETTINGS = (
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
-POM_OFFER_S = 90  # how long after a round a break may still be suggested
+POM_QUIET_S = 15  # hands off for this long in the break of the pomodoro: the rest has begun
+POM_BACK_S = 10  # touched within this time: the user is there, and the next round can begin
+POM_CARD_S = 60  # how long the card stays when the break has come and the user works on
 
 
 def _secs(v):
@@ -190,7 +192,8 @@ class HeadlessController:
         self.deadline_mono = None
         self.end_pending = False
         self.last_save = 0
-        self.pom_offer = 0
+        self.pom_card, self.pom_card_s = "", 0  # "break" when it has come, "back" when it is over and the next round waits; seconds left to show it
+        self.pom_rested = False  # in this break of the pomodoro
         self.cleared = []  # last batch of deleted to-dos, for undo
         self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
         self.last_values = [None, None, None, None, 0]
@@ -233,8 +236,10 @@ class HeadlessController:
         return list(dict.fromkeys(k for k in keys if k in MODULES))
 
     def _pomodoro_hold(self):
-        """Whether the running focus round should keep break reminders back."""
+        """Whether the pomodoro keeps break reminders back. Its own break is one already; for a focus round the user decides."""
         mode = self.live.c["pom_remind"]
+        if self.desk.on_break or self.desk.waiting:
+            return True
         if self.desk.deadline is None or mode == "always":
             return False
         if mode == "never":
@@ -242,6 +247,80 @@ class HeadlessController:
         st = self.live.stamina_state()
         limit = POM_LIMIT_ENDING if self.desk.left <= POM_ENDING_S else POM_LIMIT
         return st["load"] < limit * st["effective_target"]
+
+    def _pom_note(self, outcome):
+        """How the break of the pomodoro was taken, for the list of what works as a reminder."""
+        self.live.timing.record("pomodoro_end", outcome)
+        self.live.archive.record_prompt(self.live.u.now, "pomodoro_end", outcome)
+
+    def _pom_rest(self, how, since=0):
+        """The rest within the break of the pomodoro begins, or began a few seconds ago."""
+        m = self.live
+        m.pomodoro_rest(self.desk.total, how, since)
+        if not m.rest:
+            return
+        self.started_mono = self.deadline_mono = None  # the pomodoro has the clock
+        self.end_pending, self.return_active, self.pom_card = False, 0, ""
+        if not self.pom_rested:
+            self.pom_rested = True
+            self._pom_note("accept")
+
+    def _end_pom_rest(self, back=0):
+        m = self.live
+        if m.pom_rest:
+            if m.end_pomodoro_rest(back) and m.last_break["effective"]:
+                self.signals.round.clear()
+            self.return_active = 0
+            self.persist()
+
+    def _leave_break(self, outcome):
+        """Out of the break by hand. What there was of a rest counts."""
+        self._end_pom_rest()
+        if self.desk.on_break and not self.pom_rested:
+            self._pom_note(outcome)
+        self.pom_card = ""
+
+    def _tick_pomodoro(self, gap, locked):
+        m, d = self.live, self.desk
+        if d.on_break and not m.rest and SLEPT_S <= gap < d.left + GONE_S:
+            self._pom_rest("quiet")  # the computer slept, and nobody looked at it
+        turned = d.tick(bool(m.rest), away=locked, gap=gap)
+        if turned == "break":
+            m.withdraw()  # one reminder is enough
+            self.pom_card_s, self.pom_rested = POM_CARD_S, False
+            self._pom_note("shown")
+            self._emit_event("pomodoro_break", "该休息了", sound="start")
+        elif turned == "focus":
+            if m.pom_rest:
+                m.timer_elapsed()
+            self._emit_event("pomodoro_back", "休息够了", sound="finish")
+        elif turned == "gone":
+            self._end_pom_rest()
+        m.pom_hold = self._pomodoro_hold()
+
+    def _follow_pomodoro(self, ctx, active):
+        """Whether the user rests in the break, and is back after it."""
+        m, d = self.live, self.desk
+        quiet = 0 if active else self.interruption.quiet
+        if d.on_break and not m.pom_rest:
+            spent = d.total - d.left
+            if m.rest:
+                self._pom_rest("asked")
+            elif ctx == "locked" or self.camera.presence == "away":
+                self._pom_rest("quiet")
+            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"}:  # a film is no rest
+                self._pom_rest("quiet", since=min(quiet, spent))
+        elif d.waiting and not m.rest and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
+            d.toggle()
+
+    def _show_pomodoro(self, ctx, exe):
+        """The card of the pomodoro, in ordinary apps only. Elsewhere there is the sound."""
+        d = self.desk
+        self.pom_card_s = max(0, self.pom_card_s - 1)
+        card = "back" if d.waiting else "break" if d.on_break and not self.live.rest and self.pom_card_s else ""
+        if card and ctx == "unknown":  # in the middle of a change of windows
+            return
+        self.pom_card = card if card and ctx in ELIGIBLE and self.can_deliver(exe) else ""
 
     def _game_chime(self):
         """A short sound is the only reminder that reaches a game which has the screen to itself."""
@@ -515,6 +594,8 @@ class HeadlessController:
         return self.live.ctx not in UNSAFE_PROMPT and self.backend.foreground_exe() == exe
 
     def elapsed_rest(self):
+        if self.live.pom_rest:
+            return max(0, self.live.t - self.live.rest[1])
         return int(max(0, time.monotonic() - self.started_mono)) if self.started_mono is not None else 0
 
     def _off(self, exe, what):
@@ -871,11 +952,7 @@ class HeadlessController:
                 self._emit_event("rest_done", f"已休息 {self.elapsed_rest()} 秒", f"{m.rest[2]['name']} 休息够了，可以再歇一会儿，也可以结束。", sound="finish")
                 self.persist()
 
-        # Tick Pomodoro Desk
-        if self.desk.tick(bool(m.rest)):
-            self._emit_event("pomodoro_done", "番茄钟结束", f"专注了 {self.desk.data['minutes']} 分钟，歇一会儿吧。", sound="finish")
-            self.pom_offer = 0 if m.c["pom_remind"] == "never" else POM_OFFER_S
-        m.pom_hold = self._pomodoro_hold()
+        self._tick_pomodoro(max(0, int((now - m.u.now).total_seconds())), s.session == 0)
 
         own = exe == OWN_EXE
         m.quiet_app = self._off(exe, "remind")
@@ -999,18 +1076,17 @@ class HeadlessController:
             boundary = "code_pause" if ctx == "code" or self.signals.scene[0] == "疑似编辑" else "work_pause"
         self.prev_busy = self.interruption.busy
         self.prev_ctx = ctx
-        if self.pom_offer:
-            self.pom_offer -= 1
-            boundary = "pomodoro_end"
 
-        # Auto-complete rest after milestone on 6s sustained return
-        if m.rest and m.milestone and m.c.get("auto_end_rest", True):
+        # Auto-complete rest after milestone on 6s sustained return; within a pomodoro any time
+        if m.rest and (m.pom_rest or m.milestone and m.c.get("auto_end_rest", True)):
             deliberate = not own and (
                 controller or s.releases > 0 or s.clicks > 0 or s.moving >= 2
                 or getattr(s, "scroll", 0) > 0 or getattr(s, "session_slots", 0) >= 2
             )
             self.return_active = self.return_active + 1 if deliberate else 0
-            if self.return_active >= 6:
+            if self.return_active >= 6 and m.pom_rest:
+                self._end_pom_rest(self.return_active)
+            elif self.return_active >= 6:
                 actual = max(m.rest[2]["seconds"], self.elapsed_rest() - self.return_active)
                 self.return_active = 0
                 m.action("complete", elapsed=actual)
@@ -1022,6 +1098,7 @@ class HeadlessController:
                 self._emit_event("auto_rest", f"休息结束 · {_secs(actual)}", "你已经回来操作电脑，按实际休息的时间记录。")
         else:
             self.return_active = 0
+        self._follow_pomodoro(ctx, active)
 
         if self.backlight:
             self.backlight.look(window_id, *([self.screens] if self.screens else []))
@@ -1050,8 +1127,7 @@ class HeadlessController:
         )
         if not own and m.ask_eyes(self.interruption.quiet):
             self._emit_event("checkin", "眼睛累吗？")
-        if delivery or m.rest:
-            self.pom_offer = 0
+        self._show_pomodoro(ctx, exe)
         self.fight.tick(now, m.ctx in GAMES and not m.rest, s, pad, slot)
         outcome = m.ring(self.interruption.quiet, self._game_chime) if self.enabled() else None
         if outcome is not None:
@@ -1200,7 +1276,19 @@ class HeadlessController:
         p = payload or {}
         with self.lock:
             m = self.live
-            if action == "start_rest":
+            if action == "start_rest" and self.desk.phase == "break":
+                if not self.desk.on_break:
+                    self.desk.toggle()
+                self._pom_rest("asked")
+                return dict(ok=bool(m.rest), rest_seconds=self.desk.left)
+            elif action in ("complete_rest", "interrupt_rest") and m.pom_rest:
+                self._end_pom_rest()
+                if self.desk.phase == "break":
+                    self.desk.turn("focus")
+                elif self.desk.waiting:
+                    self.desk.toggle()
+                return dict(ok=True)
+            elif action == "start_rest":
                 if not m.rest and m.choice():
                     m.action("start")
                     dur = m.rest[2]["seconds"]
@@ -1431,15 +1519,35 @@ class HeadlessController:
                     save(self.pref_path, m.c)
                 return dict(ok=True, preset=code)
             elif action == "desk_pom_set":
-                mins = max(5, min(MAX_MINUTES, int(p.get("minutes", 25))))
-                self.desk.reset(mins)
+                if p.get("phase") == "break":
+                    self.desk.set_break(int(p.get("minutes", 5)))
+                else:
+                    self._leave_break("withdrawn")
+                    self.desk.reset(max(5, min(MAX_MINUTES, int(p.get("minutes", 25)))))
                 self.desk.write()
-                return dict(ok=True, minutes=mins, left=self.desk.left)
+                return dict(ok=True, minutes=self.desk.data["minutes"], break_minutes=self.desk.data["break_minutes"], left=self.desk.left)
             elif action == "desk_pom_toggle":
+                self._end_pom_rest()
+                self.pom_card = ""
                 self.desk.toggle()
                 return dict(ok=True, running=self.desk.deadline is not None, left=self.desk.left)
+            elif action == "desk_pom_skip":  # on to the other half
+                if self.desk.phase == "break" or self.desk.waiting:
+                    self._leave_break("ignore")
+                    self.desk.turn("focus")
+                else:
+                    self.desk.turn("break")
+                    self.pom_card_s, self.pom_rested = 0, True  # asked for, so it says nothing about reminders
+                    self._pom_rest("asked")
+                return dict(ok=True, phase=self.desk.phase, left=self.desk.left)
+            elif action == "desk_pom_more":  # a few minutes more before the break
+                if self.desk.phase == "break":
+                    self._leave_break("snooze")
+                    self.desk.more()
+                return dict(ok=True, left=self.desk.left)
             elif action == "desk_pom_reset":
-                self.desk.reset(self.desk.data["minutes"])
+                self._leave_break("withdrawn")
+                self.desk.reset()
                 self.desk.write()
                 return dict(ok=True, left=self.desk.left)
             elif action == "desk_task_add":
@@ -1522,6 +1630,9 @@ class HeadlessController:
             st = m.stamina_state()
             choice = m.choice()
             avail_opts = options(m.c, now)
+            d_left = self.desk.left
+            if self.desk.deadline is not None:
+                d_left = max(0, math.ceil(self.desk.deadline - self.desk.clock()))
             rest_info = None
             if m.rest:
                 a = m.rest[2]
@@ -1532,8 +1643,9 @@ class HeadlessController:
                     blink=bool(a.get("blink")),
                     target=a["seconds"],
                     elapsed=elapsed,
-                    left=max(0, a["seconds"] - elapsed),
+                    left=(d_left if self.desk.on_break else 0) if m.pom_rest else max(0, a["seconds"] - elapsed),
                     milestone=m.milestone,
+                    pomodoro=bool(m.pom_rest),
                     dim_rest=bool(m.c.get("dim_rest", True) and elapsed >= 3 and ("闭眼" in a["name"] or a.get("blink"))),
                 )
             prompt_info = None
@@ -1549,9 +1661,6 @@ class HeadlessController:
                     escalation=m.escalation,
                     trigger=m.prompt_trigger,
                 )
-            d_left = self.desk.left
-            if self.desk.deadline is not None:
-                d_left = max(0, math.ceil(self.desk.deadline - time.monotonic()))
             tasks = self.desk.data["tasks"]
             act_idx = self.desk.data.get("active_task", -1)
             if not (0 <= act_idx < len(tasks)) or tasks[act_idx].get("done"):
@@ -1662,8 +1771,14 @@ class HeadlessController:
                     active_task=act_idx,
                     note=self.desk.data["note"],
                     minutes=self.desk.data["minutes"],
+                    break_minutes=self.desk.data["break_minutes"],
+                    phase=self.desk.phase,
+                    total=self.desk.total,
                     left=d_left,
                     running=self.desk.deadline is not None,
+                    waiting=self.desk.waiting,
+                    fresh=self.desk.fresh,
+                    card=self.pom_card,
                     holding=m.pom_hold,
                     rounds=self.desk.data["rounds"],
                     sound=self.desk.data["sound"],

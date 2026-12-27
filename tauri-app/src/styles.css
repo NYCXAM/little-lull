@@ -841,7 +841,19 @@ body[data-theme="8"] .btn-primary, body[data-theme="8"] .btn-ghost { border-radi
 .pom-sub { font-size: 10.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
 .pom-dial-host.is-compact .pom-sub { font-size: 10px; }
 .pom-dial-host.is-urgent .pom-digits { color: #e0633b; animation: pulseSoft 1s ease-in-out infinite; }
-.pom-controls { display: flex; gap: 8px; width: 100%; justify-content: center; }
+/* The break has a colour of its own, so that a glance tells it from the focus */
+body { --pause: #2f7fb8; }
+body[data-tone="dark"] { --pause: #86c5ee; }
+body:is([data-theme="2"], [data-theme="9"]) { --pause: #9be3a4; }
+:is(.pom-dial-host, .pom-tabs, .wm-pom).is-break { --accent: var(--pause); }
+.pom-tabs .seg-picker button { padding: 4px 12px; font-variant-numeric: tabular-nums; }
+.pom-tabs .seg-picker button:disabled { cursor: default; opacity: 0.6; }
+.pom-tabs .seg-picker button.active:disabled { opacity: 1; }
+.rest-kind { margin-bottom: -8px; font-size: 13.5px; font-weight: 650; color: var(--pause); }
+#view-main[data-layout="immerse"] .rest-kind { color: inherit; }
+.hero-map[data-half="break"] .hero-rail-fill, .hero-map[data-half="break"] .hero-rail-thumb { background: #a9dcff; }
+.pom-controls .btn-ghost { padding-inline: 9px; }
+.pom-controls { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; justify-content: center; }
 .pom-presets.chip-row { justify-content: center; gap: 4px; }
 .pom-presets .chip-toggle { padding: 3px 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .pom-presets .chip-toggle:disabled { opacity: 0.55; cursor: default; }
@@ -1535,6 +1547,11 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .wm-dial { display: grid; place-items: center; margin: -3px 0 5px; }
 .wm-dial .pom-svg { width: 118px; height: 118px; }
 .wm-dial .pom-dial-host.is-compact .pom-digits { font-size: 18px; }
+.wm-tabs { display: flex; justify-content: center; margin: -1px 0 7px; }
+.wm-tabs .seg-picker { background: rgba(128, 128, 128, 0.18); padding: 2px; }
+.wm-tabs .seg-picker button { padding: 2px 8px; font-size: 11px; color: inherit; }
+.wm-tabs .seg-picker button.active { color: var(--accent); }
+.wm-pom .wm-icon svg { width: 10px; height: 10px; fill: currentColor; display: block; margin: 2px auto; }
 .wm-line { display: flex; align-items: center; gap: 6px; }
 .wm-bar { flex: 1; min-width: 0; height: 6px; border-radius: 3px; background: rgba(128, 128, 128, 0.24); overflow: hidden; }
 .wm-bar.is-thick { height: 9px; border-radius: 5px; margin: 3px 0 2px; }
@@ -1962,9 +1979,10 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 }
 @media (min-width: 1480px) and (max-height: 1040px) {
   #view-main[data-layout="wide"] .insight-hours .bar24 { min-height: 90px; }
-  #view-main[data-layout="wide"] .pom-layout { gap: 8px; }
-  #view-main[data-layout="wide"] .pom-layout .pom-svg { width: 122px; height: 122px; }
-  #view-main[data-layout="wide"] .pom-layout .pom-digits { font-size: 20px; }
+  #view-main[data-layout="wide"] .pom-layout { gap: 6px; }
+  #view-main[data-layout="wide"] .pom-tabs .seg-picker button { padding-block: 2px; }
+  #view-main[data-layout="wide"] .pom-layout .pom-svg { width: 114px; height: 114px; }
+  #view-main[data-layout="wide"] .pom-layout .pom-digits { font-size: 19px; }
   #view-main[data-layout="wide"] .pom-remind-help { display: none; }
 }
 @media (max-width: 1019px) { #view-main[data-layout="wide"] { grid-template-areas: "hero" "main" "desk" "studio"; } }

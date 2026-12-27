@@ -3,10 +3,10 @@
  * `half` layouts take half a row, so small facts do not get a card as wide as a chart.
  * mount() builds a card body once and returns a function that patches it every second.
  */
-import { mountPomodoroDial, MIN_MINUTES, MAX_MINUTES } from "./pomodoro.js";
+import { LIMITS, mountPomodoroDial, mountPomodoroTabs, pomButtons, pomStatus } from "./pomodoro.js";
 import { own, say, t } from "./i18n.js";
 import { cameraCells, cameraLine } from "./camera-ui.js";
-import { dimCell, esc, fmtClock, fmtMins, isMac, loadName, setHTML, themeId } from "./format.js";
+import { dimCell, esc, fmtClock, fmtMins, isMac, loadName, setHTML, setText, themeId } from "./format.js";
 import { liftForPier, loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 
 const layout = (id, name, half = false) => ({ id, name, half });
@@ -45,34 +45,49 @@ function spark(history, idx, color) {
 }
 
 function mountPomodoro(body, kind, { dispatch, note }) {
-  const step = (d) => `<button type="button" class="btn-ghost wm-icon" data-pom-step="${d}" title="${d < 0 ? "减" : "加"} 5 分钟">${d < 0 ? "−" : "+"}</button>`;
+  const step = (d) => `<button type="button" class="btn-ghost wm-icon" data-pom-step="${d}" title="${d < 0 ? "调短" : "调长"}">${d < 0 ? "−" : "+"}</button>`;
   const toggle = `<button type="button" class="btn-primary" data-wmod="pom_toggle"></button>`;
+  const skip = `<button type="button" class="btn-ghost wm-icon" data-wmod="pom_skip"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1.5v9L8 6zM9 1.5h1.6v9H9z"/></svg></button>`;
   const reset = `<button type="button" class="btn-ghost wm-icon" data-wmod="pom_reset" title="重新开始">↺</button>`;
-  body.innerHTML =say(
-    kind === "ring" ? `<div class="wm-dial"></div><div class="wm-btns">${toggle}${reset}</div>`
-    : kind === "line" ? `<div class="wm-line"><b class="wm-num" data-t></b><div class="wm-bar"><i></i></div>${step(-5)}${step(5)}${reset}${toggle}</div>`
-    : `<b class="wm-num is-big" data-t></b><div class="wm-btns">${step(-5)}${toggle}${step(5)}</div>`);
-  const dial = kind === "ring"
-    ? mountPomodoroDial(body.querySelector(".wm-dial"), { compact: true, onSetMinutes: (minutes) => dispatch("desk_pom_set", { minutes }) })
-    : null;
+  body.innerHTML = say(`<div class="wm-pom is-${kind}"><div class="wm-tabs"></div>${
+    kind === "ring" ? `<div class="wm-dial"></div><div class="wm-btns">${toggle}${skip}${reset}</div>`
+    : kind === "line" ? `<div class="wm-line"><b class="wm-num" data-t></b><div class="wm-bar"><i></i></div>${step(-1)}${step(1)}${reset}${skip}${toggle}</div>`
+    : `<b class="wm-num is-big" data-t></b><div class="wm-btns">${step(-1)}${toggle}${skip}${step(1)}</div>`}</div>`);
+  const set = (minutes, phase) => dispatch("desk_pom_set", { minutes, phase });
   let desk = null;
+  const tabs = mountPomodoroTabs(body.querySelector(".wm-tabs"), () => show());
+  const dial = kind === "ring" ? mountPomodoroDial(body.querySelector(".wm-dial"), { compact: true, half: tabs.half, onSetMinutes: set }) : null;
   body.addEventListener("click", (ev) => {
     const d = Number(ev.target.closest("[data-pom-step]")?.dataset.pomStep);
-    if (d) dispatch("desk_pom_set", { minutes: Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, desk.minutes + d)) });
+    if (!d) return;
+    const half = tabs.half();
+    const [min, max] = LIMITS[half];
+    set(Math.max(min, Math.min(max, half === "break" ? desk.break_minutes + d : desk.minutes + 5 * d)), half);
   });
+  const root = body.firstElementChild;
   const button = body.querySelector('[data-wmod="pom_toggle"]');
+  const next = body.querySelector('[data-wmod="pom_skip"]');
+  function show() {
+    const { fresh } = desk;
+    const said = pomButtons(desk);
+    tabs.update(desk);
+    note(!fresh && !dial ? pomStatus(desk) : desk.rounds ? `今日 ${desk.rounds} 轮` : "");
+    root.classList.toggle("is-break", tabs.half() === "break");
+    setText(button, said.toggle);
+    next.classList.toggle("hidden", !said.skip);
+    if (said.skip && next.title !== t(said.skip)) next.title = t(said.skip);
+    dial?.update({ ...desk, theme: themeId(desk.theme) });
+    body.querySelector('[data-wmod="pom_reset"]')?.classList.toggle("hidden", fresh && !dial);
+    if (dial) return;
+    const left = fresh && tabs.half() === "break" ? desk.break_minutes * 60 : desk.left;
+    setText(body.querySelector("[data-t]"), fmtClock(left));
+    body.querySelectorAll("[data-pom-step]").forEach((b) => b.classList.toggle("hidden", !fresh));
+    const bar = body.querySelector(".wm-bar i");
+    if (bar) bar.style.width = `${fresh ? 100 : Math.min(100, (left / desk.total) * 100)}%`;
+  }
   return (state) => {
     desk = state.desk;
-    const fresh = !desk.running && desk.left >= desk.minutes * 60;
-    note(desk.rounds ? `今日 ${desk.rounds} 轮` : "");
-    button.textContent = t(desk.running ? "暂停" : fresh ? "开始" : "继续");
-    dial?.update({ theme: themeId(desk.theme), minutes: desk.minutes, left: desk.left, running: desk.running });
-    if (dial) return;
-    body.querySelector("[data-t]").textContent = fmtClock(desk.left);
-    body.querySelectorAll("[data-pom-step]").forEach((b) => b.classList.toggle("hidden", !fresh));
-    body.querySelector('[data-wmod="pom_reset"]')?.classList.toggle("hidden", fresh);
-    const bar = body.querySelector(".wm-bar i");
-    if (bar) bar.style.width = `${Math.min(100, (desk.left / (desk.minutes * 60)) * 100)}%`;
+    show();
   };
 }
 

@@ -160,6 +160,7 @@ class Live:
         self.prompt_load_ratio=1.0
         self.rest_was_post_game=False
         self.rest_proactive=False
+        self.pom_rest=""  # this rest is the break of the pomodoro: "asked" for, or begun by itself as the hands were "quiet"
         self.rest_dim=None
         self.rest_threshold_x=None
         self.rest_load_ratio=1.0
@@ -414,7 +415,7 @@ class Live:
         # An outage cannot prove that an already idle viewer has returned.
         hold=bool(limit and self.u.idle_paused and resumed is False and not present and ctx in ELIGIBLE|{"missing","unknown"})
         self.still_wait=hold or bool(limit and still>=min(10,limit) and elapsed==1 and ctx in ELIGIBLE and not self.rest) or gone
-        if self.rest and (long_gap or ctx in ("sleep","locked")):
+        if self.rest and not self.pom_rest and (long_gap or ctx in ("sleep","locked")):
             self.action("interrupt",max(0,self.t-elapsed-self.rest[1]))
         if self.rest:
             self.u.idle_paused=False
@@ -577,8 +578,7 @@ class Live:
             load_ratio=score_now/max(1.0,config["adaptive_s"])
             bound_trigger={"switch":"window_switch","pause":"code_pause" if ctx=="code" else "work_pause",
                            "code_pause":"code_pause","work_pause":"work_pause",
-                           "video_pause":"video_pause","exit_immersive":"exit_immersive",
-                           "pomodoro_end":"pomodoro_end"}.get(boundary) if boundary else None
+                           "video_pause":"video_pause","exit_immersive":"exit_immersive"}.get(boundary) if boundary else None
             pre_gate=self.timing.pre_due_threshold(bound_trigger) if bound_trigger else 0.85
             if active and bound_trigger and self.c.get("ml_assist",False) and self.ml.accept.ready:
                 ax_cand=extract_accept_features(load_ratio=load_ratio,streak_s=self.u.streak,daily_s=self.u.daily,
@@ -587,8 +587,6 @@ class Live:
                 p_cand=self.ml.accept.predict(ax_cand)
                 if p_cand>=0.60:pre_gate=min(pre_gate,0.82)
                 elif p_cand<0.30:pre_gate=1.01
-            # A finished focus round is a natural break, so half a load is enough to suggest one.
-            if bound_trigger=="pomodoro_end" and pre_gate<=1:pre_gate=.5
             pre_due=(active and self.active and config.get("pre_due",True) and bool(bound_trigger)
                      and not busy and not self.still_wait and not debrief and not pending
                      and not self.was_focused and not self.pom_hold and not self.quiet_app and ctx in ELIGIBLE
@@ -601,7 +599,7 @@ class Live:
             wait_better=False
             wait_better_reason=""
             if (active and self.active and not pre_due and not debrief and not pending
-                    and not busy and not self.still_wait and not self.pom_hold and bound_trigger!="pomodoro_end"
+                    and not busy and not self.still_wait and not self.pom_hold
                     and ctx in ELIGIBLE and score_now>=config["adaptive_s"]
                     and self.t>=max(self.block,p.until,self.snooze)):
                 wait_better,wait_better_reason=self.timing.should_wait_for_better(ctx,load_ratio,wait,config["max_defer_s"])
@@ -683,12 +681,9 @@ class Live:
                 trigger=bound_trigger
                 label={"window_switch":"你刚切换了窗口","code_pause":"你刚停下打字",
                        "work_pause":"你刚停下操作","video_pause":"视频刚暂停",
-                       "exit_immersive":"你刚退出全屏","pomodoro_end":"番茄钟刚结束"}.get(trigger,"现在正好有空")
+                       "exit_immersive":"你刚退出全屏"}.get(trigger,"现在正好有空")
                 self.pre_due_note=f"{label}，离该休息还差约 {span}，不如现在歇一会儿。"
                 self.add(key,"pre_due")
-            elif bound_trigger=="pomodoro_end":
-                trigger=bound_trigger
-                self.pre_due_note="番茄钟刚结束，正好歇一会儿。"
             elif ctx in GAMES and self.c["game_cue"] and r["wait"] and quiet_s>=LULL_S:
                 trigger="game_lull"
             else:
@@ -948,6 +943,7 @@ class Live:
                 self.timing.record(self.prompt_trigger,"accept")
                 self.archive.record_prompt(self.u.now,self.prompt_trigger,"accept")
             proactive=was_pre_due or (not self.prompt and ratio_now<1.0)
+            if self.pom_rest:proactive=False  # the clock chose the moment, so it tells nothing about the user
             self.rest_proactive=proactive
             if proactive:
                 self.archive.record_proactive(self.u.now)
@@ -1026,14 +1022,7 @@ class Live:
             if what=="complete":self.feeling=key
             self.add("activity/"+a["name"],what)
             self.add(key,what)
-            self.offer_seconds=None
-            self.rest=None
-            self.rest_was_post_game=False
-            self.rest_proactive=False
-            self.rest_dim=None
-            self.milestone=False
-            for p in self.p:
-                p.running=False
+            self.drop_rest()
         elif what=="snooze" and self.prompt:
             wait=wait or self.c["snooze_s"]
             if self.prompt_accept_x:
@@ -1049,6 +1038,37 @@ class Live:
             self._later(wait)
         elif what=="replace" and not self.rest:
             self.replace()
+
+    def pomodoro_rest(self,seconds,how,since=0):
+        """The break of the pomodoro is a rest like any other, only as long as that break. One already running becomes it."""
+        self.pom_rest=how
+        if not self.rest:self.action("start")
+        if not self.rest:
+            self.pom_rest=""
+            return
+        key,start,a=self.rest
+        if a["seconds"]<60:  # a blink of 15 seconds is no way to spend minutes
+            a=next((x for x in self.habits.rank(self.c,self.u.now,120,night=self._is_night(),long_session=True) if x["seconds"]>=60),a)
+        self.rest=(key,start-since,a | {"seconds":seconds})
+        self.milestone=False
+        self.idle_away_s=0  # no question about it afterwards
+
+    def end_pomodoro_rest(self,back=0):
+        """Count what there was of it. `back`: seconds since the hands returned. Returns the seconds, 0 when it was too short to count."""
+        seconds=self.t-self.rest[1]-back
+        if seconds>=15:
+            self.action("complete",elapsed=seconds)
+            return seconds
+        self.archive.today["start"]=max(0,self.archive.today["start"]-1)
+        self.drop_rest()
+        return 0
+
+    def drop_rest(self):
+        self.rest=self.offer_seconds=self.rest_dim=None
+        self.rest_was_post_game=self.rest_proactive=self.milestone=False
+        self.pom_rest=""
+        for p in self.p:
+            p.running=False
 
     def stamina_state(self):
         cfg=self.policy_config()

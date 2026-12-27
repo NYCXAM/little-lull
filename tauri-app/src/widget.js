@@ -293,7 +293,7 @@ function render(state) {
   setAudioEnabled(desk.sound !== false);
   $("widget-stage").classList.toggle("paused", live.paused);
 
-  const art = artOf(live);
+  const art = artOf(live, desk);
   if (st.theme !== theme) {
     st.theme = theme;
     $("w-sculpt-wrap").innerHTML = say(renderSculpturalWidget(theme, art));
@@ -350,6 +350,7 @@ const HOVER = {
 
 const CARD_ACTIONS = {
   pom_toggle: () => dispatch("desk_pom_toggle"),
+  pom_skip: () => dispatch("desk_pom_skip"),
   pom_reset: () => dispatch("desk_pom_reset"),
   replace: () => dispatch("replace_activity"),
   async todo_clear() {
