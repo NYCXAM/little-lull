@@ -2,27 +2,25 @@
 
 # Little Lull
 
-**An eye-care companion for the Windows and Mac desktop that waits for a good moment before it suggests a break.**
+**English** · [简体中文](README.zh-CN.md)
 
-### [Try it in your browser](https://little-lull.maxcai.dev/en/?ref=github)
+**Break reminders that wait for a pause.**
 
-The real interface with sample numbers, nothing to install. Or [download it for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest).
+[Try the demo](https://little-lull.maxcai.dev/en/?ref=github) · [Download for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest)
 
-English · [简体中文](README.zh-CN.md)
+[![Little Lull waits while you type. When you pause, a card appears in the corner. Selecting Start a break starts the countdown.](docs/images/demo-en.gif)](https://little-lull.maxcai.dev/en/?ref=github)
+
+<sub>Click the animation to try the app with sample data. No installation needed.</sub>
 
 </div>
 
-![The home page: time until the next break, what the screen looks like now, a focus timer, a to-do list and the desktop widget](docs/images/en/main.webp)
+Little Lull adjusts the time between breaks as you work. When a break is due, it looks for a pause in your typing, a window switch or a paused video. A small card appears in the corner without taking keyboard focus.
 
-Most break reminders go off on a fixed schedule, often in the middle of a sentence or a match. Little Lull estimates how much work your eyes have done, then waits until you stop typing, switch windows or pause a video before it says anything. Everything is worked out on your own computer.
+**Screen analysis and camera access are off by default.** If you enable them, images are processed on your device and never saved or uploaded. The app’s estimate of eye strain is [not a medical measurement](#disclaimer).
 
-It is a personal project. The estimate is a rough guide, **not a medical measurement** ([disclaimer](#disclaimer)).
-
-[Features](#features) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [How it works](#how-it-works) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
+[Features](#features) · [Screenshots](#screenshots) · [Install](#install) · [First setup](#first-setup) · [Camera](#the-camera-is-optional) · [How it works](#how-it-works) · [Privacy](#privacy) · [Known limits](#known-limits) · [Build from source](#build-from-source)
 
 ## Features
-
-<img align="right" width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another and Later">
 
 **Reminders that fit in**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
@@ -31,11 +29,13 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
-**It can tell what you are doing** (optional)
-- With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
-- It can slowly dim a screen that is too bright for the evening, never beyond the limit you set. With the camera on, it goes by how far the screen outshines the room.
+<img width="330" src="docs/images/en/card.webp" alt="The reminder card: Look across the room, 70 s, with the buttons Start a break, Another and Later">
 
-**A nice place to sit**
+**Optional screen analysis**
+- With screen analysis on, it recognises coding, chatting, spreadsheets, long reads, videos and games. Correct it once and it remembers.
+- It can slowly dim a screen that is too bright for the evening, never beyond the limit you set. On Windows, the optional camera can also estimate room brightness for daytime dimming.
+
+**Themes and desktop companions**
 - Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
 - The desktop widget shows the time left. Hang other cards below it: focus timer, to-do list, notes, live readings, today's totals.
 - Five layouts for the home page, from a full-window landscape to all the numbers at once.
@@ -44,6 +44,10 @@ It is a personal project. The estimate is a rough guide, **not a medical measure
 - A focus timer that switches between focus and breaks by itself (25 and 5 minutes to start with, both can be changed), a to-do list and quick notes.
 - Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
 - English and Chinese. Switching takes effect at once.
+
+## Screenshots
+
+![The home page: time until the next break, what the screen looks like now, a focus timer, a to-do list and the desktop widget](docs/images/en/main.webp)
 
 <table>
 <tr>
