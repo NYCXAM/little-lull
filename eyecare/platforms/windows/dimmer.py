@@ -119,8 +119,8 @@ class Dimmer:
 
     @property
     def frozen(self):
-        """The lamps were changed so often lately that they should be left as they are for a while."""
-        return self.lamps.on and self.lamps.frozen
+        """The screens whose lamps were changed so often lately that they should be left as they are for a while."""
+        return set(self.lamps.frozen) if self.lamps.on else set()
 
     # Windows ties the matrix to the thread that asked for it, so everything below stays on one.
     def _untouched(self):

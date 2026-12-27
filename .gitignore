@@ -6,6 +6,7 @@ __pycache__/
 *.dll
 *.exe
 /native/STOP
+/DIM_LOG
 /local/
 /art-preview/
 *.tmp

@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
 import os
+from pathlib import Path
 import secrets
 import sys
 import threading
@@ -55,7 +56,7 @@ SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell",
 OWN_EXE = "adaptive-eye-care.exe"
 SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
-CHANGED = .08  # the mean brightness of a screen nobody uses has to change by this much to be followed
+UNSURE_S = 4  # after a click on the other screen, readings may still be from the one before
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 # Why an activity was recognised
 WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
@@ -100,7 +101,6 @@ class HeadlessController:
         if self.backend is not None:
             self.data_dir = self.backend.DATA
         else:
-            from pathlib import Path
             self.data_dir = Path.home() / ".adaptive_eyecare"
         self.pref_path = self.data_dir / "preferences.json"
         self.state_path = self.data_dir / "totals.json"
@@ -167,6 +167,9 @@ class HeadlessController:
         self.dims = {None: self.dimming}  # by screen; None stands for all of them, when they can only be dimmed together
         self.dim_exe = {}  # screen: (program, whether it is a game or fills the screen), as last seen there
         self.screen, self.screens = 0, ()
+        self.dim_log = None
+        self.dim_names, self.dim_noted = {}, None  # for _note_dimming
+        self.unsure = 0  # seconds until readings are surely of the screen in use
         self.shows = {}  # screen: how bright its picture was when it was last read
         self.camera = Camera()
         # Whether the user still has to say if the camera may open this time: "ask", "no" once refused, "" when it may.
@@ -263,6 +266,38 @@ class HeadlessController:
             path.write_text("\n".join([*lines, f"{datetime.now():%m-%d %H:%M:%S} {what}"]) + "\n", encoding="utf-8")
         except OSError:
             pass  # a note, nothing depends on it
+
+    def _note_dimming(self, now, ctx, seen):
+        """Only with EYECARE_DIM_LOG set, or a file DIM_LOG beside this folder, for looking into a fault: what each screen was dimmed to and from which numbers.
+        Stays on this computer, no names, titles or pictures, and nothing older than two days."""
+        if self.dim_log is None:
+            self.dim_log = Path(__file__).resolve().parents[1].joinpath("DIM_LOG").exists() and not self.testing
+        if not (self.dim_log or os.environ.get("EYECARE_DIM_LOG")):
+            return
+        # A small number stands for each program, so that a change of it can be seen and nothing else.
+        names = self.dim_names
+        n = lambda exe: names.setdefault(exe, len(names)) if exe else None
+        row = dict(use=self.screens.index(self.screen) if self.screen in self.screens else None, app=n(self.exe), part=self.aside_part, unsure=self.unsure, ctx=ctx,
+                   to=[round(d.target, 4) for d in self.dims.values()], why=[d.cause for d in self.dims.values()], state=[d.state for d in self.dims.values()])
+        since = self.dim_noted[1] + 1 if self.dim_noted and self.dim_noted[0].get("use") == row["use"] else 0
+        if self.dim_noted and self.dim_noted[0] == row and since > 10 and since % 60:
+            self.dim_noted = row, since
+            return
+        self.dim_noted = row, since
+        r = lambda v: None if v is None else round(v, 3)
+        f, a = self.signals.cached, self.aside.cached
+        row = dict(at=f"{now:%m-%d %H:%M:%S}", **row, shown=[r(d.shown) for d in self.dims.values()], page=[r(d.page) for d in self.dims.values()],
+                   whole=[r(d.whole) for d in self.dims.values()], here=r(whole(f)) if f else self.signals.status, beside=r(whole(a)) if a else None,
+                   head=self.camera.side if self.camera.now else None, room=r(seen["room"]), eyes=r(seen["eyes"]), load=r(seen["load"]),
+                   lamps=[[m[2], m[4]] for m in list(getattr(getattr(self.dimmer, "lamps", None), "now", {}).values())] if self.dimmer else None)
+        path = self.state_path.with_name("dimming.log")
+        try:
+            if path.exists() and (time.time() - path.stat().st_ctime > 2 * 86400 or path.stat().st_size > 3_000_000):
+                path.unlink()
+            with path.open("a", encoding="utf-8") as out:
+                out.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except (OSError, TypeError):
+            pass
 
     def _emit_event(self, kind, title="", body="", sound=None):
         self._event_seq += 1
@@ -404,7 +439,9 @@ class HeadlessController:
             return
         sample, owner = self.aside_monitor.sample(), self.aside_monitor.owner
         self.aside_exe, self.aside_dpi = self.backend.owner_of(owner) if owner else ("", 96)
-        if self._off(self.aside_exe, "watch"):
+        if self.unsure:
+            sample = (0, None, "switching")
+        elif self._off(self.aside_exe, "watch"):
             sample = (0, None, "shared_display")
         if sample[1]:
             self.aside_health.success(mono)
@@ -494,13 +531,13 @@ class HeadlessController:
         the camera stands on it."""
         beside = self._beside()
         for screen, f in ((self.screen, self.signals.cached), (beside, self.aside.cached if self.aside_part else None)):
-            if f and screen in self.screens:
+            if f and screen in self.screens and not self.unsure:
                 self.shows[screen] = whole(f)
         if len(self.screens) < 2:
             return None
         light = weight = 0.
         for i, screen in enumerate(self.screens):
-            level, w = self.backlight_level(screen), 1 if i else 2
+            level, w = self.backlight_level(), 1 if i else 2
             shown = self.dims.get(screen, self.dimming).shown
             light += w * self.shows.get(screen, SCREEN) * (1 if level is None else level) * (1 - shown)
             weight += w
@@ -509,7 +546,7 @@ class HeadlessController:
     def _light(self, beside=False):
         """The monitor setting as it reaches the eyes, None when unknown. Of the screen in use, or the one beside it."""
         screen = self._beside() if beside else self.screen
-        level = self.backlight_level(screen if beside else None)
+        level = self.backlight_level()
         return None if level is None else level * (1 - self.dims.get(screen, self.dimming).shown)
 
     def _dim(self, now, ctx, exe, shell_state, state=None):
@@ -538,8 +575,8 @@ class HeadlessController:
             self.dim_exe = {s: v for s, v in self.dim_exe.items() if s in names}
             for d in self.dims.values():
                 d.preview = max(d.preview, preview)
-        for d in self.dims.values():
-            d.lamp, d.frozen = lamp, frozen
+        for s, d in self.dims.items():
+            d.lamp, d.frozen = lamp, s in frozen if frozen and apart else bool(frozen)
 
         def held(app, busy):
             return hold or ("app" if self._off(app, "dim") else "full" if busy and not c["dim_games"] else "")
@@ -553,30 +590,31 @@ class HeadlessController:
             here, side = parts_of(self.signals.cached), parts_of(self.aside.cached) if part else []
             for s, d in self.dims.items():
                 page, fresh = (here, not small) if s == self.screen else (side, bool(side))
-                f = self.signals.cached if s == self.screen else self.aside.cached if part else None
-                now_shows = whole(f) if f else None
-                # One that is not in use stays as it is unless its own picture changed, which is then followed for a while.
-                if s == self.screen or now_shows is not None and (d.whole is None or abs(now_shows - d.whole) >= CHANGED):
-                    d.open = 0 if s == self.screen else 10
-                    if now_shows is not None and not (s == self.screen and small):
-                        d.whole = now_shows
-                idle = s != self.screen and not d.open
-                d.open = max(0, d.open - 1)
+                f = None if self.unsure else self.signals.cached if s == self.screen else self.aside.cached if part else None
+                if s == self.screen and small:
+                    f = None
+                if not f:
+                    page, fresh = [], False
                 app, busy = self.dim_exe.get(s, ("", False))
-                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, idle=idle, monitor=self.backlight_level(s), **seen)
+                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, whole=whole(f) if f else None, used=s == self.screen, keep=True, monitor=self.backlight_level(), **seen)
             self.dimming = self.dims[beside if part == 1 and beside else self.screen]
             if self.dimmer:
                 self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
-            return
-        side = self.aside.cached if part else None
-        here = self.signals.cached if part < 1 else None
+            return self._note_dimming(now, ctx, seen)
+        side = self.aside.cached if part and not self.unsure else None
+        here = self.signals.cached if part < 1 and not self.unsure else None
+        all_of_it = [(w, whole(f)) for w, f in ((1 - part, here), (part, side)) if w and f]
+        if small and not part:
+            all_of_it = []
         page = parts_of(here, 1 - part if side else 1.) + parts_of(side, part if here else 1.)
         self.dimming = self.dims[None]
         amount = self.dimming.tick(
             c, hold=held(exe, full) or (held(self.aside_exe, False) if part else ""), page=page, monitor=self.backlight_level(),
-            app=self.aside_exe if part == 1 else exe, small=small and not part, **seen)
+            app=self.aside_exe if part == 1 else exe, small=small and not part or self.unsure > 0, keep=True,
+            whole=sum(w * v for w, v in all_of_it) / sum(w for w, _ in all_of_it) if all_of_it else None, **seen)
         if self.dimmer:
             self.dimmer.set(amount, pointer=not full, lamp=by_lamp)
+        self._note_dimming(now, ctx, seen)
 
     def _camera_wait(self, ctx, exe):
         """Why the camera has to be closed at the moment, "" when it may run."""
@@ -746,14 +784,18 @@ class HeadlessController:
             else self.signals.status
         )
 
-    def backlight_level(self, screen=None):
-        """0-1 monitor setting, None when unknown. Of the monitor in use unless another is named."""
+    def backlight_level(self):
+        """0-1 monitor setting, None when unknown. One for all monitors: 76 on one make and 95 on another may be equally
+        bright, and whoever has two sets them to look alike. The main one stands for all, or the first that answers."""
         chosen = self.live.c["backlight"]
         if chosen != "auto":
             return dict(low=.3, mid=.65, high=.95)[chosen]
+        return self._backlight_read()
+
+    def _backlight_read(self):
         if not self.backlight:
             return None
-        return self.backlight.level if screen is None else self.backlight.of(screen)
+        return next((v for v in map(self.backlight.of, self.screens) if v is not None), self.backlight.level) if len(self.screens) > 1 else self.backlight.level
 
     @staticmethod
     def _as_told(asked, ctx, kind, full):
@@ -882,7 +924,11 @@ class HeadlessController:
             ctx, level = "missing", "unknown"
         state = self.backend.snapshot() if self.backend else None
         dpi_now = getattr(state, "dpi", 96) or 96
+        self.unsure = max(0, self.unsure - 1)
         if state:
+            if state.screen != self.screen and self.screen:
+                self.unsure = UNSURE_S
+                self.aside.clear()  # what was the other screen is now the one in use
             self.screen, self.screens = state.screen, state.screens
         self._observe(
             now, ctx, exe, s, pad, level,
@@ -1577,7 +1623,8 @@ class HeadlessController:
                     lines=self.signals.lines(False),
                     joint_summary=self.signals.joint_summary(False),
                     backlight=self.backlight_level(),
-                    backlight_read=self.backlight.level if self.backlight else None,
+                    backlight_read=self._backlight_read(),
+                    monitors=len(self.screens),
                     text_baseline=dict(
                         ready=self.signals.text_baseline.ready,
                         median_h=self.signals.text_baseline.median_height,
@@ -1590,6 +1637,7 @@ class HeadlessController:
                     amount=round(self.dimming.shown, 3), state=self.dimming.state, why=self.dimming.why, unknown=self.dimming.unknown,
                     lamp=getattr(self.dimmer, "lamp", False), screens=[round(self.dims[s].shown, 3) for s in self.screens if s in self.dims],
                     together=len(self.screens) > 1 and m.c["dim_by"] == "picture",
+                    resting=bool(getattr(self.dimmer, "frozen", False)),
                     refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),

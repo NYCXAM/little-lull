@@ -75,11 +75,12 @@ class Regions(unittest.TestCase):
         left=texture(1280,720,page,0,0,640,720)
         right=texture(1280,720,page,640,0,640,720)
         a,b,full=(analyze(t)[0] for t in (left,right,texture(1280,720,page)))
-        self.assertEqual(len(a),48)
+        self.assertEqual(len(a),49)
         self.assertAlmostEqual(a[1],240/255,places=2)
         self.assertAlmostEqual(a[46],32/255,delta=.03)
         self.assertAlmostEqual(b[46],240/255,delta=.03)
         self.assertEqual((a[47],full[46],full[47]),(.5,-1,1))
+        for v in (a,b,full):self.assertAlmostEqual(v[48],136/255,delta=.02)
         half=bytes(v//2 for v in page)
         dim=analyze(texture(1280,720,half,0,0,640,720,dim=500))[0]
         self.assertAlmostEqual(dim[46],a[46],delta=.02)

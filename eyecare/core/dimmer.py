@@ -19,12 +19,18 @@ PAGE,MONITOR=.5,.55  # what an unknown picture and an unknown monitor count as: 
 NEAR,NEAR_LAMP=.02,.05  # a goal this close to the last one is not worth a change; the lamp of a monitor is changed less often
 PREVIEW_S=4
 STAYS,STAYS_S=.01,12  # but a difference of this much that stays this long is
-LAMP,LAMP_S=.35,75  # a screen nobody uses changes only with the light of the room, by this much and in more than one reading
+# A level that was decided for a screen stays until there is a reason to decide again: a glance elsewhere or a click on
+# another window is none. A reason is: its picture as a whole changed by this much, the light of the room did, evening came, or
+# the same window has been in use for so long that small things (tiredness, the room) may count.
+CHANGED,FOLLOW_S=.08,20
+LAMP,LAMP_IDLE,LAMP_S=.25,.35,75  # a screen that nobody uses waits for more than one reading of the room
+STEADY_S=120
 FOCUS=1.5  # the window in use counts for this much more than its area says
 
 
 def whole(f):
     """The mean brightness of the screen, the same whichever window on it is in use."""
+    if f.whole>=0:return f.whole
     own=(f.p10+f.median+f.p90)/3
     return own if f.rest<0 else f.share*own+(1-f.share)*f.rest
 
@@ -96,8 +102,12 @@ class Dimming:
         self.preview=0
         self.need=None  # 0-1, what the target was decided from
         self.whole=None  # the picture it was decided for
-        self.open=0  # seconds a change on a screen that is not in use is still followed
+        self.whose=self.day=None  # the program in use then, and whether it was evening
         self.room_then,self.moved=None,0  # the light of the room then, and for how many seconds it has been another one
+        self.open=0  # seconds a change is still followed
+        self.app_now=None
+        self.steady=self.gone=0  # seconds the same window has been in use here; seconds without a picture
+        self.cause=""  # why the level was decided anew, "" while it is kept
         self.apart=0  # seconds the target has been a little off
         self.lamp=self.frozen=False  # the lamps of the monitors do it; they should be left alone for a while
 
@@ -124,25 +134,45 @@ class Dimming:
         self.last=page
         self.settle=max(0,self.settle-1)
 
-    def _kept(self,room):
-        """Nobody uses this screen: whether it stays as it is. Only a lamp switched on or off changes it."""
-        far=room is not None and self.room_then is not None and abs(room-self.room_then)>LAMP
-        self.moved=self.moved+1 if far else 0
-        return self.need is not None and self.moved<LAMP_S
+    def _reason(self,whole,app,used,room,day):
+        """Why the level has to be decided anew, "" to keep it."""
+        self.steady=self.steady+1 if used and app==self.app_now else 0
+        self.app_now=app
+        self.gone=0 if whole is not None else self.gone+1
+        far=0 if room is None or self.room_then is None else abs(room-self.room_then)
+        self.moved=self.moved+1 if far>LAMP_IDLE else 0
+        why=("first" if self.need is None else "picture" if whole is not None and (self.whole is None or abs(whole-self.whole)>=CHANGED)
+             else "evening" if used and day!=self.day
+             else "room" if used and far>LAMP or self.moved>=LAMP_S else "")
+        if why:self.open,self.cause=FOLLOW_S,why
+        elif used and self.gone>=BLIND_S and app!=self.whose:
+            self.parts=[]
+            return "nothing to see"
+        elif self.open and (whole is not None or self.cause in ("room","first")):self.open-=1  # never on without a look at it
+        else:return "" if self.open else "long in use" if self.steady>=STEADY_S and whole is not None else ""
+        return self.cause
 
-    def tick(self,c,*,hold="",page=None,app=None,small=False,idle=False,**seen):
+    def tick(self,c,*,hold="",page=None,app=None,small=False,whole=None,used=True,keep=False,**seen):
         """Once a second. `page` is the brightness shown, or the parts of it: a bright half asks for its share of dimming whatever
         is beside it, though the average of both may ask for none. `app` is what `page` was read from; a `small` window, such as our own widget, says little about
-        the light of the screen, and what was there before it still counts. `idle`: another screen is in use and nothing
-        changed on this one, so neither does its light. `hold` names what forbids dimming at the
+        the light of the screen, and what was there before it still counts. `keep`: a level that
+        was decided stays without a reason to change it, and `whole` is the brightness of all of the screen, None without a
+        reading that is surely from it; `used`: it is the screen in use. `hold` names what forbids dimming at the
         moment; afterwards the light goes down again from full."""
         glide,most=self.glide,min(DIM_MAX,c["dim_max"])/100
         room=seen.get("room")
         if room is not None and self.room is not None and abs(room-self.room)>.25:glide.sudden=True
         self.room=room
-        kept=idle and hold!="off" and self._kept(room)
-        if not idle or not kept:self.room_then,self.moved=room,0
-        if not small and not kept:self._look(page if isinstance(page,list) else [] if page is None else [(1.,page)],app)
+        day=seen["night"],seen["dark"]
+        why=self._reason(whole,app,used,room,day) if keep and hold!="off" else "always"
+        kept=not why
+        if not small and not kept:
+            parts=page if isinstance(page,list) else [] if page is None else [(1.,page)]
+            self._look(parts,app)
+            if parts and self.open and abs(sum(s*v for s,v in parts)-self.page)>.03:self.open=max(self.open,2)  # not there yet
+        if not kept:
+            self.cause,self.whose,self.day,self.room_then,self.moved=why,app,day,room,0
+            if whole is not None:self.whole=whole
         self.unknown=[k for k,v in (("page",self.page),("monitor",seen.get("monitor"))) if v is None]
         need,causes=0.,{}
         for share,value in self.parts or [(1.,None)]:
@@ -164,6 +194,7 @@ class Dimming:
         if hold:
             glide.at=glide.speed=0.
             glide.sudden=hold!="off"
+            if self.frozen:self.need=self.target=0.  # the way back down would be one more
         else:glide.step(self.target)
         self.shown=most if self.preview else glide.at
         self.preview=max(0,self.preview-1)

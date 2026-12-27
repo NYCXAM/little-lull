@@ -95,6 +95,7 @@ test("what the dimmed screen is said to do", () => {
   for (const other of [...[["night"], ["room"], ["room", "tired"]].map((why) => ({ why })), ...["off", "paused", "app", "full", "idle", "soon"].map((state) => ({ state })), { problem: "filter" }, { problem: "failed" }])
     assert.ok(!HAN.test(dimLine({ ...dim, ...other })), JSON.stringify(other));
   assert.ok(!HAN.test(dimGuess({ state: "idle", unknown: ["page", "monitor"] })));
+  assert.ok(/few hours/.test(dimGuess({ state: "on", resting: true })) && !HAN.test(dimGuess({ state: "on", resting: true })));
   assert.ok(/software/.test(dimGuess({ state: "off", refused: true })) && !HAN.test(dimGuess({ state: "on", unknown: ["page"], refused: true })));
   assert.equal(dimEach({ state: "on", screens: [0.12, 0], problem: "" }), " (main screen 12%, second screen 0%)");
   assert.match(dimGuess({ state: "on", together: true }), /^Dimmed by software, all/);

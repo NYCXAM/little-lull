@@ -1765,7 +1765,7 @@ function renderSettingsView(state) {
             ${stepField("visual_percent", "画面对计时的影响", c.visual_percent ?? 100, 0, 150, 10, "%")}
           </div>
           <div class="form-row">
-            <div><div>屏幕亮度</div><div class="scene-sub">${mac ? "Mac 版读不到屏幕亮度，保持未知，可以自己选一档" : state.signals.backlight_read != null ? `读到当前屏幕是 ${Math.round(state.signals.backlight_read * 100)}%` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
+            <div><div>屏幕亮度</div><div class="scene-sub">${mac ? "Mac 版读不到屏幕亮度，保持未知，可以自己选一档" : state.signals.backlight_read != null ? `读到${state.signals.monitors > 1 ? "主屏" : "当前屏幕"}是 ${Math.round(state.signals.backlight_read * 100)}%${state.signals.monitors > 1 ? "。其他屏幕按同样亮来算，请把它们调到看起来差不多亮" : ""}` : "这块屏幕读不到亮度，可以自己选一档"}</div></div>
             <select id="cfg-backlight">${[[ "auto", mac ? "保持未知" : "自动读取"], ["low", "偏暗"], ["mid", "适中"], ["high", "偏亮"]].map(([v, n]) => `<option value="${v}" ${(c.backlight || "auto") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>
           ${checkField("capture_games", "玩游戏时也分析画面", Boolean(c.capture_games))}
@@ -1777,7 +1777,7 @@ function renderSettingsView(state) {
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
           ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
           ${mac ? "" : `<div class="form-row">
-            <div><div>调暗方式</div><div class="scene-sub">软件调光只能让所有显示器一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，每台显示器按自己的画面分开调，但要每台都支持</div></div>
+            <div><div>调暗方式</div><div class="scene-sub">软件调光只能让所有显示器一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，每台显示器按自己的画面分开调，但要每台都支持。有的显示器可能会把每次调节写进存储，写多了会损耗，所以每天调的次数有上限</div></div>
             <select id="cfg-dim_by">${[["picture", "软件调光"], ["lamp", "屏幕调光"]].map(([v, n]) => `<option value="${v}" ${(c.dim_by || "picture") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>`}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>

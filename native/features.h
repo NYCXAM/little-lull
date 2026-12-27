@@ -208,18 +208,21 @@ void main(uint3 id:SV_DispatchThreadID){
                 ? static_cast<unsigned char>(min(3,runs[x]+1)) : 0;
         }
         d.ctx->Unmap(stage.get(),0);
-        double rest=-1;
+        double rest=-1,all=0; // `all` is the whole screen, the same whichever window on it is in front
+        if(!shared)for(float v:means)all+=v/N;
         if(shared){
             check_hresult(d.ctx->Map(around.get(),0,D3D11_MAP_READ,0,&map));
             double sum=0;int count=0;
             for(int x=0;x<N;x++){
+                double patch=0;
+                for(int y=0;y<rows;y++)patch+=((float*)((BYTE*)map.pData+y*map.RowPitch))[4*x]/rows;
+                all+=patch/N;
                 const UINT cx=(2*(x%12)+1)*(width-128)/24+64,cy=(2*(x/12)+1)*(screenHeight-96)/16+48;
                 if(cx>=area.x&&cx<area.x+area.w&&cy>=area.y&&cy<area.y+area.h)continue;
-                for(int y=0;y<rows;y++)sum+=((float*)((BYTE*)map.pData+y*map.RowPitch))[4*x];
-                count++;
+                sum+=patch;count++;
             }
             d.ctx->Unmap(around.get(),0);
-            if(count)rest=sum/count/rows;
+            if(count)rest=sum/count;
         }
         // Widely spaced lines may only fit once in a 96-row patch. Require
         // corroboration vertically, so subtitles and single toolbars don't qualify.
@@ -270,7 +273,7 @@ void main(uint3 id:SV_DispatchThreadID){
                 printf(" %.3f",sqrt(max(0.,sq/N-sum*sum/N/N)));
             };
             spread(textual);spread(unsorted);spread(sats);spread(spans);
-            printf(" %.4f %.4f",rest,share);
+            printf(" %.4f %.4f %.4f",rest,share,all);
             signature=current;
             putchar('\n');
             have=true;

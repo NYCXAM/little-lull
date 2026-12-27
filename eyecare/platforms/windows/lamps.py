@@ -17,10 +17,12 @@ LAMP=0x10  # the VCP code for brightness
 GAMMA=2.2
 FLOOR=.2  # the light left at setting 0, as a share of the most: monitors do not go out. A usual value, not measured
 GAP_S=.25  # between two changes; one takes about .06 s
-STEP,WIDE=2,4  # of 100
-# Some monitors may keep every change in a memory that wears out (said, never shown). So changes are not wasted: this many
-# in reserve and this many more an hour. Wider steps when it runs low, then no new goals for a while.
-RESERVE,PER_HOUR,LOW,EMPTY=400,600,200,80
+STEP,WIDE=5,10  # of 100
+# Some monitors may keep every change in a memory that wears out (said of old ones, nobody publishes a number). So each monitor
+# has this many changes in reserve and gets this many more an hour, 72 a day, also across restarts: never more than 192 in one
+# day, 26,000 a year. Wider steps when it runs low, then no new goals for a while.
+RESERVE,PER_HOUR,LOW,EMPTY=120,3,40,15
+RESTED=25  # as many again, and it goes on
 
 
 def light(setting):
@@ -96,21 +98,29 @@ class Cable:
 
 class Lamps:
     """Used by the thread of the dimmer only. `on` while the lamps are the way chosen."""
-    def __init__(self,cable=None,path=None,clock=time.monotonic,sleep=time.sleep):
-        self.cable,self.path,self.clock,self.sleep=cable,path or DATA/"backlight.json",clock,sleep
+    def __init__(self,cable=None,path=None,clock=time.monotonic,sleep=time.sleep,wall=time.time):
+        self.cable,self.path,self.clock,self.sleep,self.wall=cable,path or DATA/"backlight.json",clock,sleep,wall
         self.on=False
         self.now={}  # name: [screen, handle, own setting, highest, setting now]
         self.bad=set()  # said yes and did nothing
         self.owed=self._read()  # name: own setting, for monitors not put back yet
         self.wrote=-1e9
-        self.reserve,self.counted=float(RESERVE),clock()
-        self.frozen=False
+        self.heard=set()  # listened already, no need to try again
+        self.spent=self._read_spent()  # name: [changes in reserve, when that was]
+        self.frozen=set()  # screens to be left alone for a while
 
     def _read(self):
         try:
             data=json.loads(self.path.read_text(encoding="utf-8"))
             return {k:v for k,v in data.items() if isinstance(v,int) and 0<=v<=65535}
         except (OSError,ValueError,AttributeError):
+            return {}
+
+    def _read_spent(self):
+        try:
+            data=json.loads(self.path.with_name("backlight-changes.json").read_text(encoding="utf-8"))
+            return {k:[float(n),float(at)] for k,(n,at) in data.items() if 0<=n<=RESERVE}
+        except (OSError,ValueError,AttributeError,TypeError):
             return {}
 
     def _note(self):
@@ -121,14 +131,20 @@ class Lamps:
             temp.replace(self.path)
         else:self.path.unlink(missing_ok=True)
 
-    def _count(self,spent=0):
-        t=self.clock()
-        self.reserve=min(RESERVE,self.reserve+(t-self.counted)*PER_HOUR/3600)-spent
-        self.counted=t
-        self.frozen=self.reserve<(LOW if self.frozen else EMPTY)
+    def count(self,name,screen,spent=0):
+        """Returns the changes this monitor has left."""
+        t=self.wall()
+        left,at=self.spent.get(name,(RESERVE,t))
+        left=max(0.,min(RESERVE,left+max(0.,t-at)*PER_HOUR/3600)-spent)
+        self.spent[name]=[left,t]
+        (self.frozen.add if left<(RESTED if screen in self.frozen else EMPTY) else self.frozen.discard)(screen)
+        if spent:
+            try:self.path.with_name("backlight-changes.json").write_text(json.dumps(self.spent),encoding="utf-8")
+            except OSError:pass
+        return left
 
-    def _put(self,m,value):
-        self._count(1)
+    def _put(self,name,m,value):
+        self.count(name,m[0],1)
         if self.cable.put(m[1],value):m[4]=value
         self.wrote=self.clock()
 
@@ -148,12 +164,14 @@ class Lamps:
                     now[name]=[screen,handle,got[0],got[1],got[0]]
                 self.owed|={name:m[2] for name,m in now.items()}
                 self._note()
-                for m in now.values():  # does it really listen?
-                    self._put(m,m[2]-1)
-                self.sleep(.15)
-                for name,m in now.items():
+                new={name:m for name,m in now.items() if name not in self.heard}
+                for name,m in new.items():  # does it really listen?
+                    self._put(name,m,m[2]-1)
+                if new:self.sleep(.15)
+                for name,m in new.items():
                     got=self.cable.get(m[1])
                     if not got or got[0]!=m[2]-1:self.bad.add(name)
+                    else:self.heard.add(name)
                 self.now=now
                 for m in now.values():held[m[0]]=m[2]/m[3]
         except OSError:
@@ -181,14 +199,17 @@ class Lamps:
         more to come, so be exact; True or the screens this is true of."""
         rest=1.
         early=self.clock()-self.wrote<GAP_S
-        step=STEP if self.reserve>LOW else WIDE
-        for m in self.now.values():
+        for name,m in self.now.items():
+            reserve=self.count(name,m[0])
+            step=STEP if reserve>LOW else WIDE
             setting,left=split(m[2]/m[3],_of(amount,m[0]))
             rest=min(rest,left)
             value=round(setting*m[3])
             done=last if isinstance(last,bool) else m[0] in last
+            if value<m[4] and reserve<1:continue  # brighter is always possible
+            if done and value!=m[2] and abs(value-m[4])<=1:continue  # nobody sees it
             if value!=m[4] and (done or not early and abs(value-m[4])>=step*m[3]/100):
-                with bus:self._put(m,value)
+                with bus:self._put(name,m,value)
         return rest if self.now else 0.
 
     def back(self):
@@ -201,10 +222,13 @@ class Lamps:
                     for name,own in list(self.owed.items()):
                         screen,handle=seen.get(name,(None,None))
                         if handle is None:continue
-                        for _ in range(3):
-                            self.cable.put(handle,own)
-                            self.sleep(.08)
-                            got=self.cable.get(handle)
+                        for n in range(4):
+                            got=self.cable.get(handle)  # it may be there already
+                            if n<3 and not(got and got[0]==own):
+                                self.count(name,screen,1)
+                                self.cable.put(handle,own)
+                                self.sleep(.08)
+                                got=self.cable.get(handle)
                             if got and got[0]==own:
                                 del self.owed[name]
                                 held.pop(screen,None)
