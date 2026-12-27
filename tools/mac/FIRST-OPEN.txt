@@ -2,15 +2,18 @@
 ========================================
 
 1. 把「歇一会.app」拖进旁边的「应用程序」（Applications）文件夹。
-   不要直接从磁盘映像（DMG）或「下载」文件夹里运行，否则软件无法自动更新。
+   请不要直接从磁盘映像（DMG）或「下载」文件夹里打开，否则无法使用软件内自动更新。
 
-2. 从「应用程序」里双击打开「歇一会」。
-   因为本软件没有加入 Apple 开发者计划（未经 Apple 公证），第一次打开时 macOS 会提示无法验证开发者并阻止打开。这不是病毒，点「完成」（或「好」）关闭提示即可。
+2. 从「应用程序」里双击打开「歇一会.app」。
+   因为这是一个个人开源项目，没有加入 Apple 开发者计划（未经 Apple 公证），macOS 会拦下第一次打开，提示 Apple 无法验证「歇一会.app」不包含恶意软件（英文系统显示 “歇一会.app” Not Opened）。
+   → 请点下面的「完成」（Done），千万不要点蓝色的「移到废纸篓」（Move to Trash）。
 
-3. 打开「系统设置 → 隐私与安全性」，向下滚动到「安全性」一栏，会看到关于「歇一会」的提示，点「仍要打开」，再输入你的电脑登录密码（或使用触控 ID）确认。
-   （这个按钮通常只保留约一小时；如果没看到，再从「应用程序」里尝试打开一次就会重新出现。）
+3. 打开「系统设置 → 隐私与安全性」（System Settings → Privacy & Security），向下滚动到「安全性」（Security）一栏，在关于「歇一会.app」的提示旁边点「仍要打开」（Open Anyway）。
+   （这个按钮通常只保留约一小时；如果没看到，再从「应用程序」里双击打开一次就会重新出现。）
 
-4. 以后每次打开都不会再拦截。录屏和摄像头权限默认都不请求，只有在你主动打开「屏幕分析」或「摄像头」时才会询问。
+4. 系统会再次弹出确认框（Open “歇一会.app”?）：同样不要点蓝色的「移到废纸篓」（Move to Trash），请点中间的「仍要打开」（Open Anyway），再按提示使用触控 ID 或输入管理员密码确认。
+
+5. 通过这一次确认后，以后每次打开都不会再被拦截。录屏和摄像头权限默认都不会请求，只有在你主动打开「屏幕分析」或「摄像头」时才会询问。
 
 ----------------------------------------
 
@@ -20,10 +23,13 @@ Little Lull — First Open Guide
 1. Drag “歇一会.app” into the “Applications” folder next to it.
    Do not run it directly from the disk image (DMG) or Downloads, or in-app updates will not work.
 
-2. Open the app from Applications.
-   Because this app is not enrolled in the Apple Developer Program (not notarised by Apple), macOS will block it the first time and say Apple could not verify it. Click “Done” (or “OK”) to dismiss the alert.
+2. Open “歇一会.app” from Applications.
+   Because this is a personal open-source project not enrolled in the Apple Developer Program (not notarised by Apple), macOS will block the first launch with “歇一会.app” Not Opened (“Apple could not verify ‘歇一会.app’ is free of malware…”).
+   → Click “Done” at the bottom. Do NOT click the blue “Move to Trash” button.
 
-3. Open System Settings → Privacy & Security, scroll down to the Security section, click “Open Anyway” next to the message about the app, and confirm with your Mac password or Touch ID.
-   (The “Open Anyway” button stays for about an hour. If you do not see it, try opening the app from Applications once more.)
+3. Open System Settings → Privacy & Security, scroll down to the Security section, and click “Open Anyway” next to the message about “歇一会.app”.
+   (This button stays for about an hour. If you do not see it, try opening the app from Applications once more.)
 
-4. After this one-time approval, the app opens normally. Screen Recording and Camera permissions are never requested until you turn those features on yourself.
+4. macOS will show a second confirmation dialog (“Open ‘歇一会.app’?”). Again, do NOT click “Move to Trash” — click “Open Anyway”, then approve with Touch ID or an administrator password.
+
+5. After this one-time approval, the app opens normally. Screen Recording and Camera permissions are never requested until you turn those features on yourself.
