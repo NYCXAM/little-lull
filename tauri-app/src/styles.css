@@ -595,6 +595,11 @@ body[data-tone="dark"] .scene-tile { border-radius: 50%; border: 1px solid var(-
 
 .scene-title { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .scene-sub { font-size: 12px; color: var(--muted); }
+.dim-ways { display: grid; gap: 10px; margin: 10px 0; line-height: 1.6; }
+.dim-ways > div { padding-left: 10px; border-left: 2px solid var(--line); }
+.dim-ways dt { font-weight: 600; color: var(--ink); }
+.dim-ways dd { margin: 0; }
+.dim-ways dd + dd { margin-top: 4px; }
 
 .signals-grid {
   flex: 1 0 auto;
