@@ -222,6 +222,9 @@ test("pages in English", opts, async (t) => {
   await t.test("tour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?tour=0&lang=zh");
+    // The card slides in first; a click on the way there would land beside the button
+    const at = `JSON.stringify(document.querySelector('.tour [data-lang="en"]').getBoundingClientRect())`;
+    for (let i = 0, was = ""; i < 50 && was !== (was = await page.run(at)); i++) await sleep(150);
     await page.click('.tour [data-lang="en"]');
     // It loads the page anew, which takes longer while the other tests run
     for (let i = 0; i < 50 && !(await page.run(`document.documentElement.lang === "en" && Boolean(document.querySelector(".tour"))`).catch(() => false)); i++) await sleep(100);
