@@ -18,10 +18,10 @@ import time
 from urllib.parse import urlparse
 
 from eyecare.core.beside import Beside, mix, mix_frames, share
-from eyecare.core.camera import CAL, ONCE, AppEyes, Camera, border, for_lens
+from eyecare.core.camera import CAL, ONCE, SCREEN, AppEyes, Camera, border, for_lens
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
-from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of
+from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of, whole
 from eyecare.core.engine import APP_OFF
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
@@ -55,6 +55,7 @@ SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell",
 OWN_EXE = "adaptive-eye-care.exe"
 SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
+CHANGED = .08  # the mean brightness of a screen nobody uses has to change by this much to be followed
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 # Why an activity was recognised
 WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
@@ -166,6 +167,7 @@ class HeadlessController:
         self.dims = {None: self.dimming}  # by screen; None stands for all of them, when they can only be dimmed together
         self.dim_exe = {}  # screen: (program, whether it is a game or fills the screen), as last seen there
         self.screen, self.screens = 0, ()
+        self.shows = {}  # screen: how bright its picture was when it was last read
         self.camera = Camera()
         # Whether the user still has to say if the camera may open this time: "ask", "no" once refused, "" when it may.
         self.camera_answer = "ask" if c["camera"] and not c["camera_auto"] else ""
@@ -486,6 +488,24 @@ class HeadlessController:
         """The screen without the window in front, None unless there are exactly two."""
         return next((s for s in self.screens if s != self.screen), None) if len(self.screens) == 2 else None
 
+    def _glow(self):
+        """The light of all screens together, as at the calibration, when all of them turn white. It must not depend on which
+        one is in use: the room would seem to change with every click. None with a single one. The main one counts twice, as
+        the camera stands on it."""
+        beside = self._beside()
+        for screen, f in ((self.screen, self.signals.cached), (beside, self.aside.cached if self.aside_part else None)):
+            if f and screen in self.screens:
+                self.shows[screen] = whole(f)
+        if len(self.screens) < 2:
+            return None
+        light = weight = 0.
+        for i, screen in enumerate(self.screens):
+            level, w = self.backlight_level(screen), 1 if i else 2
+            shown = self.dims.get(screen, self.dimming).shown
+            light += w * self.shows.get(screen, SCREEN) * (1 if level is None else level) * (1 - shown)
+            weight += w
+        return light / weight
+
     def _light(self, beside=False):
         """The monitor setting as it reaches the eyes, None when unknown. Of the screen in use, or the one beside it."""
         screen = self._beside() if beside else self.screen
@@ -533,8 +553,17 @@ class HeadlessController:
             here, side = parts_of(self.signals.cached), parts_of(self.aside.cached) if part else []
             for s, d in self.dims.items():
                 page, fresh = (here, not small) if s == self.screen else (side, bool(side))
+                f = self.signals.cached if s == self.screen else self.aside.cached if part else None
+                now_shows = whole(f) if f else None
+                # One that is not in use stays as it is unless its own picture changed, which is then followed for a while.
+                if s == self.screen or now_shows is not None and (d.whole is None or abs(now_shows - d.whole) >= CHANGED):
+                    d.open = 0 if s == self.screen else 10
+                    if now_shows is not None and not (s == self.screen and small):
+                        d.whole = now_shows
+                idle = s != self.screen and not d.open
+                d.open = max(0, d.open - 1)
                 app, busy = self.dim_exe.get(s, ("", False))
-                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, monitor=self.backlight_level(s), **seen)
+                each[s] = d.tick(c, hold=held(app, busy), page=page, app=app, small=not fresh, idle=idle, monitor=self.backlight_level(s), **seen)
             self.dimming = self.dims[beside if part == 1 and beside else self.screen]
             if self.dimmer:
                 self.dimmer.set(self.dimming.shown, pointer=not full, lamp=True, each=each)
@@ -578,7 +607,7 @@ class HeadlessController:
         frame = self._in_view()[1] if self.aside_part else self.signals.cached
         cam.tick(
             c, time.monotonic(), active=active, page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None,
-            monitor=self.backlight_level(), dimmed=self.dimming.shown,
+            monitor=self.backlight_level(), dimmed=self.dimming.shown, glow=self._glow(),
             text=frame.height if frame and frame.text >= .12 and not self.aside_part else None, dpi=getattr(state, "pitch", 0) or 0)
         if c["camera_apps"] and cam.second and exe and exe != OWN_EXE and ctx in ELIGIBLE | GAMES | {"video", "busy"} and not self._off(exe, "watch"):
             self.app_eyes.add(exe, *cam.second)

@@ -695,6 +695,47 @@ class InTheApp(unittest.TestCase):
         back = look(1, "code.exe", .95, 1).kwargs["each"]
         self.assertAlmostEqual(back[1], first[1], delta=.01)
 
+    def test_the_main_screen_stays_put_while_the_other_is_in_use(self):
+        # Max, 2026-12-26: 9 % on the main screen, then 0 % and 13 % after a click on the second one, with nothing changed on it
+        look, cam = self.two(), self.ctrl.camera
+        cam.lit = lambda: .8
+        first = look(1, "claude.exe", .95).kwargs["each"][1]
+        self.assertGreater(first, .1)
+        seen = set()
+        for room, eyes in ((1., .1), (.6, .9), (.9, .2), (None, 0.), (.7, 1.)):
+            cam.lit, cam.strain = (lambda room=room: room), (lambda eyes=eyes: (eyes, 1.))
+            for part, page in ((0., None), (1., .95), (.5, .93), (0., None)):  # where the head seems to point
+                self.ctrl._look_aside = lambda *a, p=part, f=page: self.aside(p, f)
+                seen.add(round(look(2, "chrome.exe", .05, 8).kwargs["each"][1], 4))
+        self.assertEqual(seen, {round(first, 4)})
+        self.ctrl._look_aside = lambda *a: self.aside(1., .3)  # a page changed on it, and the user looks at it
+        self.assertLess(look(2, "chrome.exe", .05, 60).kwargs["each"][1], first - .05)
+
+    def aside(self, part, page):
+        c = self.ctrl
+        c.aside_part, c.aside_exe, c.aside.cached = part, "claude.exe" if part else "", None if page is None else Beside.f(page)
+
+    def test_the_light_of_the_room_goes_out_for_both(self):
+        look, cam = self.two(), self.ctrl.camera
+        cam.lit = lambda: 1.
+        first = look(1, "claude.exe", .95).kwargs["each"][1]
+        cam.lit = lambda: 0.
+        self.assertEqual(look(2, "chrome.exe", .05, 60).kwargs["each"][1], first)  # one reading may be wrong
+        self.assertGreater(look(2, "chrome.exe", .05, 60).kwargs["each"][1], first + .1)
+
+    def test_the_room_does_not_change_with_the_screen_in_use(self):
+        look, c = self.two(), self.ctrl
+        look(1, "claude.exe", .95)
+        main = c._glow()
+        look(2, "chrome.exe", .05)
+        both = c._glow()
+        look(1, "claude.exe", .95)
+        self.assertAlmostEqual(c._glow(), both, delta=.01)
+        self.assertLess(both, main)  # now the dark page on the second one is known
+        for screen, exe, page in ((2, "chrome.exe", .05), (1, "claude.exe", .95)) * 2:
+            look(screen, exe, page, 5)
+            self.assertAlmostEqual(c._glow(), both, delta=.01)
+
     def test_a_game_on_one_screen_stays_bright(self):
         look = self.two()
         game = self.ctrl.live.c["apps"]["fps"][0].casefold()

@@ -177,8 +177,9 @@ class Camera:
         """The light is off. Waits a moment, so that a hand before the lens is not a night."""
         return self.dark_s >= 6
 
-    def tick(self, c, mono, *, active, page=None, monitor=None, dimmed=0., text=None, dpi=0):
-        """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one."""
+    def tick(self, c, mono, *, active, page=None, monitor=None, dimmed=0., glow=None, text=None, dpi=0):
+        """Once a second. `text` is the height of a line on the screen in pixels, `dpi` the screen's real one.
+        `page`, `monitor` and `dimmed` are of the screen that is looked at, `glow` is the light of all of them together."""
         self.t += 1
         self.testing = max(0, self.testing - 1)
         if self.tip and self.t - self.tip["t"] >= (ONCE_S if self.tip["kind"] in ONCE else TIP_S):
@@ -202,7 +203,7 @@ class Camera:
                 self.cm = r["cm"] if self.cm is None else self.cm + .3 * (r["cm"] - self.cm)
                 (self.first if len(self.first) < 240 else self.last).append(r["cm"])
         shining = (SCREEN if page is None else page) * (1 if monitor is None else monitor) * (1 - dimmed)
-        self._light(r, cal, shining, monitor)
+        self._light(r, cal, shining if glow is None else glow, monitor)
         self.parts = self._parts(shining, cal) if here else {}
         r["blinks"] = r["eyes"] = 0  # counted; the same report may be looked at again
         r["room"], r["pan"], r["person"] = None, False, None
@@ -262,7 +263,7 @@ class Camera:
 
     def _light(self, r, cal, shining, monitor):
         if r["room"] is not None and cal.get("white", 0) > cal.get("black", 0):
-            # Take away what this screen itself throws into the room, then compare with the calibration.
+            # Take away what the screens themselves throw into the room, then compare with the calibration.
             screen = (cal["white"] - cal["black"]) * shining / max(.1, cal.get("level", 1) if monitor is not None else 1)
             part = max(0., r["room"] - screen) / max(1., min(LIT, cal["black"]))
             level = unit((part - .15) / .6)

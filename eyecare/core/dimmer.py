@@ -19,7 +19,14 @@ PAGE,MONITOR=.5,.55  # what an unknown picture and an unknown monitor count as: 
 NEAR,NEAR_LAMP=.02,.05  # a goal this close to the last one is not worth a change; the lamp of a monitor is changed less often
 PREVIEW_S=4
 STAYS,STAYS_S=.01,12  # but a difference of this much that stays this long is
+LAMP,LAMP_S=.35,75  # a screen nobody uses changes only with the light of the room, by this much and in more than one reading
 FOCUS=1.5  # the window in use counts for this much more than its area says
+
+
+def whole(f):
+    """The mean brightness of the screen, the same whichever window on it is in use."""
+    own=(f.p10+f.median+f.p90)/3
+    return own if f.rest<0 else f.share*own+(1-f.share)*f.rest
 
 
 def parts_of(f,share=1.):
@@ -87,6 +94,10 @@ class Dimming:
         self.why=[]
         self.unknown=[]  # what had to be guessed: page, monitor
         self.preview=0
+        self.need=None  # 0-1, what the target was decided from
+        self.whole=None  # the picture it was decided for
+        self.open=0  # seconds a change on a screen that is not in use is still followed
+        self.room_then,self.moved=None,0  # the light of the room then, and for how many seconds it has been another one
         self.apart=0  # seconds the target has been a little off
         self.lamp=self.frozen=False  # the lamps of the monitors do it; they should be left alone for a while
 
@@ -113,16 +124,25 @@ class Dimming:
         self.last=page
         self.settle=max(0,self.settle-1)
 
-    def tick(self,c,*,hold="",page=None,app=None,small=False,**seen):
+    def _kept(self,room):
+        """Nobody uses this screen: whether it stays as it is. Only a lamp switched on or off changes it."""
+        far=room is not None and self.room_then is not None and abs(room-self.room_then)>LAMP
+        self.moved=self.moved+1 if far else 0
+        return self.need is not None and self.moved<LAMP_S
+
+    def tick(self,c,*,hold="",page=None,app=None,small=False,idle=False,**seen):
         """Once a second. `page` is the brightness shown, or the parts of it: a bright half asks for its share of dimming whatever
         is beside it, though the average of both may ask for none. `app` is what `page` was read from; a `small` window, such as our own widget, says little about
-        the light of the screen, and what was there before it still counts. `hold` names what forbids dimming at the
+        the light of the screen, and what was there before it still counts. `idle`: another screen is in use and nothing
+        changed on this one, so neither does its light. `hold` names what forbids dimming at the
         moment; afterwards the light goes down again from full."""
         glide,most=self.glide,min(DIM_MAX,c["dim_max"])/100
         room=seen.get("room")
         if room is not None and self.room is not None and abs(room-self.room)>.25:glide.sudden=True
         self.room=room
-        if not small:self._look(page if isinstance(page,list) else [] if page is None else [(1.,page)],app)
+        kept=idle and hold!="off" and self._kept(room)
+        if not idle or not kept:self.room_then,self.moved=room,0
+        if not small and not kept:self._look(page if isinstance(page,list) else [] if page is None else [(1.,page)],app)
         self.unknown=[k for k,v in (("page",self.page),("monitor",seen.get("monitor"))) if v is None]
         need,causes=0.,{}
         for share,value in self.parts or [(1.,None)]:
@@ -130,13 +150,15 @@ class Dimming:
             need+=share*more
             causes={k:max(v,causes.get(k,0)) for k,v in why.items()}
         if hold=="off":need,causes=0.,{}
+        if kept:need,causes=self.need,dict.fromkeys(self.why,1)
         far=abs(need*most-self.target)
         # From nothing the first step is a small one: otherwise the same page would be dimmed or not by what was seen before it.
         near=NEAR_LAMP if self.lamp and self.target else NEAR
         self.apart=self.apart+1 if far>STAYS else 0
         if hold=="off" or (need<=0 or not self.frozen) and (far>near or self.apart>=STAYS_S or far and (need<=0 or need>=1)):
             self.target,self.apart=need*most,0
-        self.target=min(self.target,most)
+        self.target=self.need*most if kept else min(self.target,most)
+        if not kept:self.need=None if hold=="off" else self.target/most
         self.why=[k for k,v in causes.items() if v>0]
         glide.at=min(glide.at,most)  # the user turned it down
         if hold:
