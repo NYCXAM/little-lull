@@ -57,6 +57,20 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     }
   });
 
+  await t.test("the words on the widget stay clear of the bars behind them, in any theme and language", async () => {
+    const page = await browser.page(1440, 860);
+    for (const lang of ["en", "zh"])
+      for (let theme = 0; theme < 11; theme++) {
+        await page.open(`${lang}/?theme=${theme}`);
+        const [end, start, long, max] = await page.run(`(() => {
+          const at = (slot) => document.querySelector("#piece [data-slot=" + slot + "]"), words = at("meta");
+          return [words.getBoundingClientRect().right, at("sbars")?.getBoundingClientRect().left ?? null, words.getComputedTextLength(), Number(at("strain").dataset.max)];
+        })()`);
+        if (theme === 3) assert.ok(long <= max, `${lang} ${theme}: ${long} wide, there is room for ${max}`); // the turntable has its needle instead
+        else assert.ok(start - end > 0, `${lang} ${theme}: words end at ${end}, bars start at ${start}`);
+      }
+  });
+
   await t.test("the desk piece shows every card to its end, in English too", async () => {
     const page = await browser.page(1280, 640);
     await page.open("en/?theme=1"); // the balloon is the tallest

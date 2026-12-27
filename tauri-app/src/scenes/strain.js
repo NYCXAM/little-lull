@@ -9,7 +9,7 @@ const SIZE = 13.5;
 const BARS = 20; // their width, with the gap to the words
 const REST = 0.26; // a bar that is not reached yet
 const lit = (d) => (d.paused || d.resting || d.idle ? 0 : paceLevel(d.speed) + 1);
-/** Wide enough for the first picture; the real width is measured once it is on the page. */
+/** About how wide the words are, for a drawing that is not on show; on the page they are measured. */
 const guess = (text) => [...text].reduce((w, c) => w + (c > "\u2e80" ? SIZE : c === " " ? 3.7 : 7.4), 0);
 const place = (x, y, max, long) => {
   const k = Math.min(1, max / (long + BARS));
@@ -21,7 +21,7 @@ const strainTitle = (d) => (lit(d) ? ["用眼强度", strainName(d), d.when].fil
 
 /** The line of words with the bars behind it. `max` is the room there is; without `bars` a drawing shows the strain itself; `edge` outlines bars that end up on a pale ground. */
 export function strainLine(d, x, y, fill, { max = 144, bars = true, edge = "" } = {}) {
-  const at = place(x, y, max, guess(d.meta));
+  const at = place(x, y, max, guess(t(d.meta)));
   return `<g data-slot="strain" data-x="${x}" data-y="${y}" data-max="${max}" fill="${fill}"><title data-slot="stitle">${strainTitle(d)}</title>
     <text class="w-meta" data-slot="meta" x="${bars && lit(d) ? at.words : x}" y="${y}" text-anchor="middle" font-size="${at.size}" font-weight="600">${d.meta}</text>
     ${bars ? `<g class="w-strain" data-slot="sbars" transform="${at.bars}" ${edge ? `stroke="${edge}" stroke-width="2.4" paint-order="stroke"` : ""} ${lit(d) ? "" : `display="none"`}>${[5, 8.5, 12].map((h, i) => `<rect x="${(i * 5.1).toFixed(1)}" y="${-h}" width="3.9" height="${h}" rx="1.1" opacity="${i < lit(d) ? 1 : REST}"/>`).join("")}</g>` : ""}</g>`;
@@ -37,7 +37,8 @@ export function patchStrain(svg, d) {
   const title = t(strainTitle(d));
   if (q("stitle").textContent !== title) q("stitle").textContent = title;
   set(words, "font-size", SIZE);
-  const long = words.getComputedTextLength(); // 0 where the words are left out
+  // 0 where the words are left out. Behind another tab nothing can be measured
+  const long = words.getComputedTextLength() || (svg.getClientRects().length ? 0 : guess(words.textContent));
   if (!bars || !lit(d)) {
     if (long) set(words, "font-size", (SIZE * Math.min(1, max / long)).toFixed(2));
     set(words, "x", x);
