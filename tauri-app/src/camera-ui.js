@@ -18,7 +18,7 @@ const STATE = {
   missing: "没有找到摄像头", failed: "摄像头没有打开，稍后自动再试", off: "正在准备…",
 };
 const MAC_DENIED = "没有摄像头的使用许可，请在系统设置 → 隐私与安全性 → 摄像头里打开并重开软件";
-const HOLD = { ask: "等你决定这次要不要打开", no: "这次没有打开", app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭" };
+const HOLD = { ask: "等你决定这次要不要打开", no: "这次没有打开", app: "按你的应用设置，已关闭摄像头", paused: "计时暂停，摄像头已关闭", locked: "电脑锁定，摄像头已关闭", rest: "休息中，摄像头已关闭", idle: "离开较久，摄像头已暂时关闭，操作时自动恢复" };
 
 /** One line on what the camera sees right now. */
 export function cameraLine(cam, mac = false) {
@@ -302,7 +302,8 @@ export function patchCamera(state) {
 let shown = null;
 /** The window with the camera lives as long as the setting is on, and not before a yes where one was asked for. */
 export function followCamera(state) {
-  const on = Boolean(state.config?.camera) && !["ask", "no"].includes(state.camera?.hold);
+  const paused = isMac(state) ? ["ask", "no", "idle"] : ["ask", "no"];
+  const on = Boolean(state.config?.camera) && !paused.includes(state.camera?.hold);
   if (on !== shown) tauriCall("camera_window", { open: (shown = on) });
 }
 

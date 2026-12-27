@@ -1032,6 +1032,7 @@ export const EN = {
   "计时暂停，摄像头已关闭": "Timer paused, camera closed",
   "电脑锁定，摄像头已关闭": "Computer locked, camera closed",
   "休息中，摄像头已关闭": "On a break, camera closed",
+  "离开较久，摄像头已暂时关闭，操作时自动恢复": "Away for a while — camera paused so the screen can sleep; resumes on activity",
   "没有打开": "Off",
   "座位空着，计时已暂停": "Nobody there, timer paused",
   "检测不到头部": "Can’t see your head",

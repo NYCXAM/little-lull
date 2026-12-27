@@ -139,7 +139,7 @@ test("what the camera says", () => {
   const seen = { on: true, state: "on", hold: "", presence: "here", cm: 58, rate: 12, room: 0.9 };
   assert.equal(t(cameraLine(seen)), "About 58 cm from the screen · 12 blinks a minute · room bright enough");
   const others = [{ on: false }, { rate: 1, room: 0.3 }, { dark: true }, { cm: null, rate: null, room: null }, { presence: "away" }, { presence: "head" },
-    ...["starting", "denied", "busy", "missing", "failed", "off"].map((state) => ({ state })), ...["app", "paused", "locked", "rest"].map((hold) => ({ hold }))];
+    ...["starting", "denied", "busy", "missing", "failed", "off"].map((state) => ({ state })), ...["app", "paused", "locked", "rest", "idle"].map((hold) => ({ hold }))];
   const lines = [...others.map((o) => cameraLine({ ...seen, ...o })), ...Object.values(TIP).flatMap(([title, text]) => [title, text(41)])];
   // Everything else in that file, with 7 for what is filled in
   const source = readFileSync(resolve(import.meta.dirname, "../src/camera-ui.js"), "utf8").replace(/\/\*[^]*?\*\/|\/\/ .*/g, "");
