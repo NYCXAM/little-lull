@@ -2,10 +2,12 @@
  * Main Workspace Controller for Adaptive Eye Care (Tauri 2).
  * Builds the page once, then patches it from the state the bridge returns every second.
  */
-import { RATES, limitFrames } from "./frames.js";
+import { dozes } from "./doze.js";
+import { RATES, limitFrames, sleepPage } from "./frames.js";
 import { initBridge, fetchState, noteSound, fetchOpenApps, knownAppNames, performAction, tauriCall, isTauri, onPeer, tellPeers, startTicker } from "./api.js";
 import {
   setAudioEnabled,
+  setAudioMac,
   onSound,
   playThemeWarp,
   playPropSound,
@@ -111,6 +113,8 @@ const ui = {
   state: null,
   apps: [],
   opened: false, // 沉浸 has been clicked open
+  touched: Date.now(), // pointer or keyboard in this window
+  leftAt: Date.now(),
   breakSuggestBanner: false,
   restedPopover: false,
   focusPopover: false,
@@ -483,10 +487,15 @@ function wireStaticEvents() {
   });
   // Left alone for a while, the landscape comes back by itself
   window.addEventListener("blur", () => {
+    ui.leftAt = Date.now();
     clearTimeout(ui.awayTimer);
     ui.awayTimer = setTimeout(() => !document.hasFocus() && settle(), AWAY_MS);
   });
-  window.addEventListener("focus", () => clearTimeout(ui.awayTimer));
+  window.addEventListener("focus", () => {
+    clearTimeout(ui.awayTimer);
+    touched();
+  });
+  for (const type of ["pointermove", "pointerdown", "wheel", "keydown"]) window.addEventListener(type, touched, { passive: true, capture: true });
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !document.querySelector(".vista-view, .tour") && !ev.target.closest?.("input, textarea, select")) immerse(true);
   });
@@ -808,7 +817,7 @@ function updateHero(state) {
     spots.map((s) => `<button data-spot="${s.id}" aria-label="换到${s.name}"><i></i><span>${s.name}</span></button>`).join(""));
   for (const b of spotRow.children) b.classList.toggle("on", b.dataset.spot ? b.dataset.spot === view.scene.id : !view.picked);
   seatInScene(document.getElementById("hero-pet"), theme, live, state.config.pet !== false, view.scene.id, view.phase);
-  document.getElementById("hero-kicker").textContent = t(live.paused
+  setText(document.getElementById("hero-kicker"), live.paused
     ? "提醒已暂停"
     : clock.half
     ? { focus: "专注中 · 距离番茄钟休息", break: "番茄钟休息时间", back: "休息好了 · 回来就开始专注" }[clock.half]
@@ -818,20 +827,20 @@ function updateHero(state) {
     ? "你没有在操作，计时已暂停"
     : "距离下次休息");
   document.getElementById("hero-map").dataset.half = clock.half;
-  document.getElementById("hero-digits").textContent = fmtClock(clock.left);
-  document.getElementById("hero-mode-tag").textContent = t(clock.half ? `专注 ${state.desk.minutes} 分钟，休息 ${state.desk.break_minutes} 分钟` : state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
+  setText(document.getElementById("hero-digits"), fmtClock(clock.left));
+  setText(document.getElementById("hero-mode-tag"), clock.half ? `专注 ${state.desk.minutes} 分钟，休息 ${state.desk.break_minutes} 分钟` : state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
 
   const tasks = state.desk.tasks || [];
   const activeTask = state.desk.active_task >= 0 ? tasks[state.desk.active_task] : null;
   const tagEl = document.getElementById("hero-focus-task");
   if (activeTask && !activeTask.done) {
-    tagEl.textContent = t("当前：{a}", { a: activeTask.text });
+    setText(tagEl, "当前：{a}", { a: activeTask.text });
     tagEl.classList.remove("hidden");
   } else {
     tagEl.classList.add("hidden");
   }
 
-  document.getElementById("btn-pause").textContent = live.paused ? "▶" : "❚❚";
+  setText(document.getElementById("btn-pause"), live.paused ? "▶" : "❚❚");
   document.getElementById("btn-pause").classList.toggle("active", live.paused);
   document.getElementById("btn-focus").classList.toggle("active", live.focus_left > 0);
 
@@ -847,8 +856,8 @@ function updateHero(state) {
   } else {
     debtRail.classList.add("hidden");
   }
-  document.getElementById("hero-elapsed").textContent = t(clock.half ? `已过 ${fmtClock(gone)}` : `已用 ${fmtClock(live.streak)}`);
-  document.getElementById("hero-target").textContent = t(clock.half ? `共 ${fmtClock(total)}` : `目标 ${fmtClock(live.target)}`);
+  setText(document.getElementById("hero-elapsed"), clock.half ? `已过 ${fmtClock(gone)}` : `已用 ${fmtClock(live.streak)}`);
+  setText(document.getElementById("hero-target"), clock.half ? `共 ${fmtClock(total)}` : `目标 ${fmtClock(live.target)}`);
 
   ui.legible ??= keepLegible(document.getElementById("hero-map"), [
     ...document.querySelectorAll("#hero-map .hero-line"),
@@ -878,6 +887,24 @@ function settle() {
   if (!ui.opened) return;
   ui.opened = false;
   arrange();
+}
+
+/** Stops the landscape while the window is hidden, and on a Mac also while nobody uses it. */
+function nap() {
+  if (!isMac(ui.state)) return document.body.classList.toggle("asleep", document.hidden);
+  sleepPage(dozes({
+    now: Date.now(), touched: ui.touched, leftAt: ui.leftAt, hidden: document.hidden, focused: document.hasFocus(),
+    watching: Boolean(ui.resting || document.querySelector(".vista-view") || (innerHeight >= screen.height && innerWidth >= screen.width)),
+  }));
+}
+function touched(ev) {
+  if (ev?.type === "pointermove") {
+    const at = `${ev.screenX},${ev.screenY}`;
+    if (at === ui.pointerAt) return; // the page moved under a pointer at rest
+    ui.pointerAt = at;
+  }
+  ui.touched = Date.now();
+  if (document.body.classList.contains("asleep")) nap();
 }
 
 /** 沉浸: `on` closes everything but the landscape, off opens it. */
@@ -947,10 +974,10 @@ function updateMainBody(state) {
 
   updateHero(state);
 
-  document.getElementById("scene-tile").textContent = taskIcon(live.scene || live.coarse_task);
-  document.getElementById("scene-title").textContent = t(sig.scene?.title || live.coarse_task);
+  setText(document.getElementById("scene-tile"), taskIcon(live.scene || live.coarse_task));
+  setText(document.getElementById("scene-title"), sig.scene?.title || live.coarse_task);
   const subParts = [sig.scene?.evidence, sig.scene?.detail].filter(Boolean);
-  document.getElementById("scene-sub").textContent = t(subParts.join(" · ") || "根据当前应用和操作判断");
+  setText(document.getElementById("scene-sub"), subParts.join(" · ") || "根据当前应用和操作判断");
 
   const fix = document.getElementById("scene-fix");
   fix.classList.toggle("hidden", !sig.scene?.can_correct);
@@ -963,41 +990,42 @@ function updateMainBody(state) {
   const pin = document.getElementById("scene-pin");
   pin.classList.toggle("hidden", !sig.scene?.pin);
   Object.assign(pin.dataset, { app: sig.scene?.pin || "", kind: sig.scene?.title || "" });
-  pin.textContent = t(`这个应用一直算「${sig.scene?.title}」`);
+  setText(pin, `这个应用一直算「${sig.scene?.title}」`);
 
   const mac = isMac(state);
   const closeBtn = document.querySelector('#win-controls [data-win="close"]');
   if (closeBtn) closeBtn.title = t(mac ? "隐藏到菜单栏" : "隐藏到托盘");
   const capBtn = document.getElementById("btn-toggle-capture");
   capBtn.classList.remove("hidden");
-  capBtn.textContent = t(sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析");
   const showCharts = state.desk.show_charts !== false;
-  document.getElementById("btn-toggle-charts").textContent = t(showCharts ? "收起曲线" : "显示曲线");
+  setText(document.getElementById("btn-toggle-charts"), showCharts ? "收起曲线" : "显示曲线");
   const grid = document.getElementById("signals-grid");
   grid.classList.toggle("hidden", !showCharts);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
+  let capLabel = sig.capture_requested ? "正在分析屏幕" : "开启屏幕分析";
   if (permDenied) {
     setHTML(
       blind,
       `<span>没有录屏权限，其他功能照常。打开权限后无需重开，回到这里再点一次「开启屏幕分析」即可。</span> <button type="button" class="btn-ghost" id="btn-open-screen-perm" style="padding:3px 9px;font-size:12px;margin-left:6px;">打开录屏权限设置</button>`
     );
   } else if (sig.paused) {
-    blind.textContent = t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) });
-    capBtn.textContent = t("屏幕分析暂停中");
+    setHTML(blind, `<span translate="no">${esc(t("没有在分析画面：{a}", { a: t(macText(sig.paused, mac)) }))}</span>`);
+    capLabel = "屏幕分析暂停中";
   }
+  setText(capBtn, capLabel);
 
   setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
 
   if (showCharts) {
     const vals = sig.values || [null, null, null, null];
     const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-    document.getElementById("m-val-0").textContent = t(live.level_label || "适中");
-    document.getElementById("m-val-1").textContent = pctStr(vals[1]);
-    document.getElementById("m-val-2").textContent = pctStr(vals[2]);
-    document.getElementById("m-val-3").textContent = pctStr(vals[3]);
-    document.getElementById("m-val-4").textContent = t(dimCell(state.dim));
+    setText(document.getElementById("m-val-0"), live.level_label || "适中");
+    setText(document.getElementById("m-val-1"), pctStr(vals[1]));
+    setText(document.getElementById("m-val-2"), pctStr(vals[2]));
+    setText(document.getElementById("m-val-3"), pctStr(vals[3]));
+    setText(document.getElementById("m-val-4"), dimCell(state.dim));
     const colors = sparkColors(theme);
     for (let i = 0; i < 5; i++) {
       setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
@@ -1006,39 +1034,39 @@ function updateMainBody(state) {
 
   const pace = paceLines(live);
   for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", { focus: live.stamina.overtime ? pace.when : "番茄钟到点再休息", break: "现在就可以休息" }[bigClock(state).half] ?? pace.when], ["brief-pace", pace.name]])
-    document.getElementById(id).textContent = t(text);
+    setText(document.getElementById(id), text);
   const gauge = document.getElementById("pace");
   gauge.dataset.level = pace.level;
   gauge.title = t(pace.help);
   gauge.classList.toggle("is-still", pace.still);
-  document.getElementById("pace-mark").style.left = `${(paceMark(live.pace.speed) * 100).toFixed(1)}%`;
+  document.getElementById("pace-mark").style.left = `${Math.round(paceMark(live.pace.speed) * 100)}%`; // whole steps: it glides for a second, and tiny ones never let the page rest
 
   updateLoadShares(theme, (live.shares || []).filter((s) => s.ratio > 0.005));
 
   const why = pace.why || live.reason || "正在根据画面和操作估算。";
-  document.getElementById("reason-box").textContent = t(why);
+  setText(document.getElementById("reason-box"), why);
   const debtBanner = document.getElementById("debt-banner");
   if (st.debt_note && !pace.why && !why.includes(st.debt_note)) {
-    debtBanner.textContent = t(st.debt_note);
+    setText(debtBanner, st.debt_note);
     debtBanner.classList.remove("hidden");
   } else {
     debtBanner.classList.add("hidden");
   }
 
-  document.getElementById("stats-strip").innerHTML = say(`
+  setHTML(document.getElementById("stats-strip"), `
     <span>今日用眼<b>${fmtDur(live.daily)}</b></span>
     <span>有效休息<b>${live.today_effective} 次</b></span>
     <span>上次休息<b>${live.last_break ? fmtDur(live.last_break.seconds) : "暂无"}</b></span>
   `);
 
   const brief = { today: fmtDur(live.daily), rests: `${live.today_effective} 次` };
-  for (const [k, v] of Object.entries(brief)) document.getElementById(`brief-${k}`).textContent = t(v);
+  for (const [k, v] of Object.entries(brief)) setText(document.getElementById(`brief-${k}`), v);
 
   setHTML(document.getElementById("footer-ornament"), renderOrnament(theme));
   const ch = live.choice || { name: "室内远眺", seconds: 70 };
-  document.getElementById("proposal-icon").textContent = activityIcon(ch.name);
-  document.getElementById("proposal-name").textContent = t(`${ch.name} · ${ch.seconds} 秒`);
-  document.getElementById("brief-rest").textContent = t(`建议休息：${ch.name} ${ch.seconds} 秒`);
+  setText(document.getElementById("proposal-icon"), activityIcon(ch.name));
+  setText(document.getElementById("proposal-name"), `${ch.name} · ${ch.seconds} 秒`);
+  setText(document.getElementById("brief-rest"), `建议休息：${ch.name} ${ch.seconds} 秒`);
 
   updateBanners(state);
 }
@@ -1126,7 +1154,7 @@ function updateChips(desk) {
 function showScale(scale) {
   const pct = Math.round(scale * 100);
   document.getElementById("widget-scale").value = pct;
-  document.getElementById("widget-scale-val").textContent = `${pct}%`;
+  setText(document.getElementById("widget-scale-val"), `${pct}%`);
 }
 
 /** The note grows with its text inside a card of fixed height, but always leaves room for the to-dos. */
@@ -1153,7 +1181,7 @@ function fitNote() {
 }
 
 function updatePomodoro({ desk, config }) {
-  document.getElementById("desk-rounds").textContent = t(`今日 ${desk.rounds || 0} 轮`);
+  setText(document.getElementById("desk-rounds"), `今日 ${desk.rounds || 0} 轮`);
 
   ui.pomTabs.update(desk);
   ui.pomDial.update({ ...desk, theme: themeId(desk.theme) });
@@ -1188,7 +1216,7 @@ function updateDesk(state) {
 
   const tasks = desk.tasks || [];
   const doneCount = tasks.filter((t) => t.done).length;
-  document.getElementById("todo-count").textContent = `${doneCount} / ${tasks.length}`;
+  setText(document.getElementById("todo-count"), `${doneCount} / ${tasks.length}`);
   const todoHTML = tasks.length
     ? tasks
         .map(
@@ -1857,7 +1885,7 @@ function renderSettingsView(state) {
           ${checkField("startup", mac ? "登录时自动启动" : "开机时自动启动", startupChecked, startupSub)}
           ${mac && (macStartupExternalOff || macStatus === "requiresApproval") ? `<div class="form-row"><span></span><button type="button" class="btn-ghost" id="btn-open-login-items">打开登录项设置</button></div>` : ""}
         </section>
-        ${mac ? "" : updateCard(c, checkField)}
+        ${updateCard(c, checkField)}
       </div>
       <div class="set-col">
         <section class="desk-card">
@@ -2237,6 +2265,7 @@ function applyState(state) {
   const theme = themeId(state.desk?.theme);
   const soundOn = state.desk?.sound !== false;
   setAudioEnabled(soundOn);
+  setAudioMac(isMac(state));
 
   if (state.last_toast && state.last_toast.id > ui.lastToastId) {
     ui.lastToastId = state.last_toast.id;
@@ -2268,7 +2297,8 @@ function applyState(state) {
   if (document.hidden && isMac(state)) return;
 
   document.body.classList.toggle("no-motion", state.config?.motion === false);
-  limitFrames(state.config?.fps);
+  limitFrames(state.config?.fps, isMac(state));
+  nap();
   showDimming(state);
   patchCamera(state);
   arrange(state);
@@ -2277,8 +2307,8 @@ function applyState(state) {
     mountAmbient(document.getElementById("ambient"), theme);
   }
   document.body.dataset.theme = String(theme);
-  document.getElementById("brand-badge").textContent = WORLDS[theme].badge;
-  document.getElementById("btn-sound-toggle").textContent = soundOn ? "🔊" : "🔇";
+  setText(document.getElementById("brand-badge"), WORLDS[theme].badge);
+  setText(document.getElementById("btn-sound-toggle"), soundOn ? "🔊" : "🔇");
 
   updateMainBody(state);
   updateDesk(state);
@@ -2301,9 +2331,10 @@ async function boot() {
   if (ui.inTauri) tauriCall("fit_main", { ratio: window.devicePixelRatio || 1 });
   window.addEventListener("resize", () => ui.state && renderInsights(ui.state));
   new ResizeObserver(fitNote).observe(document.getElementById("quick-note").closest(".desk-card"));
-  document.body.classList.toggle("asleep", document.hidden);
+  nap();
   document.addEventListener("visibilitychange", () => {
-    document.body.classList.toggle("asleep", document.hidden);
+    if (!document.hidden) ui.touched = Date.now();
+    nap();
     if (document.hidden) settle(); // next time it opens on the landscape again
     else if (ui.state && isMac(ui.state)) applyState(ui.state);
   });
@@ -2323,6 +2354,7 @@ async function boot() {
     if (state?.desk?.widget_open) tauriCall("toggle_widget", { open: true });
     // The tray menu can show or hide the widget too; remember it for the next start.
     const { listen } = await import("@tauri-apps/api/event");
+    listen("main-hover", touched); // over a window that is not the current one, the page itself hears nothing
     listen("widget-visible", (ev) => ui.state?.desk.widget_open !== ev.payload && dispatch("desk_widget_config", { widget_open: ev.payload }));
   }
 

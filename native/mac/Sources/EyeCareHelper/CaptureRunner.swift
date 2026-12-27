@@ -1042,14 +1042,15 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
         if postSnap.excludedVisibleOnDisplay || postSnap.frontWinID != expectedWinID {
             return
         }
+        let clean = lock.withLock { filterSync.leavesOutAll(of: postSnap.exclusion) }
         do {
             let result: (line: String, computeMs: Double)
             if let buf = converted {
                 result = try buf.withUnsafeBufferPointer { bp in
-                    try analyzer.analyze(base: bp.baseAddress!, width: w, height: h, bytesPerRow: useBpr, region: region)
+                    try analyzer.analyze(base: bp.baseAddress!, width: w, height: h, bytesPerRow: useBpr, region: region, surroundings: clean)
                 }
             } else {
-                result = try analyzer.analyze(base: basePtr, width: w, height: h, bytesPerRow: useBpr, region: region)
+                result = try analyzer.analyze(base: basePtr, width: w, height: h, bytesPerRow: useBpr, region: region, surroundings: clean)
             }
             let afterSnap = inspectDesktop()
             if afterSnap.excludedVisibleOnDisplay || afterSnap.frontWinID != expectedWinID
@@ -1190,13 +1191,15 @@ final class CaptureRunner: NSObject, SCStreamOutput, SCStreamDelegate {
 
             // Pre-frame exclusion & window identity already verified in `snap` moments ago;
             // re-verify again immediately after analysis below.
+            let clean = lock.withLock { filterSync.leavesOutAll(of: snap.exclusion) }
             do {
                 let (line, computeMs) = try analyzer.analyze(
                     base: base.assumingMemoryBound(to: UInt8.self),
                     width: w,
                     height: h,
                     bytesPerRow: bpr,
-                    region: region
+                    region: region,
+                    surroundings: clean
                 )
                 // Post-frame exclusion & window identity guard (never emit numbers if an excluded window appeared!).
                 let afterSnap = inspectDesktop()

@@ -32,6 +32,7 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": false,
+        "acceptFirstMouse": true,
         "backgroundThrottling": "disabled"
       },
       {
@@ -49,6 +50,7 @@
         "visible": false,
         "focusable": false,
         "focus": false,
+        "acceptFirstMouse": true,
         "backgroundThrottling": "disabled"
       }
     ]
@@ -57,9 +59,12 @@
     "active": true,
     "targets": ["app"],
     "icon": [
-      "icons/32x32.png",
+      "icons/icon.icns",
+      "icons/512x512@2x.png",
+      "icons/512x512.png",
+      "icons/128x128@2x.png",
       "icons/128x128.png",
-      "icons/128x128@2x.png"
+      "icons/32x32.png"
     ],
     "macOS": {
       "infoPlist": "Info.plist",

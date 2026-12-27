@@ -286,4 +286,17 @@ final class CaptureExclusionTests: XCTestCase {
         XCTAssertTrue(dOff.staleDimmer)
         XCTAssertFalse(dOff.mustHoldOutput)
     }
+
+    func testSurroundingsAreMeasuredOnlyWhenEverythingExcludedIsLeftOut() {
+        var tracker = FilterSyncTracker()
+        XCTAssertTrue(tracker.leavesOutAll(of: DesktopExclusionSummary(frontWinID: 1)))
+        let icon = DesktopExclusionSummary(frontWinID: 1, excludedWindowsByID: [201: 20], dimmerWindowsByID: [900: 90])
+        XCTAssertFalse(tracker.leavesOutAll(of: icon))
+        // ScreenCaptureKit did not list the app: its window is remembered, but it may be in the picture.
+        tracker.applyBuild(requested: icon, plan: FilterBuildPlan(excludedDimmerPids: [90]))
+        XCTAssertFalse(tracker.evaluate(against: icon).mustHoldOutput)
+        XCTAssertFalse(tracker.leavesOutAll(of: icon))
+        tracker.applyBuild(requested: icon, plan: FilterBuildPlan(excludedAppPids: [20], excludedDimmerPids: [90]))
+        XCTAssertTrue(tracker.leavesOutAll(of: icon))
+    }
 }

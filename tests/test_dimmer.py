@@ -787,6 +787,7 @@ class InTheApp(unittest.TestCase):
         self.assertEqual([r["use"] for r in rows], [0, 0, 0, 1, 1, 1])
         self.assertNotIn("secret", text)
 
+    @unittest.skipIf(sys.platform == "darwin", "the camera of a Mac does not tell the light of the room")
     def test_the_light_of_the_room_goes_out_for_both(self):
         look, cam = self.two(), self.ctrl.camera
         cam.lit = lambda: 1.

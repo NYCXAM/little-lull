@@ -380,6 +380,12 @@ public struct FilterSyncTracker: Equatable {
         filterDimmerPids.contains(ownerPid) || unlistedDimmerWindowIDs.contains(windowID)
     }
 
+    /// Whether the screen beside the front window may be measured: every window of an excluded app and every dimming
+    /// overlay on it is really left out of the picture, not merely remembered as unknown to ScreenCaptureKit.
+    public func leavesOutAll(of summary: DesktopExclusionSummary) -> Bool {
+        summary.allExcludedPids.isSubset(of: filterExcludedAppPids) && summary.dimmerPids.isSubset(of: filterDimmerPids)
+    }
+
     /// Check whether the current desktop state requires updating the active `SCContentFilter`.
     public func evaluate(against summary: DesktopExclusionSummary) -> FilterSyncDecision {
         var missingExcluded = false

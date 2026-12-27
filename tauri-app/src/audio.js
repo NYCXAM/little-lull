@@ -5,6 +5,80 @@
 
 let ctx = null;
 let enabled = true;
+let macMode = false;
+
+export const IDLE_SUSPEND_MS = 20000;
+
+/**
+ * macOS WebKit keeps coreaudiod holding PreventUserIdleSystemSleep indefinitely once an AudioContext
+ * has played a sound. Suspend it after ~20 s of silence past the end of the last scheduled sound,
+ * and resume cleanly before the next sound. Windows is unaffected (macMode stays false).
+ */
+export function createIdleSuspender({
+  idleMs = IDLE_SUSPEND_MS,
+  now = () => performance.now(),
+  setTimeout: setT = globalThis.setTimeout.bind(globalThis),
+  clearTimeout: clearT = globalThis.clearTimeout.bind(globalThis),
+  getContext = () => ctx,
+  isEnabled = () => macMode,
+} = {}) {
+  let timer = null;
+  let busyUntil = -Infinity;
+
+  function clear() {
+    if (timer !== null) {
+      clearT(timer);
+      timer = null;
+    }
+  }
+
+  function arm() {
+    clear();
+    if (!isEnabled()) return;
+    const waitMs = Math.max(0, Math.ceil(busyUntil - now())) + idleMs;
+    timer = setT(() => {
+      timer = null;
+      if (!isEnabled()) return;
+      const remaining = busyUntil + idleMs - now();
+      if (remaining > 50) {
+        arm();
+        return;
+      }
+      const ac = getContext();
+      if (ac && ac.state === "running" && typeof ac.suspend === "function") {
+        ac.suspend().catch(() => {});
+      }
+    }, waitMs);
+  }
+
+  return {
+    /** Record that audio will stay active until audio-clock `endTime` (seconds) on `ac`. */
+    hold(ac, endTime) {
+      if (!isEnabled() || !ac) return;
+      const cur = Number.isFinite(ac.currentTime) ? ac.currentTime : 0;
+      const remMs = Math.max(0, (endTime - cur) * 1000);
+      busyUntil = Math.max(busyUntil, now() + remMs);
+      arm();
+    },
+    /** Keep the timer armed after a resume even before nodes are scheduled. */
+    touch() {
+      if (!isEnabled()) return;
+      busyUntil = Math.max(busyUntil, now());
+      arm();
+    },
+    clear,
+  };
+}
+
+const idleSuspender = createIdleSuspender();
+
+export function setAudioMac(v) {
+  const next = Boolean(v);
+  if (next === macMode) return;
+  macMode = next;
+  if (macMode && ctx && ctx.state === "running") idleSuspender.touch();
+  else if (!macMode) idleSuspender.clear();
+}
 
 let told = null; // who wants to know of every sound
 /** `fn(name)` is called for each sound of this page, so that one nobody asked for can be traced. */
@@ -33,13 +107,15 @@ let awakeAt = -Infinity; // when the device was last woken
 let heardAt = -Infinity; // when it last had something to play
 
 function wake() {
-  if (ctx.state !== "running") ctx.resume().catch(() => {}); // suspended, or interrupted by another app
+  const wasSuspended = ctx.state !== "running";
+  if (wasSuspended) ctx.resume().catch(() => {}); // suspended, or interrupted by another app
   const now = performance.now();
-  if (now - heardAt > DOZE_MS) {
+  if ((macMode && wasSuspended) || now - heardAt > DOZE_MS) {
     noiseBurst(ctx, { dur: WAKE_S * 2, gain: 0.0005, bandHz: 400, q: 0.5 });
     awakeAt = now; // after the whisper, which itself must not wait
   }
   heardAt = now;
+  idleSuspender.touch();
 }
 /** The moment a sound asked for now can start. */
 const soon = (ac) => ac.currentTime + Math.max(0, WAKE_S - (performance.now() - awakeAt) / 1000);
@@ -75,6 +151,7 @@ function note(ac, freq, { start = 0, dur = 0.25, gain = 0.08, type = "sine", ben
   amp.connect(ac.destination);
   osc.start(t0);
   osc.stop(t0 + dur + 0.02);
+  idleSuspender.hold(ac, t0 + dur + 0.05);
 }
 
 function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q = 2.0 } = {}) {
@@ -95,6 +172,7 @@ function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q
   filt.connect(amp);
   amp.connect(ac.destination);
   src.start(t0);
+  idleSuspender.hold(ac, t0 + dur + 0.05);
 }
 
 const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23]; // one per theme
@@ -211,9 +289,10 @@ export function playDialSet(theme, minutes) {
 
 /** Gives everything pressable on the page a sound, unless its own handler has just made one. */
 export function wireTouch(getTheme) {
-  for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => enabled && openCtx(), true);
+  for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => enabled && !macMode && openCtx(), true);
   // Before the first press a page may not make sound at all, so moving only wakes what is already there.
-  for (const type of ["pointermove", "focus"]) window.addEventListener(type, () => enabled && ctx && wake(), { passive: true });
+  // On macOS, pointermove/focus must not wake a suspended AudioContext and re-acquire coreaudiod sleep assertions.
+  for (const type of ["pointermove", "focus"]) window.addEventListener(type, () => enabled && !macMode && ctx && wake(), { passive: true });
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("button, summary, a[href]")) return;
     const pressed = performance.now();
@@ -405,7 +484,9 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
   amp.connect(ac.destination);
   try { cueSource?.stop(); } catch {}
   cueSource = src;
-  src.start(soon(ac));
+  const startAt = soon(ac);
+  src.start(startAt);
+  idleSuspender.hold(ac, startAt + buf.duration + 0.05);
 }
 
 /** Something falls into place */

@@ -56,10 +56,12 @@ const LOAD_NAMES = {
 };
 export const loadName = (key) => LOAD_NAMES[key] || key;
 
-/** Words of a line or a button, written only when they changed: a button rewritten between press and release loses the click. */
-export function setText(el, text) {
-  const said = t(text);
-  if (el.textContent !== said) el.textContent = said;
+/** Words of a line or a button in the reader's language, written only when they changed: a button rewritten between press and release loses the click. */
+export function setText(el, text, values) {
+  const said = String(t(text, values) ?? "");
+  if (!el || el.textContent === said) return false;
+  el.textContent = said;
+  return true;
 }
 
 /**

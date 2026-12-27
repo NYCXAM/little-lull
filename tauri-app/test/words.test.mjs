@@ -6,11 +6,35 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark } from "../src/format.js";
-import { TIP, cameraLine } from "../src/camera-ui.js";
+import { dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
+import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
+
+test("setText skips identical writes and updates when text changes", () => {
+  let writes = 0;
+  let cur = "开始";
+  const el = {
+    get textContent() { return cur; },
+    set textContent(v) { writes++; cur = v; },
+  };
+  assert.equal(setText(el, "开始"), false);
+  assert.equal(writes, 0);
+  assert.equal(setText(el, "暂停"), true);
+  assert.equal(writes, 1);
+  assert.equal(cur, "暂停");
+  assert.equal(setText(el, "暂停"), false);
+  assert.equal(writes, 1);
+  assert.equal(setText(null, "x"), false);
+  setLang("en"); // translated here, and only once
+  assert.equal(setText(el, "暂停"), true);
+  assert.equal(cur, t("暂停"));
+  assert.equal(setText(el, "更新到 {v}", { v: "2.3.0" }), true);
+  assert.ok(cur.includes("2.3.0") && !HAN.test(cur));
+  assert.equal(setText(el, t("更新到 {v}", { v: "2.3.0" })), false);
+  setLang("zh");
+});
 
 test("sentences, numbers and the user's own words", () => {
   setLang("en");
@@ -109,11 +133,15 @@ test("what is said about new versions", () => {
   const info = { version: "2.0.0", installed: true, zip: false, found: null }, more = { ...info, found: "2.1.0" };
   assert.equal(updateLine({ info: more, step: "" }), "有新版本 2.1.0。更新时会重启，设置和统计都会保留");
   setLang("en");
-  const lines = [["", info], ["", more], ["", { ...more, installed: false }], ["", { ...more, installed: false, zip: true }], ...["checking", "latest", "silent", "download", "no-download", "no-verify", "no-install"].map((step) => [step, info])]
+  const lines = [["", info], ["", more], ["", { ...more, installed: false }], ["", { ...more, installed: false, zip: true }],
+    ["", { ...more, installed: false, mac: true, reason: "move" }], ["", { ...more, installed: false, mac: true, reason: "readonly" }],
+    ["no-install", { ...info, mac: true }],
+    ...["checking", "latest", "silent", "download", "no-download", "no-verify", "no-install"].map((step) => [step, info])]
     .map(([step, info]) => updateLine({ info, step, percent: 40 }));
   lines.push(updateLine({ info, step: "download", percent: 100 }));
   assert.equal(new Set(lines).size, lines.length, "each says something of its own");
   assert.deepEqual([...lines, t("更新到 {v}", { v: "2.1.0" }), t("当前 {v}", { v: "2.0.0" })].filter((s) => HAN.test(s)), []);
+  assert.ok(!/Windows/i.test(updateLine({ info: { ...info, mac: true }, step: "no-install" })));
   setLang("zh");
 });
 
@@ -122,13 +150,22 @@ test("what the camera says", () => {
   const seen = { on: true, state: "on", hold: "", presence: "here", cm: 58, rate: 12, room: 0.9 };
   assert.equal(t(cameraLine(seen)), "About 58 cm from the screen · 12 blinks a minute · room bright enough");
   const others = [{ on: false }, { rate: 1, room: 0.3 }, { dark: true }, { cm: null, rate: null, room: null }, { presence: "away" }, { presence: "head" },
-    ...["starting", "denied", "busy", "missing", "failed", "off"].map((state) => ({ state })), ...["app", "paused", "locked", "rest"].map((hold) => ({ hold }))];
+    ...["starting", "denied", "busy", "missing", "failed", "off"].map((state) => ({ state })), ...["app", "paused", "locked", "rest", "idle"].map((hold) => ({ hold }))];
   const lines = [...others.map((o) => cameraLine({ ...seen, ...o })), ...Object.values(TIP).flatMap(([title, text]) => [title, text(41)])];
   // Everything else in that file, with 7 for what is filled in
   const source = readFileSync(resolve(import.meta.dirname, "../src/camera-ui.js"), "utf8").replace(/\/\*[^]*?\*\/|\/\/ .*/g, "");
   lines.push(...[...source.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]).filter((s) => HAN.test(s) && !s.includes("${")));
   assert.ok(lines.length > 80);
   assert.deepEqual(lines.filter((s) => HAN.test(t(s))), []);
+  // Room light cell and animation copy: Windows unchanged, Mac explicitly states Not on Mac in both languages.
+  const winRoom = cameraCells(seen, false)[2];
+  const macRoom = cameraCells({ ...seen, room: null }, true)[2];
+  assert.deepEqual(winRoom, ["房间", "够亮", "", undefined]);
+  assert.deepEqual(macRoom, ["房间", "Mac 不支持", "", false, true]);
+  assert.equal(t(macRoom[1]), "Not on Mac");
+  assert.equal(PICTURE, cameraPicture(false));
+  assert.ok(!PICTURE.includes("Mac 不支持") && cameraPicture(true).includes('aria-label="房间亮度：Mac 不支持"'));
+  assert.ok(!HAN.test(say(cameraPicture(true))));
   setLang("zh");
 });
 
@@ -185,8 +222,13 @@ test("pages in English", opts, async (t) => {
   await t.test("tour", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?tour=0&lang=zh");
+    // The card slides in first; a click on the way there would land beside the button
+    const at = `JSON.stringify(document.querySelector('.tour [data-lang="en"]').getBoundingClientRect())`;
+    for (let i = 0, was = ""; i < 50 && was !== (was = await page.run(at)); i++) await sleep(150);
     await page.click('.tour [data-lang="en"]');
-    await sleep(1500);
+    // It loads the page anew, which takes longer while the other tests run
+    for (let i = 0; i < 50 && !(await page.run(`document.documentElement.lang === "en" && Boolean(document.querySelector(".tour"))`).catch(() => false)); i++) await sleep(100);
+    await sleep(500);
     for (let i = 0; i < 9; i++) {
       assert.deepEqual(await page.run(LEFT), [], `step ${i + 1}`);
       if (i < 8) await page.click('.tour [data-go="next"]');

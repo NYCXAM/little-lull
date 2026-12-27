@@ -93,12 +93,15 @@ final class FeatureAnalyzer {
 
     /// Analyze a 32BGRA buffer in memory. Returns the formatted feature line (without trailing newline)
     /// and pure CPU compute duration in milliseconds.
+    /// `surroundings`: whether the screen beside the window may be measured too. Without it the last three numbers say
+    /// that nobody measured (-1 1 -1).
     func analyze(
         base: UnsafePointer<UInt8>,
         width: Int,
         height: Int,
         bytesPerRow: Int,
-        region: FeatureRegion
+        region: FeatureRegion,
+        surroundings: Bool = true
     ) throws -> (line: String, computeMs: Double) {
         let startMach = mach_absolute_time()
         if region.hdr != 0 {
@@ -431,6 +434,12 @@ final class FeatureAnalyzer {
         }
 
         let aim = crosshair(base: base, bytesPerRow: bytesPerRow, area: area)
+        let around = surroundings
+            ? surroundingLight(
+                base: base, width: width, height: height, bytesPerRow: bytesPerRow, area: area,
+                screenW: Int(effW), screenH: Int(effH), means: means
+            )
+            : (rest: -1.0, share: 1.0, whole: -1.0)
 
         prior = means
         priorX = balanceX
@@ -540,10 +549,79 @@ final class FeatureAnalyzer {
         appendSpread(unsortedD)
         appendSpread(satsD)
         appendSpread(spansD)
+        out += String(format: " %.4f %.4f %.4f", locale: posix, around.rest, around.share, around.whole)
 
         signature = currentSig
         have = true
         return (out, computeMs)
+    }
+
+    /// Mean light of the screen beside the window (-1 when the window fills it), the share of the screen the window
+    /// covers, and the mean light of all of it, on the same 12x8 grid of patches as in `native/features.h`.
+    private func surroundingLight(
+        base: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int, area: FeatureRegion,
+        screenW: Int, screenH: Int, means: [Float]
+    ) -> (rest: Double, share: Double, whole: Double) {
+        let n = Double(Self.patchCount)
+        let share = Double(area.w) * Double(area.h) / (Double(screenW) * Double(screenH))
+        if share >= 0.97 {
+            return (-1, share, means.reduce(0.0) { $0 + Double($1) } / n)
+        }
+        var whole = 0.0
+        var sum = 0.0
+        var count = 0
+        for i in 0..<Self.patchCount {
+            let x = ((2 * (i % Self.patchCols) + 1) * (screenW - Self.patchW)) / 24
+            let y = ((2 * (i / Self.patchCols) + 1) * (screenH - Self.patchH)) / 16
+            let patch = patchLight(base: base, width: width, height: height, bytesPerRow: bytesPerRow, area: area, x: x, y: y)
+            whole += patch / n
+            let cx = x + Self.patchW / 2
+            let cy = y + Self.patchH / 2
+            if cx >= Int(area.x), cx < Int(area.x + area.w), cy >= Int(area.y), cy < Int(area.y + area.h) { continue }
+            sum += patch
+            count += 1
+        }
+        return (count > 0 ? sum / Double(count) : -1, share, whole)
+    }
+
+    private func patchLight(
+        base: UnsafePointer<UInt8>, width: Int, height: Int, bytesPerRow: Int, area: FeatureRegion, x: Int, y: Int
+    ) -> Double {
+        let pixels = Double(Self.patchW * Self.patchH) * 255
+        if area.rotation == 1 && area.dim == 0 {
+            var b: UInt32 = 0
+            var g: UInt32 = 0
+            var r: UInt32 = 0
+            for row in 0..<Self.patchH {
+                let p = base.advanced(by: (y + row) * bytesPerRow + x * 4)
+                for i in 0..<Self.patchW {
+                    b &+= UInt32(p[i &* 4])
+                    g &+= UInt32(p[i &* 4 &+ 1])
+                    r &+= UInt32(p[i &* 4 &+ 2])
+                }
+            }
+            return (Double(r) * 0.2126 + Double(g) * 0.7152 + Double(b) * 0.0722) / pixels
+        }
+        let scale: Double = area.dim != 0 ? 1000 / Double(area.dim) : 1
+        var light = 0.0
+        for row in 0..<Self.patchH {
+            for col in 0..<Self.patchW {
+                let (cx, cy) = (x + col, y + row)
+                let (sx, sy): (Int, Int)
+                switch area.rotation {
+                case 2: (sx, sy) = (cy, height - 1 - cx)
+                case 3: (sx, sy) = (width - 1 - cx, height - 1 - cy)
+                case 4: (sx, sy) = (width - 1 - cy, cx)
+                default: (sx, sy) = (cx, cy)
+                }
+                let p = base.advanced(by: sy * bytesPerRow + sx * 4)
+                let b = min(255, Double(p[0]) * scale)
+                let g = min(255, Double(p[1]) * scale)
+                let r = min(255, Double(p[2]) * scale)
+                light += r * 0.2126 + g * 0.7152 + b * 0.0722
+            }
+        }
+        return light / pixels
     }
 
     private func crosshair(base: UnsafePointer<UInt8>, bytesPerRow: Int, area: FeatureRegion) -> Int {

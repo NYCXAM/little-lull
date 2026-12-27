@@ -4,7 +4,7 @@ import json
 import unittest
 from unittest.mock import MagicMock
 
-from eyecare.bridge import OWN_EXE, HeadlessController
+from eyecare.bridge import CAMERA_IDLE_OFF_S, OWN_EXE, HeadlessController
 from eyecare.core.camera import AWAY_S, AppEyes, Camera, arc_minutes, border
 from eyecare.core.engine import validate
 from eyecare.core.inputs import Summary
@@ -606,6 +606,64 @@ class InTheApp(unittest.TestCase):
         self.set(camera_cal=cal, camera_edges=[[-4.6, 25.8, 12.2]])
         self.assertEqual(self.c.camera_report(look())["border"], (at, slack))
         self.assertEqual(self.c.state_snapshot()["camera"]["beside"], "")
+
+    def test_mac_closes_camera_after_five_minutes_away_without_losing_absence(self):
+        # Test with idle_pause_s=0 so away state depends purely on camera presence (strictest test).
+        self.c.mac_camera_sleep = True
+        self.set(idle_pause_s=0)
+        self.seconds(400, rep={})
+        used = self.c.live.u.streak
+
+        # Become away and stay idle for 1 s short of 5 minutes: camera must still be running.
+        self.seconds(AWAY_S + CAMERA_IDLE_OFF_S - 2, hands=False, rep=dict(face=0, cm=None))
+        self.assertEqual(self.c.camera.presence, "away")
+        self.assertTrue(self.c.camera_report(look(face=0, cm=None))["run"])
+        self.assertEqual(self.c.state_snapshot()["camera"]["hold"], "")
+        self.assertIsNone(self.c.state_snapshot()["live"]["pending_return"])
+
+        # One more second completes 5 consecutive minutes away + idle -> camera temporarily closes with hold="idle".
+        self.seconds(1, hands=False, rep=dict(face=0, cm=None))
+        reply = self.c.camera_report(look(face=0, cm=None))
+        self.assertFalse(reply["run"])
+        self.assertEqual(reply["why"], "idle")
+        snap = self.c.state_snapshot()
+        self.assertEqual(snap["camera"]["hold"], "idle")
+        self.assertEqual(snap["camera"]["presence"], "away")
+        self.assertTrue(self.c.live.u.idle_paused)
+        self.assertIsNone(snap["live"]["pending_return"])
+
+        # Stay away and idle for 120 more seconds with NO camera reports at all:
+        # must remain away, timer stays paused, and no premature return prompt appears.
+        paused_streak = self.c.live.u.streak
+        self.seconds(120, hands=False, rep=None)
+        snap = self.c.state_snapshot()
+        self.assertEqual(snap["camera"]["hold"], "idle")
+        self.assertEqual(snap["camera"]["presence"], "away")
+        self.assertEqual(self.c.live.u.streak, paused_streak)
+        self.assertIsNone(snap["live"]["pending_return"])
+
+        # Keyboard/mouse activity immediately reopens the camera and asks "回到电脑" ONCE with total away duration.
+        self.seconds(1, hands=True, rep=None)
+        self.assertTrue(self.c.camera_report(look())["run"])
+        self.assertEqual(self.c.state_snapshot()["camera"]["hold"], "")
+        asked = self.c.state_snapshot()["live"]["pending_return"]
+        self.assertIsNotNone(asked)
+        self.assertTrue(asked["seen"])
+        self.assertAlmostEqual(asked["seconds"], AWAY_S + CAMERA_IDLE_OFF_S + 120, delta=4)
+        self.assertLessEqual(paused_streak - used, AWAY_S + 1)
+
+        # Confirming return and resuming face reports must not trigger a duplicate return prompt.
+        self.c.perform("confirm_return", dict(rested=True))
+        self.seconds(5, hands=True, rep={})
+        self.assertIsNone(self.c.state_snapshot()["live"]["pending_return"])
+
+        # Non-Mac (Windows) must not enter "idle" sleep hold.
+        self.setUp()
+        self.c.mac_camera_sleep = False
+        self.seconds(100, rep={})
+        self.seconds(AWAY_S + CAMERA_IDLE_OFF_S + 30, hands=False, rep=dict(face=0, cm=None))
+        self.assertTrue(self.c.camera_report(look(face=0, cm=None))["run"])
+        self.assertEqual(self.c.state_snapshot()["camera"]["hold"], "")
 
     def test_bad_settings_are_refused(self):
         for bad in (dict(near_cm=5), dict(camera="yes"), dict(camera_cal=dict(k=-1)), dict(camera_cal=dict(face="x")), dict(camera_cals=dict(a=CAL)), dict(camera_cals={"7": dict(k=-1)}), dict(camera_edges=[[1, 2]]), dict(camera_edges=[[0, 30, 200]])):

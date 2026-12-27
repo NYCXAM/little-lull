@@ -2,7 +2,7 @@
  * Shared camera analysis engine used identically in-page (Windows) and inside a classic Worker (macOS WKWebView).
  * Every picture is looked at once in memory and dropped: only numbers leave this engine.
  */
-import { WIDTH, bodies, detector, draw, lensOf, paced, readFace, watch } from "./lens.js";
+import { EVERY, IDLE_EVERY, WIDTH, bodies, detector, draw, lensOf, paced, readFace, watch } from "./lens.js";
 import { Blinks, Dark, Distance, ENOUGH, Jump, median, movedShare, Pan, Screens, seated } from "./signals.js";
 
 export const LIGHT = { every: 60000, soon: 5000, exposure: 312, settle: 1200, read: 1300 }; // now and then the room is read at one fixed exposure
@@ -88,9 +88,10 @@ export function createEyeEngine(host) {
   let opening = false;
   let wantDiag = false;
   let timerId = null;
+  let frontAt = 0; // last timestamp when a front-facing face (where blinks are counted) was seen
 
   function fresh() {
-    return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, ms: 0, pan: false, person: null, luma: [], sum: new Float32Array(768) };
+    return { n: 0, faces: 0, eyes: 0, straight: 0, blinks: 0, ms: 0, pan: false, person: null, throttled: false, luma: [], sum: new Float32Array(768) };
   }
 
   /** One picture in, a few numbers out. */
@@ -139,9 +140,11 @@ export function createEyeEngine(host) {
       if (turned < 25) { // a blink counts only where the time counts too, or looking at the second screen would seem full of them
         second.eyes++;
         if (blinked) second.blinks++;
+        if (screens.side === "main") frontAt = now;
       }
       if (turned < 25 && screens.side === "main") second.straight++;
     }
+    if (host.adaptivePace && !look && now - frontAt >= 1500) second.throttled = true;
     screens.tick(now, yaw);
     if (screens.side === "main") distance.tick(iris, yaw === null ? 0 : yaw - screens.main);
   }
@@ -168,9 +171,11 @@ export function createEyeEngine(host) {
       active = got;
       lens = lensOf(got.label);
       state = "on";
+      frontAt = nowFn();
       lit = nowFn() - LIGHT.every + 5000;
       const pace = host.pace ?? paced;
-      await watchTrack(got.track, () => mine === run, pace(examine));
+      const interval = host.adaptivePace ? () => (look || nowFn() - frontAt < 1500 ? EVERY : IDLE_EVERY) : () => EVERY;
+      await watchTrack(got.track, () => mine === run, pace(examine, interval));
       if (mine === run) throw new DOMException("the camera went away", "NotReadableError");
     } catch (e) {
       if (mine !== run) return;
@@ -238,9 +243,9 @@ export function createEyeEngine(host) {
     const mean = s.n ? s.sum.map((v) => v / s.n) : null;
     if (state === "on") {
       if (s.n) last = { face: s.faces / s.n, cm: s.straight ? distance.cm : null }; // a turned head says nothing about the distance
-      const slow = s.n < ENOUGH;
+      const low = s.n < ENOUGH;
       Object.assign(told, {
-        face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: slow ? 0 : s.blinks, eyes: slow ? 0 : round(s.eyes / s.n), slow: slow && s.n > 0,
+        face: round(last.face), moving: round(movedShare(mean, before), 1000), blinks: low ? 0 : s.blinks, eyes: low ? 0 : round(s.eyes / s.n), slow: low && !s.throttled && s.n > 0,
         cm: last.face >= 0.3 ? round(last.cm, 10) : null, luma: s.n ? round(median(s.luma)) : null, room: round(room),
         side: screens.mode, dark: dark.before !== null, pan: s.pan, person: s.person, lens,
       });

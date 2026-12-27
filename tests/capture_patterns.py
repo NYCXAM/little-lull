@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 # 0:p10 1:median 2:p90 3:bright 4:sat 5:tint 6:contrast 7:text 8:height 9:change
 # 10:density 11:cost_ms 12:cluster 13:unchanged 14:faint 15:aim 16:mid 17:rim
 # 18..45: 28 layout floats
-# 46:rest of the screen 47:share of it the window covers 48:mean of all of it (Windows only, not compared)
+# 46:rest of the screen 47:share of it the window covers 48:mean of all of it (not compared)
 RATIO_INDICES = (0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 14, 16, 17, *range(18, 46))
 HEIGHT_INDEX = 8
 EXACT_INDICES = (12, 13, 15)  # cluster, unchanged, aim (and change<0 vs >=0 sign)

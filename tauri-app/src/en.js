@@ -1065,6 +1065,7 @@ export const EN = {
   "计时暂停，摄像头已关闭": "Timer paused, camera closed",
   "电脑锁定，摄像头已关闭": "Computer locked, camera closed",
   "休息中，摄像头已关闭": "On a break, camera closed",
+  "离开较久，摄像头已暂时关闭，操作时自动恢复": "Away for a while — camera paused so the screen can sleep; resumes on activity",
   "没有打开": "Off",
   "座位空着，计时已暂停": "Nobody there, timer paused",
   "检测不到头部": "Can’t see your head",
@@ -1239,6 +1240,12 @@ export const EN = {
   "再加上眨眼和距离，最多占四成。状态好会晚一点提醒，疲劳时会早一点": "Blinks and distance count too, for up to 40%. A little later when you are fine, a little sooner when you are tired",
   "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗": "Only in the evening, on bright pages, and never by day. It begins very slowly and then gathers pace. All displays change together, and macOS screenshots and screen recordings come out darker too",
   "游戏和全屏视频时也会盖上暗色层，需要原画色彩或低干扰时建议关闭": "Also dims over games and full-screen video; leave this off when you want unmodified colour or less distraction",
+  "Mac 不支持": "Not on Mac",
+  "房间亮度：Mac 不支持": "Room light: not on Mac",
+  "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）": "The camera looks at three things: how far you sit, how often you blink, and whether you are there (room light: not on Mac)",
+  "未能完成更新，旧版本不受影响。请去下载页手动下载安装": "Could not finish the update; your current version is untouched. Please download it manually from the download page",
+  "有新版本 {v}。先把「歇一会」拖进「应用程序」文件夹，再从那里打开就能直接更新，或去下载页下载": "Version {v} is out. Move Little Lull into Applications and open it from there to update in place, or get it from the download page",
+  "有新版本 {v}。当前账号无法改写「应用程序」里的软件，请去下载页手动下载安装": "Version {v} is out. This account cannot replace the app in Applications; please download it manually from the download page",
 
   // ---- The preview's sample data ----
   "写完周报": "Finish the weekly report",

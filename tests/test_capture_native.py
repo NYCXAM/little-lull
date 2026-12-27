@@ -68,7 +68,6 @@ class Regions(unittest.TestCase):
             self.assertEqual((b[13],c[13],again[13]),(1,1,1))
             wrong=analyze(texture(1280,720,shade(page,.7)))[0]
             if paper==255:self.assertLess(wrong[3],a[3]-.5)  # what it would say without knowing
-    @unittest.skipUnless(sys.platform == "win32", "only Windows measures it so far")
     def test_the_rest_of_the_screen(self):
         row=b"\xf0"*4*640+b"\x20"*4*640
         page=row*720

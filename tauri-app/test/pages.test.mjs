@@ -196,6 +196,49 @@ test("pages", opts, async (t) => {
     assert.notEqual(await page.run(digits), first, "the countdown runs");
   });
 
+  await t.test("on a Mac the landscape is paused between its steps and stands still behind another window", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&mac&lang=zh");
+    await sleep(1500);
+    // A clock that can be moved on, and a window that can lose the focus
+    await page.run(`(() => { const real = Date.now.bind(Date); window.ahead = 0; Date.now = () => real() + ahead; window.front = true; document.hasFocus = () => front;
+      Object.defineProperty(screen, "height", { get: () => 2000 }); // the window does not fill the screen
+      window.loops = () => document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations === Infinity); window.one = loops().find((a) => a.animationName === "shimmer"); })()`);
+    const look = `(async () => { const from = one.currentTime, t = performance.now(); await new Promise((r) => setTimeout(r, 1000));
+      return { asleep: document.body.classList.contains("asleep"), moving: loops().filter((a) => a.playState === "running").length, pace: (one.currentTime - from) / (performance.now() - t) }; })()`;
+    const awake = await page.run(look);
+    assert.deepEqual([awake.asleep, awake.moving], [false, 0], "none of them runs by itself");
+    assert.ok(awake.pace > 0.85 && awake.pace < 1.15, `same speed as before: ${awake.pace}`);
+    await page.run(`front = false; dispatchEvent(new Event("blur"))`);
+    assert.equal((await page.run(look)).asleep, false, "not at once");
+    await page.run(`ahead += 10000`);
+    await sleep(1300);
+    const digits = `document.getElementById("hero-digits").textContent`;
+    const before = await page.run(digits);
+    assert.deepEqual(await page.run(look), { asleep: true, moving: 0, pace: 0 });
+    await sleep(600);
+    assert.notEqual(await page.run(digits), before, "the countdown goes on");
+    const jump = await page.run(`(async () => { const from = one.currentTime; dispatchEvent(new PointerEvent("pointermove")); await new Promise((r) => setTimeout(r, 250)); return one.currentTime - from; })()`);
+    assert.ok(jump >= 0 && jump < 400, `goes on from where it stood: ${jump}`);
+    assert.equal((await page.run(look)).asleep, false, "the pointer over it wakes it");
+    await page.run(`ahead += 10000`);
+    await sleep(1300);
+    await page.run(`dispatchEvent(new PointerEvent("pointermove"))`);
+    assert.equal((await page.run(look)).asleep, true, "a pointer that only rests on it does not");
+    // In front, but nobody there; the landscape across the window is there to be watched
+    await page.run(`front = true; dispatchEvent(new Event("focus")); ahead += 60000`);
+    await sleep(1300);
+    assert.equal((await page.run(look)).asleep, true);
+    await page.run(`document.getElementById("hero-vista").click(); dispatchEvent(new PointerEvent("pointermove")); ahead += 60000`);
+    await sleep(1300);
+    assert.equal((await page.run(look)).asleep, false);
+    await page.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.querySelector("[data-close]")?.click(); document.getElementById("btn-pause").click()`);
+    await sleep(700);
+    const stands = await page.run(`(async () => { const l = loops().filter((a) => getComputedStyle(a.effect.target, a.effect.pseudoElement).animationPlayState === "paused"), at = l.map((a) => a.currentTime); await new Promise((r) => setTimeout(r, 400)); return [l.length > 0, l.every((a, i) => a.currentTime === at[i])]; })()`);
+    assert.deepEqual(stands, [true, true], "what stops while reminders are paused still does");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("how hard the eyes work says something else than the countdown", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&lang=zh");
@@ -209,6 +252,64 @@ test("pages", opts, async (t) => {
     assert.deepEqual([bold, inTrack, short], [name, name, name]);
     await page.click("#btn-pause");
     assert.deepEqual(await page.run(`[document.getElementById("pace-pill").textContent, document.getElementById("pace").classList.contains("is-still")]`), ["已暂停", true]);
+  });
+
+  await t.test("buttons keep their text nodes across 1 s refreshes and update on state and language changes", async () => {
+    const ids = ["btn-pause", "btn-toggle-capture", "btn-toggle-charts", "scene-pin", "btn-pom-toggle", "btn-sound-toggle"];
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&lang=zh");
+    const elapsed0 = await page.run(`document.getElementById("hero-elapsed").textContent`);
+    await page.run(`window.__nodes = Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild]))`);
+    await sleep(2300); // at least two 1 s refreshes
+    const elapsed1 = await page.run(`document.getElementById("hero-elapsed").textContent`);
+    assert.notEqual(elapsed1, elapsed0, "at least two refreshes ran");
+    assert.deepEqual(
+      await page.run(`Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild === window.__nodes[id]]))`),
+      Object.fromEntries(ids.map((id) => [id, true])),
+      "every button keeps its original Text node while state is unchanged",
+    );
+    // Changing state updates each button's text cleanly
+    await page.click("#btn-pause");
+    await page.click("#btn-toggle-charts");
+    await page.click("#btn-pom-toggle");
+    await page.click("#btn-sound-toggle");
+    assert.deepEqual(
+      await page.run(`["btn-pause", "btn-toggle-charts", "btn-pom-toggle", "btn-sound-toggle"].map((id) => document.getElementById(id).textContent)`),
+      ["▶", "显示曲线", "暂停", "🔇"],
+    );
+    // Rest screen buttons survive 1 s countdown refreshes too
+    await page.click("#btn-start-rest");
+    await sleep(120);
+    const restClock0 = await page.run(`document.querySelector("#rest-body .rest-clock").textContent`);
+    await page.run(`window.__restNodes = [document.querySelector('[data-ract="complete"]').firstChild, document.querySelector('[data-ract="interrupt"]').firstChild]`);
+    await sleep(2200);
+    assert.notEqual(await page.run(`document.querySelector("#rest-body .rest-clock").textContent`), restClock0);
+    assert.deepEqual(
+      await page.run(`[document.querySelector('[data-ract="complete"]').firstChild === window.__restNodes[0], document.querySelector('[data-ract="interrupt"]').firstChild === window.__restNodes[1]]`),
+      [true, true],
+      "rest buttons keep their Text nodes during countdown",
+    );
+    // English updates button text and keeps Text nodes across refreshes
+    await page.open("index.html?theme=4&lang=en");
+    assert.deepEqual(
+      await page.run(`["btn-toggle-capture", "btn-toggle-charts", "btn-pom-toggle"].map((id) => document.getElementById(id).textContent)`),
+      ["Analysing", "Hide charts", "Start"],
+    );
+    await page.run(`window.__enNodes = Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild]))`);
+    await sleep(2300);
+    assert.deepEqual(
+      await page.run(`Object.fromEntries(${JSON.stringify(ids)}.map((id) => [id, document.getElementById(id).firstChild === window.__enNodes[id]]))`),
+      Object.fromEntries(ids.map((id) => [id, true])),
+    );
+    // Desktop widget pomodoro button keeps its Text node across refreshes and updates on click
+    const widget = await browser.page(340, 680);
+    await widget.open("widget.html?attach=pomodoro&lang=zh");
+    await widget.run(`window.__wNode = document.querySelector('[data-wmod="pom_toggle"]').firstChild`);
+    await sleep(2200);
+    assert.equal(await widget.run(`document.querySelector('[data-wmod="pom_toggle"]').firstChild === window.__wNode`), true);
+    await widget.click('[data-wmod="pom_toggle"]');
+    assert.equal(await widget.run(`document.querySelector('[data-wmod="pom_toggle"]').textContent`), "暂停");
+    assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 
   await t.test("layouts and the colours of the hour", async () => {
@@ -539,6 +640,69 @@ test("pages", opts, async (t) => {
     assert.deepEqual(await widget.run(live), ["◐ 9%", 4], "how much the screen is dimmed stands beside the title");
     await widget.open("widget.html?camera");
     assert.match(await widget.run(`document.body.textContent`), /离屏幕62 厘米/);
+    assert.deepEqual([page.errors, widget.errors], [[], []]);
+  });
+
+  await t.test("room light says Not on Mac across home, settings, tour and narrow widgets, while Windows stays unchanged", async () => {
+    const cases = [
+      ["zh", "Mac 不支持", "摄像头看三样东西：离屏幕多远、眨眼多不多、人在不在（房间亮度：Mac 不支持）", "房间亮度：Mac 不支持", "够亮"],
+      ["en", "Not on Mac", "The camera looks at three things: how far you sit, how often you blink, and whether you are there (room light: not on Mac)", "Room light: not on Mac", "Bright"],
+    ];
+    const page = await browser.page(1240, 860);
+    for (const [lang, wantVal, wantAria, wantBtnAria, wantWinVal] of cases) {
+      // Windows: unchanged
+      await page.open(`index.html?view=settings&lang=${lang}`);
+      assert.equal(await page.run(`document.querySelectorAll("#cam-now .cam-cell .metric-val")[2].textContent`), "—", `win off ${lang}`);
+      await page.open(`index.html?view=settings&camera&lang=${lang}`);
+      assert.equal(await page.run(`document.querySelectorAll("#cam-strip .cam-cell .metric-val")[2].textContent`), wantWinVal, `win on ${lang}`);
+      assert.equal(await page.run(`document.querySelector("#set-camera .cam-steps button[data-cam-scene='2']").classList.contains("is-na")`), false, `win pic ${lang}`);
+
+      // Mac: settings camera off & on, home strip, tour animation
+      await page.open(`index.html?view=settings&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const c = document.querySelectorAll("#cam-now .cam-cell")[2];
+        const svg = document.querySelector("#set-camera .cam-picture");
+        const btn = document.querySelector("#set-camera .cam-steps button[data-cam-scene='2']");
+        return [c.querySelector(".metric-val").textContent, c.classList.contains("is-na"), svg.getAttribute("aria-label"), btn.getAttribute("aria-label"), btn.classList.contains("is-na")];
+      })()`), [wantVal, true, wantAria, wantBtnAria, true], `mac settings off ${lang}`);
+
+      await page.open(`index.html?view=settings&camera&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const home = document.querySelectorAll("#cam-strip .cam-cell")[2];
+        const set = document.querySelectorAll("#cam-now .cam-cell")[2];
+        return [home.querySelector(".metric-val").textContent, home.classList.contains("is-na"), set.querySelector(".metric-val").textContent, set.classList.contains("is-na")];
+      })()`), [wantVal, true, wantVal, true], `mac home+settings on ${lang}`);
+
+      await page.open(`index.html?tour=3&mac&lang=${lang}`);
+      assert.deepEqual(await page.run(`(() => {
+        const svg = document.querySelector(".tour .cam-picture");
+        const btn = document.querySelector(".tour .cam-steps button[data-cam-scene='2']");
+        return [svg.getAttribute("aria-label"), btn.getAttribute("aria-label"), btn.classList.contains("is-na")];
+      })()`), [wantAria, wantBtnAria, true], `mac tour ${lang}`);
+    }
+    // Mac widget camera card at narrowest (0.42) and normal (1.0) scales, in both row and stack layouts
+    const widget = await browser.page(340, 700);
+    for (const [lang, wantVal] of cases) {
+      for (const scale of [0.42, 1]) {
+        await widget.open(`widget.html?camera&mac&scale=${scale}&lang=${lang}`);
+        const checkCard = `(() => {
+          const card = document.querySelector(".attach-card[data-key='camera']");
+          const cr = card.getBoundingClientRect();
+          const na = card.querySelector(".is-na b");
+          const nr = na.getBoundingClientRect();
+          const cells = [...card.querySelectorAll(".wm-cell, .wm-row")];
+          const clipped = cells.some((el) => el.getBoundingClientRect().right > cr.right + 1 || el.scrollWidth > el.clientWidth + 1);
+          const wrapped = [...card.querySelectorAll(".wm-cell b, .wm-row b")].some((b) => b.getClientRects().length > 1);
+          return { text: na.textContent, clipped, wrapped, cardOverflow: card.scrollWidth > card.clientWidth + 1, inCard: nr.right <= cr.right + 1 };
+        })()`;
+        const rowRes = await widget.run(checkCard);
+        assert.deepEqual(rowRes, { text: wantVal, clipped: false, wrapped: false, cardOverflow: false, inCard: true }, `widget row ${lang} scale=${scale}`);
+        await widget.run(`document.querySelector(".attach-card[data-key='camera'] [data-att-layout]").click()`);
+        await sleep(120);
+        const stackRes = await widget.run(checkCard);
+        assert.deepEqual(stackRes, { text: wantVal, clipped: false, wrapped: false, cardOverflow: false, inCard: true }, `widget stack ${lang} scale=${scale}`);
+      }
+    }
     assert.deepEqual([page.errors, widget.errors], [[], []]);
   });
 

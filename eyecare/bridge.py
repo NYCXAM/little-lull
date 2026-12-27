@@ -58,6 +58,7 @@ SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snoo
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 UNSURE_S = 4  # after a click on the other screen, readings may still be from the one before
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
+CAMERA_IDLE_OFF_S = 300  # 5 minutes of camera-away + no input on Mac: release camera so display can sleep
 # Why an activity was recognised
 WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
              "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
@@ -177,6 +178,10 @@ class HeadlessController:
         # Whether the user still has to say if the camera may open this time: "ask", "no" once refused, "" when it may.
         self.camera_answer = "ask" if c["camera"] and not c["camera_auto"] else ""
         self.camera_hold = ""  # why the camera is closed although it is switched on
+        self.mac_camera_sleep = sys.platform == "darwin"
+        self.camera_away_idle_s = 0  # consecutive seconds on Mac with camera away and no input
+        self.camera_sleep_hold = False  # temporarily closed after 5 min away+idle so macOS display can sleep
+        self.camera_sleep_away_s = 0  # continued away duration while camera is closed for display sleep
         self.app_eyes = AppEyes(history.get("app_eyes") if c["camera_apps"] else None)
         self.dimmer = self.backend.Dimmer() if (self.backend and not testing) else None
 
@@ -720,11 +725,27 @@ class HeadlessController:
     def _watch_eyes(self, ctx, exe, active, state, front=""):
         """Count the last report of the camera window, if there is one. `exe` is what is looked at, `front` the window in use."""
         c, cam = self.live.c, self.camera
-        self.camera_hold = self._camera_wait(ctx, front or exe) if c["camera"] else "off"
-        if self.camera_hold:
+        base_hold = self._camera_wait(ctx, front or exe) if c["camera"] else "off"
+        if base_hold:
+            self.camera_away_idle_s = 0
+            self.camera_sleep_hold = False
+            self.camera_sleep_away_s = 0
+            self.camera_hold = base_hold
             if cam.now:
                 cam.clear()
             return
+        if self.camera_sleep_hold:
+            if active:
+                self.camera_sleep_hold = False
+                self.camera_away_idle_s = 0
+                self.camera_sleep_away_s = 0
+            else:
+                self.camera_sleep_away_s += 1
+                self.camera_hold = "idle"
+                if cam.now:
+                    cam.clear()
+                return
+        self.camera_hold = ""
         frame = self._in_view()[1] if self.aside_part else self.signals.cached
         cam.tick(
             c, time.monotonic(), active=active, page=(frame.p10 + frame.median + frame.p90) / 3 if frame else None,
@@ -732,6 +753,17 @@ class HeadlessController:
             text=frame.height if frame and frame.text >= .12 and not self.aside_part else None, dpi=getattr(state, "pitch", 0) or 0)
         if c["camera_apps"] and cam.second and exe and exe != OWN_EXE and ctx in ELIGIBLE | GAMES | {"video", "busy"} and not self._off(exe, "watch"):
             self.app_eyes.add(exe, *cam.second)
+        if self.mac_camera_sleep:
+            if cam.presence == "away" and not active and not cam.testing:
+                self.camera_away_idle_s += 1
+                if self.camera_away_idle_s >= CAMERA_IDLE_OFF_S:
+                    self.camera_sleep_hold = True
+                    self.camera_sleep_away_s = cam.away_s
+                    self.camera_hold = "idle"
+                    if cam.now:
+                        cam.clear()
+            else:
+                self.camera_away_idle_s = 0
 
     def _keep_cal(self, cal, others):
         self.live.c.update(camera_cal=cal, camera_cals=others)
@@ -1115,6 +1147,8 @@ class HeadlessController:
         )
         self._watch_eyes(ctx, self.aside_exe if aside else exe, active, state, front=exe)
         cam = self.camera
+        cam_presence = "away" if self.camera_sleep_hold else cam.presence
+        cam_away_s = self.camera_sleep_away_s if self.camera_sleep_hold else cam.away_s
         delivery = m.step(
             now, ctx, level, lambda: self.can_deliver(exe),
             rates=rates, resumed=resumed, game_exited=exited,
@@ -1125,7 +1159,7 @@ class HeadlessController:
             logical_h=logical_height(exp_frame.height, dpi_seen) if exp_frame else -1.0,
             is_small=small, wheel=bool(getattr(s, "scroll", 0) > 0),
             pad_engaged=bool(controller), quiet_s=self.interruption.quiet, fine=fine,
-            presence=cam.presence, away_s=cam.away_s, camera=cam.load() if cam.parts else None,
+            presence=cam_presence, away_s=cam_away_s, camera=cam.load() if cam.parts else None,
         )
         if not own and m.ask_eyes(self.interruption.quiet):
             self._emit_event("checkin", "眼睛累吗？")
@@ -1477,6 +1511,9 @@ class HeadlessController:
                     self.camera = Camera()
                 if "camera" in updates:
                     self.camera_answer = ""  # switched on by hand: it opens now
+                    self.camera_away_idle_s = 0
+                    self.camera_sleep_hold = False
+                    self.camera_sleep_away_s = 0
                 if not new_c["camera_apps"]:
                     self.app_eyes = AppEyes()  # switched off means gone, not only hidden
                 if "startup" in updates and sys.platform != "darwin":
@@ -1725,6 +1762,7 @@ class HeadlessController:
                 signals=dict(
                     scene=self.last_scene_card,
                     status=self.signals.status,
+                    quiet_s=self.interruption.quiet,  # no key and no pointer for so long
                     capture_requested=self.capture_requested,
                     permission_denied=self.off_reason in ("screen_permission", REASONS["screen_permission"]),
                     paused=self.blind_why if self.blind_s >= 5 else "",
@@ -1752,7 +1790,7 @@ class HeadlessController:
                     refused=getattr(self.dimmer, "refused", False),
                     problem=self.dimmer.problem if self.dimmer else "",
                 ),
-                camera=self.camera.snapshot(m.c["near_cm"]) | dict(
+                camera=(self.camera.snapshot(m.c["near_cm"]) | ({"presence": "away"} if self.camera_sleep_hold else {})) | dict(
                     on=m.c["camera"], hold=self.camera_answer or self.camera_hold,
                     usual=m.c["camera_cal"].get("cm"), second="side" in m.c["camera_cal"], beside=self.beside,
                     screens=self.backend.screen_count() if (self.backend and hasattr(self.backend, "screen_count")) else None,
