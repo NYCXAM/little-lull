@@ -897,7 +897,12 @@ function nap() {
     watching: Boolean(ui.resting || document.querySelector(".vista-view") || (innerHeight >= screen.height && innerWidth >= screen.width)),
   }));
 }
-function touched() {
+function touched(ev) {
+  if (ev?.type === "pointermove") {
+    const at = `${ev.screenX},${ev.screenY}`;
+    if (at === ui.pointerAt) return; // the page moved under a pointer at rest
+    ui.pointerAt = at;
+  }
   ui.touched = Date.now();
   if (document.body.classList.contains("asleep")) nap();
 }

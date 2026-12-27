@@ -223,7 +223,9 @@ test("pages in English", opts, async (t) => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?tour=0&lang=zh");
     await page.click('.tour [data-lang="en"]');
-    await sleep(1500);
+    // It loads the page anew, which takes longer while the other tests run
+    for (let i = 0; i < 50 && !(await page.run(`document.documentElement.lang === "en" && Boolean(document.querySelector(".tour"))`).catch(() => false)); i++) await sleep(100);
+    await sleep(500);
     for (let i = 0; i < 9; i++) {
       assert.deepEqual(await page.run(LEFT), [], `step ${i + 1}`);
       if (i < 8) await page.click('.tour [data-go="next"]');

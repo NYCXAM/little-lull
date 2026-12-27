@@ -221,6 +221,10 @@ test("pages", opts, async (t) => {
     const jump = await page.run(`(async () => { const from = one.currentTime; dispatchEvent(new PointerEvent("pointermove")); await new Promise((r) => setTimeout(r, 250)); return one.currentTime - from; })()`);
     assert.ok(jump >= 0 && jump < 400, `goes on from where it stood: ${jump}`);
     assert.equal((await page.run(look)).asleep, false, "the pointer over it wakes it");
+    await page.run(`ahead += 10000`);
+    await sleep(1300);
+    await page.run(`dispatchEvent(new PointerEvent("pointermove"))`);
+    assert.equal((await page.run(look)).asleep, true, "a pointer that only rests on it does not");
     // In front, but nobody there; the landscape across the window is there to be watched
     await page.run(`front = true; dispatchEvent(new Event("focus")); ahead += 60000`);
     await sleep(1300);
