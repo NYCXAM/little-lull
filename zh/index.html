@@ -4,16 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>歇一会</title>
-  <meta name="description" content="Windows 桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
+  <meta name="description" content="Windows 和 Mac 上的桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
   <meta property="og:title" content="歇一会" />
-  <meta property="og:description" content="Windows 桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
+  <meta property="og:description" content="Windows 和 Mac 上的桌面护眼助手。估算眼睛有多累，等你停手时再提醒休息。所有分析都在本机完成。" />
   <link rel="icon" href="../favicon.ico" sizes="32x32" />
   <link rel="icon" href="../icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
   <link rel="canonical" href="https://little-lull.maxcai.dev/zh/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-DV7jkA9T.js"></script>
+  <script type="module" crossorigin src="../assets/page-CceZgDKg.js"></script>
   <link rel="stylesheet" crossorigin href="../assets/page-Bt1hp3Yg.css">
 </head>
 <body>
@@ -34,8 +34,8 @@
     <div class="front">
       <div class="words">
         <h1>眼睛累了，<br />歇一会</h1>
-        <p>放在 Windows 桌面上的护眼助手。它估算你的眼睛有多累，等你停手的时候再提醒你。</p>
-        <p class="go"><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">下载 Windows 版</a><a href="#try">在网页里试一试</a><a href="https://github.com/NYCXAM/little-lull">在 GitHub 上看</a></p>
+        <p>放在桌面上的护眼助手，支持 Windows 和 Mac。它估算你的眼睛有多累，等你停手的时候再提醒你。</p>
+        <p class="go"><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">下载 Windows 版</a><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">下载 Mac 版</a><a href="#try">在网页里试一试</a><a href="https://github.com/NYCXAM/little-lull">在 GitHub 上看</a></p>
       </div>
       <div id="piece"></div>
     </div>
@@ -147,7 +147,7 @@
       <div id="cam"></div>
       <div>
         <h2>想更准，再打开摄像头</h2>
-        <p class="lead">可选，默认关闭。它看你离屏幕多远、眨眼多不多、房间亮不亮、人在不在。画面只在你电脑的内存里看一眼就丢掉，不保存，不上传。 <a href="#inside">它是怎么算出来的</a></p>
+        <p class="lead">可选，默认关闭。它看你离屏幕多远、眨眼多不多、人在不在，Windows 版还会看房间亮不亮。画面只在你电脑的内存里看一眼就丢掉，不保存，不上传。 <a href="#inside">它是怎么算出来的</a></p>
         <div class="choice" id="camPick" role="group" aria-label="想更准，再打开摄像头"><button type="button" data-i="0">不开摄像头</button><button type="button" data-i="1">打开摄像头</button></div>
         <dl id="camList" aria-live="polite"></dl>
       </div>
@@ -217,7 +217,7 @@
     <p class="lead">屏幕分析和摄像头都没用大语言模型，也不连在线服务。画面在你的电脑上变成数字，后面只用这些数字判断。</p>
     <div class="reel" data-film="screen">
       <div class="shot" aria-hidden="true"><div class="code"><div class="source"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>12 × 8 个小块，画面是示意</p></div>
-      <div><h3>屏幕分析</h3><ol><li><button type="button"><b>只看画面特征，不认字</b>大约每秒看一次你正在用的窗口。</button></li><li><button type="button"><b>取 96 个小块</b>显卡算出它们的亮度、对比度、文字疏密和画面变化。</button></li><li><button type="button"><b>用 38 个数判断页面类型</b>一个很小的神经网络，看它像代码、表格还是文章。</button></li><li><button type="button"><b>合起来猜：正在写代码</b>再加上你用的软件、打字和滚动的节奏。猜错了，改一次就记得。</button></li></ol><p>自己写的 C++ 程序，用 Windows 自带的 Direct3D 11，没有用现成的识别库。</p></div>
+      <div><h3>屏幕分析</h3><ol><li><button type="button"><b>只看画面特征，不认字</b>大约每秒看一次你正在用的窗口。</button></li><li><button type="button"><b>取 96 个小块</b>显卡算出它们的亮度、对比度、文字疏密和画面变化。</button></li><li><button type="button"><b>用 38 个数判断页面类型</b>一个很小的神经网络，看它像代码、表格还是文章。</button></li><li><button type="button"><b>合起来猜：正在写代码</b>再加上你用的软件、打字和滚动的节奏。猜错了，改一次就记得。</button></li></ol><p>自己写的程序，Windows 上用系统自带的 Direct3D 11，Mac 上用 ScreenCaptureKit，没有用现成的识别库。</p></div>
     </div>
     <div class="reel" data-film="eye">
       <div class="shot" aria-hidden="true"><svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 145Q240-58 440 145 240 322 40 145Z"/></clipPath></defs>
@@ -236,7 +236,7 @@
     <div class="wall"></div>
     <div class="nap"></div>
     <p class="bye">夜深了，早点歇着。</p>
-    <p class="fine"><span>在 Windows 11 上开发和测试。用眼负担是估算，不是医学测量。</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
+    <p class="fine"><span>在 Windows 11 和 macOS 26 上开发和测试。用眼负担是估算，不是医学测量。</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
   </footer>
 </body>
 </html>

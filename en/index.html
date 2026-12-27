@@ -4,16 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Little Lull</title>
-  <meta name="description" content="An eye-care companion for the Windows desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
+  <meta name="description" content="An eye-care companion for the Windows and Mac desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
   <meta property="og:title" content="Little Lull" />
-  <meta property="og:description" content="An eye-care companion for the Windows desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
+  <meta property="og:description" content="An eye-care companion for the Windows and Mac desktop. It estimates how tired your eyes are and waits until your hands stop before it suggests a break. Everything is worked out on your own computer." />
   <link rel="icon" href="../favicon.ico" sizes="32x32" />
   <link rel="icon" href="../icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
   <link rel="canonical" href="https://little-lull.maxcai.dev/en/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-DV7jkA9T.js"></script>
+  <script type="module" crossorigin src="../assets/page-CceZgDKg.js"></script>
   <link rel="stylesheet" crossorigin href="../assets/page-Bt1hp3Yg.css">
 </head>
 <body>
@@ -34,8 +34,8 @@
     <div class="front">
       <div class="words">
         <h1>Tired eyes?<br />Rest a little.</h1>
-        <p>An eye-care companion for your Windows desktop. It works out how tired your eyes are, then waits for you to pause before it says anything.</p>
-        <p class="go"><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">Download for Windows</a><a href="#try">Try it on this page</a><a href="https://github.com/NYCXAM/little-lull">See it on GitHub</a></p>
+        <p>An eye-care companion for your desktop, on Windows and Mac. It works out how tired your eyes are, then waits for you to pause before it says anything.</p>
+        <p class="go"><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">Download for Windows</a><a class="main" href="https://github.com/NYCXAM/little-lull/releases/latest">Download for Mac</a><a href="#try">Try it on this page</a><a href="https://github.com/NYCXAM/little-lull">See it on GitHub</a></p>
       </div>
       <div id="piece"></div>
     </div>
@@ -147,7 +147,7 @@
       <div id="cam"></div>
       <div>
         <h2>Add a camera for a closer guess</h2>
-        <p class="lead">Optional, and off by default. It looks at how far you sit, how often you blink, how light the room is and whether you’re there. Each picture is seen once in your computer’s memory and dropped, never saved and never sent. <a href="#inside">How it works that out</a></p>
+        <p class="lead">Optional, and off by default. It looks at how far you sit, how often you blink and whether you’re there, and on Windows also at how light the room is. Each picture is seen once in your computer’s memory and dropped, never saved and never sent. <a href="#inside">How it works that out</a></p>
         <div class="choice" id="camPick" role="group" aria-label="Add a camera for a closer guess"><button type="button" data-i="0">Without the camera</button><button type="button" data-i="1">With the camera</button></div>
         <dl id="camList" aria-live="polite"></dl>
       </div>
@@ -217,7 +217,7 @@
     <p class="lead">Neither screen analysis nor the camera uses a large language model or an online service. Pictures become numbers on your computer, and only the numbers are used after that.</p>
     <div class="reel" data-film="screen">
       <div class="shot" aria-hidden="true"><div class="code"><div class="source"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><p>12 × 8 patches on a drawn page</p></div>
-      <div><h3>Screen analysis</h3><ol><li><button type="button"><b>It looks at the picture, not the words</b>About once a second it takes in the window you’re using.</button></li><li><button type="button"><b>96 small patches</b>The graphics card works out their brightness, contrast, text density and change.</button></li><li><button type="button"><b>38 numbers name the kind of page</b>A very small neural network says whether it looks like code, a spreadsheet or an article.</button></li><li><button type="button"><b>Put together: you’re coding</b>The app you’re in and the rhythm of your typing and scrolling count too. If it’s wrong, correct it once and it remembers.</button></li></ol><p>A C++ program of its own on Direct3D 11, which is part of Windows. It uses no ready-made recognition library.</p></div>
+      <div><h3>Screen analysis</h3><ol><li><button type="button"><b>It looks at the picture, not the words</b>About once a second it takes in the window you’re using.</button></li><li><button type="button"><b>96 small patches</b>The graphics card works out their brightness, contrast, text density and change.</button></li><li><button type="button"><b>38 numbers name the kind of page</b>A very small neural network says whether it looks like code, a spreadsheet or an article.</button></li><li><button type="button"><b>Put together: you’re coding</b>The app you’re in and the rhythm of your typing and scrolling count too. If it’s wrong, correct it once and it remembers.</button></li></ol><p>A program of its own, on Direct3D 11 in Windows and ScreenCaptureKit on the Mac. It uses no ready-made recognition library.</p></div>
     </div>
     <div class="reel" data-film="eye">
       <div class="shot" aria-hidden="true"><svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 145Q240-58 440 145 240 322 40 145Z"/></clipPath></defs>
@@ -228,7 +228,7 @@
       <div><h3>Camera</h3><ol><li><button type="button"><b>Find the points around the eyes</b>MediaPipe’s face model looks at about 15 pictures a second and marks 478 points on your face.</button></li><li><button type="button"><b>Lean in and the iris gets wider</b>An iris is about 11.7 mm wide in nearly everyone.</button></li><li><button type="button"><b>Compare with the calibration</b>How wide the iris is now tells roughly how far you sit from the screen.</button></li><li><button type="button"><b>Close, then open</b>Lids that close and quickly open again count as one blink.</button></li></ol><p>This is the Face Landmarker model. With no face in view, EfficientDet-Lite0 checks whether somebody is still in the seat. Both models are installed with the app.</p></div>
     </div>
     <h3 class="made">Built on open source</h3>
-    <ul class="parts"><li><a href="https://github.com/google-ai-edge/mediapipe">MediaPipe</a><span>Finds your face, or a person in the seat</span><small>Apache-2.0</small></li><li><a href="https://github.com/tauri-apps/tauri">Tauri</a><span>Windows, tray and updates</span><small>MIT / Apache-2.0</small></li><li><a href="https://www.python.org/">Python</a><span>Timing and estimates in the background</span><small>PSF-2.0</small></li><li><a href="https://github.com/vitejs/vite">Vite</a><span>Bundles the interface and this page</span><small>MIT</small></li></ul>
+    <ul class="parts"><li><a href="https://github.com/google-ai-edge/mediapipe">MediaPipe</a><span>Finds your face, or a person in the seat</span><small>Apache-2.0</small></li><li><a href="https://github.com/tauri-apps/tauri">Tauri</a><span>App windows, tray and updates</span><small>MIT / Apache-2.0</small></li><li><a href="https://www.python.org/">Python</a><span>Timing and estimates in the background</span><small>PSF-2.0</small></li><li><a href="https://github.com/vitejs/vite">Vite</a><span>Bundles the interface and this page</span><small>MIT</small></li></ul>
     <p class="small">The app itself is open source too, under GPL-3.0. <a href="https://github.com/NYCXAM/little-lull/blob/main/README.md#how-it-works">Read more about it on GitHub</a></p>
   </section>
 
@@ -236,7 +236,7 @@
     <div class="wall"></div>
     <div class="nap"></div>
     <p class="bye">It’s late. Get some rest.</p>
-    <p class="fine"><span>Built and tested on Windows 11. Eye strain is an estimate, not a medical measurement.</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
+    <p class="fine"><span>Built and tested on Windows 11 and macOS 26. Eye strain is an estimate, not a medical measurement.</span><a href="https://github.com/NYCXAM/little-lull">GitHub</a></p>
   </footer>
 </body>
 </html>
