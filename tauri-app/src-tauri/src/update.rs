@@ -404,6 +404,22 @@ mod here {
             );
             assert_eq!(classify_mac_bundle(None, Some(home), true), (false, None));
         }
+
+        #[test]
+        fn detects_readonly_bundle_on_disk() {
+            use std::os::unix::fs::PermissionsExt;
+            let base = std::env::temp_dir().join(format!("eyecare-ro-test-{}", std::process::id()));
+            let bundle = base.join("Test.app");
+            let contents = bundle.join("Contents");
+            let _ = std::fs::remove_dir_all(&base);
+            std::fs::create_dir_all(&contents).unwrap();
+            assert!(super::is_bundle_writable(&bundle));
+            std::fs::set_permissions(&bundle, std::fs::Permissions::from_mode(0o555)).unwrap();
+            assert!(!super::is_bundle_writable(&bundle));
+            std::fs::set_permissions(&bundle, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(super::is_bundle_writable(&bundle));
+            let _ = std::fs::remove_dir_all(&base);
+        }
     }
 }
 
