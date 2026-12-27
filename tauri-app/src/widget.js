@@ -5,7 +5,7 @@
  */
 import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, onPeer, startTicker } from "./api.js";
-import { wireTouch, onSound, setAudioEnabled, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
+import { wireTouch, onSound, setAudioEnabled, setAudioMac, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
 import { followLang, say, startLang, t } from "./i18n.js";
 import { isMac, setHTML, setText, themeId } from "./format.js";
@@ -291,6 +291,7 @@ function render(state) {
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
   setAudioEnabled(desk.sound !== false);
+  setAudioMac(isMac(state));
   $("widget-stage").classList.toggle("paused", live.paused);
 
   const art = artOf(live);

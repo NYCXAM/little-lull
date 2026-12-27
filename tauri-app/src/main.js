@@ -6,6 +6,7 @@ import { RATES, limitFrames } from "./frames.js";
 import { initBridge, fetchState, noteSound, fetchOpenApps, knownAppNames, performAction, tauriCall, isTauri, onPeer, tellPeers, startTicker } from "./api.js";
 import {
   setAudioEnabled,
+  setAudioMac,
   onSound,
   playThemeWarp,
   playPropSound,
@@ -2204,6 +2205,7 @@ function applyState(state) {
   const theme = themeId(state.desk?.theme);
   const soundOn = state.desk?.sound !== false;
   setAudioEnabled(soundOn);
+  setAudioMac(isMac(state));
 
   if (state.last_toast && state.last_toast.id > ui.lastToastId) {
     ui.lastToastId = state.last_toast.id;

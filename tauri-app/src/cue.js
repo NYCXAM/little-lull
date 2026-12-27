@@ -8,7 +8,7 @@ import { followLang, say, startLang } from "./i18n.js";
 import { isMac, themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
 import { TIP } from "./camera-ui.js";
-import { wireTouch, onSound, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
+import { wireTouch, onSound, setAudioEnabled, setAudioMac, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
 import { createCueTimer, dismissCue } from "./cue-timer.js";
 
 const esc = (s) =>
@@ -109,6 +109,7 @@ function render(state) {
   document.body.classList.toggle("no-motion", state.config?.motion === false);
   limitFrames(state.config?.fps);
   setAudioEnabled(state.desk.sound !== false);
+  setAudioMac(isMac(state));
 
   const root = document.getElementById("cue-root");
   const prompt = state.live.prompt;
