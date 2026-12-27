@@ -1777,7 +1777,7 @@ function renderSettingsView(state) {
           <div class="desk-head"><h3>自动调暗屏幕</h3><small id="dim-now"></small></div>
           ${checkField("auto_dim", "屏幕太亮时，慢慢调暗", Boolean(c.auto_dim), mac ? "晚上画面偏亮时才调，白天不调。开头很慢，再渐渐加快。所有显示器一起变，系统截图和录屏也会跟着变暗" : "晚上画面偏亮时才调，白天不调。开了摄像头，就看画面比房间亮多少。开头很慢，再渐渐加快")}
           ${mac ? "" : `<div class="form-row">
-            <div><div>调暗方式</div><div class="scene-sub">软件调光只能让所有显示器一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，每台显示器按自己的画面分开调，但要每台都支持。有的显示器可能会把每次调节写进存储，写多了会损耗，所以每天调的次数有上限</div></div>
+            <div><div>调暗方式</div><div class="scene-sub">软件调光只能让所有显示器一起变暗，有些截图和录屏也会变暗，有的显示器上文字周围会有亮点。屏幕调光直接调低显示器的亮度，白底更干净，每台显示器按自己的画面分开调，但要每台都支持。有的显示器会记住每次亮度改动，次数太多，以后可能存不住设置，但不会伤屏幕。所以软件会尽量少调，当天调得太多时，亮度先停几个小时不变</div></div>
             <select id="cfg-dim_by">${[["picture", "软件调光"], ["lamp", "屏幕调光"]].map(([v, n]) => `<option value="${v}" ${(c.dim_by || "picture") === v ? "selected" : ""}>${n}</option>`).join("")}</select>
           </div>`}
           <div class="scene-sub" id="dim-guess" style="margin:8px 0;" hidden></div>
