@@ -297,6 +297,21 @@ impl Default for MacPointerState {
     }
 }
 
+#[cfg(target_os = "macos")]
+struct MacCueHoverState {
+    visible: bool,
+    inside: bool,
+    last: (i32, i32),
+    last_emit: Option<std::time::Instant>,
+}
+
+#[cfg(target_os = "macos")]
+impl Default for MacCueHoverState {
+    fn default() -> Self {
+        Self { visible: false, inside: false, last: (i32::MIN, i32::MIN), last_emit: None }
+    }
+}
+
 struct AppState {
     bridge: Arc<Mutex<BridgeInfo>>,
     child: Arc<Mutex<Option<Child>>>,
@@ -308,6 +323,8 @@ struct AppState {
     widget_size: Mutex<Option<PhysicalSize<u32>>>, // what its page asked for last
     #[cfg(target_os = "macos")]
     widget_pointer: Mutex<MacPointerState>,
+    #[cfg(target_os = "macos")]
+    cue_hover: Mutex<MacCueHoverState>,
     #[cfg(target_os = "macos")]
     login_detect: Arc<Mutex<(bool, bool)>>,
 }
@@ -1086,6 +1103,79 @@ fn step_mac_pointer(app: &tauri::AppHandle) -> u64 {
     next_ms
 }
 
+/// Track pointer hover over the non-key macOS cue panel via NSEvent.mouseLocation so
+/// "hover to keep open" works even when another app is frontmost and WKWebView receives no mousemove.
+#[cfg(target_os = "macos")]
+fn cue_mouse_state(app: &tauri::AppHandle) -> Option<(bool, (i32, i32))> {
+    const INSET: f64 = 16.0; // matches .cue-card shadow margin inside CUE_MARGIN = 20
+    let win = app.get_webview_window("cue")?;
+    let ptr = win.ns_window().ok()?;
+    let (mouse, frame) = unsafe {
+        let ns_win = &*(ptr as *const NSWindow);
+        (NSEvent::mouseLocation(), ns_win.frame())
+    };
+    let left = frame.origin.x + INSET;
+    let right = frame.origin.x + (frame.size.width - INSET).max(INSET);
+    let bottom = frame.origin.y + INSET;
+    let top = frame.origin.y + (frame.size.height - INSET).max(INSET);
+    let inside = mouse.x >= left && mouse.x <= right && mouse.y >= bottom && mouse.y <= top;
+    let pos = (mouse.x.round() as i32, mouse.y.round() as i32);
+    Some((inside, pos))
+}
+
+#[cfg(target_os = "macos")]
+fn reset_mac_cue_hover(app: &tauri::AppHandle, visible: bool) {
+    let state = app.state::<AppState>();
+    let cur = if visible { cue_mouse_state(app) } else { None };
+    let mut ch = state.cue_hover.lock().unwrap();
+    ch.visible = visible;
+    ch.last_emit = None;
+    if let Some((inside, pos)) = cur {
+        // Record initial pointer state without emitting: a cursor already parked from clicking the previous
+        // card must not extend the new card's timer unless the user actually moves onto or inside it.
+        ch.inside = inside;
+        ch.last = pos;
+    } else {
+        ch.inside = false;
+        ch.last = (i32::MIN, i32::MIN);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn step_mac_cue_hover(app: &tauri::AppHandle) -> u64 {
+    let state = app.state::<AppState>();
+    if !state.cue_hover.lock().unwrap().visible {
+        return 200;
+    }
+    let Some((inside, pos)) = cue_mouse_state(app) else {
+        return 200;
+    };
+    let emit = {
+        let mut ch = state.cue_hover.lock().unwrap();
+        if !ch.visible {
+            return 200;
+        }
+        let now = std::time::Instant::now();
+        let moved = pos != ch.last;
+        let out = if inside && (!ch.inside || (moved && ch.last_emit.is_none_or(|t| now.duration_since(t).as_millis() >= 400))) {
+            ch.last_emit = Some(now);
+            Some(true)
+        } else if !inside && ch.inside {
+            ch.last_emit = Some(now);
+            Some(false)
+        } else {
+            None
+        };
+        ch.inside = inside;
+        ch.last = pos;
+        out
+    };
+    if let Some(over) = emit {
+        let _ = app.emit_to("cue", "cue-hover", over);
+    }
+    35
+}
+
 #[cfg(target_os = "macos")]
 fn watch_pointer_mac(app: tauri::AppHandle) {
     use std::sync::mpsc;
@@ -1095,7 +1185,7 @@ fn watch_pointer_mac(app: tauri::AppHandle) {
         let app_clone = app.clone();
         if app
             .run_on_main_thread(move || {
-                let delay = step_mac_pointer(&app_clone);
+                let delay = step_mac_pointer(&app_clone).min(step_mac_cue_hover(&app_clone));
                 let _ = tx.try_send(delay);
             })
             .is_err()
@@ -1436,6 +1526,7 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
                         panel.set_level(PanelLevel::Status.value());
                         panel.order_front_regardless();
                     }
+                    reset_mac_cue_hover(&app_clone, true);
                 });
                 return;
             }
@@ -1443,6 +1534,10 @@ fn show_cue(app: tauri::AppHandle, show: bool, width: Option<f64>, height: Optio
         if let Some(win) = app.get_webview_window("cue") {
             show_quietly(&win, show);
         }
+        let app_clone = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            reset_mac_cue_hover(&app_clone, show);
+        });
         return;
     }
     #[cfg(not(target_os = "macos"))]
@@ -1783,6 +1878,8 @@ pub fn run() {
             widget_size: Mutex::new(None),
             #[cfg(target_os = "macos")]
             widget_pointer: Mutex::new(MacPointerState::default()),
+            #[cfg(target_os = "macos")]
+            cue_hover: Mutex::new(MacCueHoverState::default()),
             #[cfg(target_os = "macos")]
             login_detect,
         })

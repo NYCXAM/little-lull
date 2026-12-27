@@ -1,6 +1,6 @@
 /**
  * Floating Non-Focus-Stealing Reminder & Return Confirmation Window (cue.html).
- * Clean human copy, hover pauses auto-dismiss, transparent frameless shell.
+ * Clean human copy, hover extends auto-dismiss, transparent frameless shell.
  */
 import { limitFrames } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, tellPeers, onPeer, startTicker } from "./api.js";
@@ -9,6 +9,7 @@ import { isMac, themeId } from "./format.js";
 import { shadeLike } from "./shade.js";
 import { TIP } from "./camera-ui.js";
 import { wireTouch, onSound, setAudioEnabled, playCueMelody, playTodoCheck, playSnap } from "./audio.js";
+import { createCueTimer, dismissCue } from "./cue-timer.js";
 
 const esc = (s) =>
   String(s ?? "")
@@ -21,10 +22,20 @@ const CUE_MARGIN = 20; // room for the card's shadow; matches .cue-card in style
 
 let inTauri = false;
 let currentState = null;
-let hoverPaused = false;
-let dismissTimer = null;
 let lastRenderKey = "";
 let lastFit = "";
+let lastMoveAt = 0;
+
+const dismissTimer = createCueTimer({
+  onExpire: async () => {
+    if (!inTauri) return;
+    await dismissCue({
+      hasPrompt: Boolean(currentState?.live.prompt),
+      fade: () => performAction("fade"),
+      hide: () => tauriCall("show_cue", { show: false }),
+    });
+  },
+});
 
 /** Ask for a window that fits the card. The scale goes along because Windows text size enlarges the page, not the window. */
 function fitWindow() {
@@ -37,20 +48,10 @@ function fitWindow() {
   tauriCall("fit_cue", { width: CUE_WIDTH, height, ratio: window.devicePixelRatio });
 }
 
-/** The offer goes with its card. The backend decides when an unanswered one comes back. */
-function resetDismissTimer(ms) {
-  clearTimeout(dismissTimer);
-  if (!ms || hoverPaused) return;
-  dismissTimer = setTimeout(async () => {
-    if (hoverPaused || !inTauri) return;
-    if (currentState?.live.prompt) await performAction("fade");
-    await tauriCall("show_cue", { show: false });
-  }, ms);
-}
-
 async function act(action, payload = {}) {
   const theme = currentState?.desk?.theme ?? 0;
   if (action === "start_rest") {
+    dismissTimer.disarm();
     playCueMelody(currentState?.config, "start");
     await performAction("start_rest");
     if (inTauri) {
@@ -62,18 +63,22 @@ async function act(action, payload = {}) {
     const res = await performAction("replace_activity");
     if (res?.state) render(res.state);
   } else if (action === "snooze") {
+    dismissTimer.disarm();
     playSnap(theme);
     await performAction("snooze", payload.minutes ? { minutes: Number(payload.minutes) } : {});
     if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "eyes" || action === "eyes_skip") {
+    dismissTimer.disarm();
     playSnap(theme);
     await performAction("checkin", { answer: action === "eyes" ? Number(payload.answer) : null });
     if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "cam_yes" || action === "cam_no") {
+    dismissTimer.disarm();
     playSnap(theme);
     await performAction("camera_answer", { open: action === "cam_yes" });
     if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "tip_cal") {
+    dismissTimer.disarm();
     playSnap(theme);
     await performAction("camera_tip_done");
     if (inTauri) {
@@ -82,11 +87,13 @@ async function act(action, payload = {}) {
     }
     tellPeers({ type: "calibrate" });
   } else if (action === "tip_done" || action === "tip_never") {
+    dismissTimer.disarm();
     playSnap(theme);
     if (action === "tip_never") await performAction("save_config", { config: { camera_tips: false } });
     await performAction("camera_tip_done");
     if (inTauri) await tauriCall("show_cue", { show: false });
   } else if (action === "confirm_return") {
+    dismissTimer.disarm();
     if (payload.rested) playTodoCheck(theme, true);
     await performAction("confirm_return", payload);
     if (inTauri) await tauriCall("show_cue", { show: false });
@@ -115,6 +122,7 @@ function render(state) {
   if (!prompt && !pending && !asking && !open && !tip) {
     lastRenderKey = "";
     lastFit = "";
+    dismissTimer.disarm();
     root.innerHTML = "";
     return;
   }
@@ -155,7 +163,7 @@ function render(state) {
           ${[5, 10, 15].map((n) => `<button class="btn-ghost" data-cact="snooze" data-minutes="${n}">${n} 分钟</button>`).join("")}
         </div>
       </div>`);
-    resetDismissTimer(14000);
+    dismissTimer.arm(14000);
   } else if (pending) {
     const mins = Math.max(1, Math.round(pending.away_s / 60));
     root.innerHTML = say(`
@@ -168,7 +176,7 @@ function render(state) {
           <button class="btn-ghost" data-cact="ret_no" style="padding:8px 12px;font-size:12.5px;">在看手机</button>
         </div>
       </div>`);
-    resetDismissTimer(pending.seen ? 25000 : 9000); // whoever just came back is still sitting down
+    dismissTimer.arm(pending.seen ? 25000 : 9000); // whoever just came back is still sitting down
   } else if (open) {
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
@@ -179,7 +187,7 @@ function render(state) {
           <button class="btn-ghost" data-cact="cam_no" style="padding:8px 12px;font-size:12.5px;">这次不开</button>
         </div>
       </div>`);
-    resetDismissTimer(30000);
+    dismissTimer.arm(30000);
   } else if (tip) {
     const [title, text] = TIP[tip.kind];
     const once = tip.kind === "cal" || tip.kind === "lens";
@@ -192,7 +200,7 @@ function render(state) {
           <button class="btn-ghost" data-cact="${once ? "tip_done" : "tip_never"}" style="padding:8px 12px;font-size:12.5px;">${once ? "以后再说" : "不再提示"}</button>
         </div>
       </div>`);
-    resetDismissTimer(once ? 22000 : 9000);
+    dismissTimer.arm(once ? 22000 : 9000);
   } else {
     root.innerHTML = say(`
       <div class="cue-card" id="cue-card">
@@ -205,20 +213,21 @@ function render(state) {
         </div>
         <div style="font-size:11.5px;color:var(--muted);margin-top:8px;">用来检查负荷估得准不准，一天最多问两次。</div>
       </div>`);
-    clearTimeout(dismissTimer); // the bridge takes the question back by itself
+    dismissTimer.arm(0); // the bridge takes the question back by itself; mouse movement must never add a timer
   }
   fitWindow();
 }
 
 function wire() {
   const root = document.getElementById("cue-root");
-  root.addEventListener("mouseenter", () => {
-    hoverPaused = true;
-    clearTimeout(dismissTimer);
+  root.addEventListener("mousemove", () => {
+    const now = performance.now();
+    if (now - lastMoveAt < 250) return;
+    lastMoveAt = now;
+    dismissTimer.onMove();
   });
   root.addEventListener("mouseleave", () => {
-    hoverPaused = false;
-    resetDismissTimer(7000);
+    dismissTimer.onLeave();
   });
   root.addEventListener("click", (ev) => {
     const btn = ev.target.closest("[data-cact]");
@@ -241,6 +250,15 @@ async function boot() {
   wireTouch(() => themeId(currentState?.desk?.theme));
   wire();
   inTauri = await isTauri();
+  if (inTauri) {
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      await listen("cue-hover", ({ payload }) => {
+        if (payload) dismissTimer.onMove();
+        else dismissTimer.onLeave();
+      });
+    } catch {}
+  }
   await initBridge();
   const initial = await fetchState();
   render(initial);
