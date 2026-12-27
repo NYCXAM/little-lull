@@ -130,7 +130,7 @@ def sign_tarball(tarball: Path, version: str, key_path: Path, *, force: bool = F
         "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": os.environ.get("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", ""),
     }
     subprocess.run(
-        ["node", str(TAURI), "signer", "sign", "--app-version", version, str(tarball)],
+        ["node", str(TAURI), "signer", "sign", "--app-version", version, str(tarball.resolve())],
         cwd=APP,
         env=env,
         check=True,

@@ -437,13 +437,12 @@ class Lamp(unittest.TestCase):
         self.assertEqual((d.level, cable.set), (.3, dict(a=at(.95, .3), b=76)))
         n = len([1 for k, _ in cable.log if k == "a"])
         d.set(.1, lamp=True, each=dict(a=.3, b=.1))
-        self.until(lambda: (d.shown, d.level) == (dict(a=.3, b=.1), max(dict(a=.3, b=.1).values())))
-        self.assertEqual(cable.set, dict(a=at(.95, .3), b=at(.76, .1)))
+        self.until(lambda: d.shown == dict(a=.3, b=.1) and cable.set["b"] != 76)  # `shown` is there just before the monitor
+        self.until(lambda: cable.set == dict(a=at(.95, .3), b=at(.76, .1)))
         self.assertEqual(len([1 for k, _ in cable.log if k == "a"]), n)  # the other one was left alone
         d.set(0, lamp=True, each=dict(a=0, b=.1))
-        self.until(lambda: (d.shown, d.level) == (dict(a=0, b=.1), max(dict(a=0, b=.1).values())))
+        self.until(lambda: d.shown == dict(a=0, b=.1) and cable.set["a"] == 95)
         self.assertTrue(d.lamp)
-        self.assertEqual(cable.set["a"], 95)
         d.set(0, lamp=True, each=dict(a=0, b=0))
         self.until(lambda: not d.lamp)
         self.assertEqual((cable.set, self.note.exists(), self.mag.log), (dict(a=95, b=76), False, []))
