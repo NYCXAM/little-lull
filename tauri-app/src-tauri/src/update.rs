@@ -129,7 +129,7 @@ mod here {
     use super::{Answer, Info};
     use std::{
         ffi::{c_char, CString},
-        os::unix::ffi::OsStrExt,
+        os::unix::{ffi::OsStrExt, process::CommandExt},
         path::{Path, PathBuf},
         process::{Command, Stdio},
         sync::Mutex,
@@ -342,13 +342,22 @@ mod here {
         show_tray(&app, false);
         crate::kill_bridge_child(&state.child);
 
-        // Wait for this process to exit (releasing single-instance lock) before launching the new copy via `open`
-        // so LaunchServices keeps TCC attribution on the app bundle and only one instance runs.
+        // Detach into a new process group, wait for this process to exit and for LaunchServices to finish
+        // tearing down the old instance (releasing the single-instance lock), then launch the new copy via
+        // `open -n` (with one retry if LaunchServices was still settling) so TCC attribution stays on the bundle.
         let pid = std::process::id().to_string();
-        let relaunch = r#"pid="$1"; app="$2"; i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done; exec /usr/bin/open "$app" --args --updated"#;
+        let relaunch = concat!(
+            r#"trap '' HUP; pid="$1"; app="$2"; "#,
+            r#"i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i+1)); done; "#,
+            r#"sleep 0.6; "#,
+            r#"/usr/bin/open -n "$app" --args --updated; "#,
+            r#"sleep 1.5; "#,
+            r#"if ! pgrep -f "$app/Contents/MacOS/" >/dev/null 2>&1; then /usr/bin/open -n "$app" --args --updated; fi"#
+        );
         let _ = Command::new("/bin/sh")
             .args(["-c", relaunch, "relaunch", &pid])
             .arg(&bundle)
+            .process_group(0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
