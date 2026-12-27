@@ -288,7 +288,7 @@ class HeadlessController:
         f, a = self.signals.cached, self.aside.cached
         row = dict(at=f"{now:%m-%d %H:%M:%S}", **row, shown=[r(d.shown) for d in self.dims.values()], page=[r(d.page) for d in self.dims.values()],
                    whole=[r(d.whole) for d in self.dims.values()], here=r(whole(f)) if f else self.signals.status, beside=r(whole(a)) if a else None,
-                   head=self.camera.side if self.camera.now else None, room=r(seen["room"]), eyes=r(seen["eyes"]), load=r(seen["load"]),
+                   head=self.camera.side if self.camera.now else None, read=[r(v) for v in self.camera.read or ()], room=r(seen["room"]), eyes=r(seen["eyes"]), load=r(seen["load"]),
                    lamps=[[m[2], m[4]] for m in list(getattr(getattr(self.dimmer, "lamps", None), "now", {}).values())] if self.dimmer else None)
         path = self.state_path.with_name("dimming.log")
         try:

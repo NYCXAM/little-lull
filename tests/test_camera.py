@@ -31,7 +31,7 @@ class Numbers(unittest.TestCase):
 
     def run_for(self, seconds, blink_every=0, active=False, **k):
         tips = []
-        see = {n: k.pop(n) for n in ("page", "monitor", "dimmed", "text", "dpi") if n in k}
+        see = {n: k.pop(n) for n in ("page", "monitor", "dimmed", "glow", "text", "dpi") if n in k}
         for i in range(seconds):
             self.mono += 1
             self.cam.report(look(blinks=int(bool(blink_every) and i % blink_every == 0), **k), self.mono)
@@ -136,6 +136,23 @@ class Numbers(unittest.TestCase):
         self.c["camera_cal"] = {}
         self.run_for(8, room=8, dark=True)  # not calibrated: only that the lamp went out is known
         self.assertEqual((self.cam.room, self.cam.dark), (None, True))
+
+    def test_a_face_lit_by_the_screen_is_no_other_room(self):
+        # Max, 2026-12-26, with his numbers: the light of a dim room seemed to change with what the two screens showed
+        self.c["camera_cal"] = CAL | dict(black=72.5, white=90.8, level=.95)
+        for lit in (.4, .7, 1.4):  # how much of the screens' light the face really gets, against what is reckoned
+            self.cam.clear()
+            seen = set()
+            for glow in (.9, .1, .5, .9, .3, .1, .9) * 3:
+                self.run_for(3, room=30 + 18.3 * lit * glow / .95, glow=glow, monitor=.95)
+                seen.add(self.cam.room)
+            self.assertEqual(len(seen), 1, (lit, seen))
+            now = self.cam.room
+            self.run_for(1, room=30 + 18.3 * lit * .9, glow=.1, monitor=.95)  # the other screen turned white a moment ago, nobody told yet
+            self.run_for(1, room=None, glow=.9, monitor=.95)
+            self.assertEqual(self.cam.room, now)
+            self.run_for(1, room=6 + 18.3 * lit * .9, glow=.9, monitor=.95)  # but a lamp that goes out is seen in the first reading
+            self.assertLess(self.cam.room, .1)
 
     def test_calibrated_by_day_an_evening_with_lamps_is_not_a_dark_room(self):
         self.c["camera_cal"] = CAL | dict(black=190, white=225)
