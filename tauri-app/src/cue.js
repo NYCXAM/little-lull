@@ -114,7 +114,7 @@ function render(state) {
   document.body.dataset.theme = String(theme);
   shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
-  limitFrames(state.config?.fps);
+  limitFrames(state.config?.fps, isMac(state));
   setAudioEnabled(state.desk.sound !== false);
   setAudioMac(isMac(state));
 

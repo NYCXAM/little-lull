@@ -3,7 +3,8 @@
  * under it. The sculpture, the card list and each card body are built separately and then
  * patched every second, so resizing or reordering never restarts the animations.
  */
-import { limitFrames } from "./frames.js";
+import { widgetDozes } from "./doze.js";
+import { drawingsPerSecond, limitFrames, sleepPage } from "./frames.js";
 import { initBridge, fetchState, performAction, tauriCall, isTauri, noteSound, onPeer, startTicker } from "./api.js";
 import { wireTouch, onSound, setAudioEnabled, setAudioMac, playPropSound, playTodoCheck, playSnap, playApproachingEnd, playCueMelody } from "./audio.js";
 import { MODULES, attachedModules, layoutOf, mountModule } from "./modules.js";
@@ -275,11 +276,18 @@ function patchEditor(desk, attached) {
 
 const hiddenOnMac = () => Boolean(isMac(st.state) && (document.hidden || st.state?.desk?.widget_open === false));
 
+/** Small and slow, it needs few steps a second, except under the pointer. */
+const CALM = 15;
+const syncAsleep = () => {
+  const { live, signals } = st.state || {};
+  sleepPage(document.hidden || hiddenOnMac() || Boolean(isMac(st.state) && widgetDozes({ quiet: signals?.quiet_s, resting: live?.rest, over: st.over })));
+};
+
 function render(state) {
   if (!state || followLang(state.config)) return;
   st.state = state;
   const { desk, live } = state;
-  document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
+  syncAsleep();
   if (hiddenOnMac()) {
     followFullScreen(state.config?.widget_fullscreen);
     return;
@@ -289,7 +297,7 @@ function render(state) {
   document.body.dataset.theme = String(theme);
   shadeLike(state);
   document.body.classList.toggle("no-motion", state.config?.motion === false);
-  limitFrames(state.config?.fps);
+  limitFrames(state.config?.fps, isMac(state));
   setAudioEnabled(desk.sound !== false);
   setAudioMac(isMac(state));
   $("widget-stage").classList.toggle("paused", live.paused);
@@ -436,10 +444,10 @@ async function boot() {
   if (params.has("attach")) await performAction("desk_widget_config", { widget_modules: params.get("attach").split(",") });
   st.editing = params.has("edit");
   const initial = await fetchState();
+  drawingsPerSecond(CALM);
   render(initial);
 
   const refresh = async () => render(await fetchState());
-  const syncAsleep = () => document.body.classList.toggle("asleep", document.hidden || hiddenOnMac());
   syncAsleep();
   document.addEventListener("visibilitychange", () => {
     syncAsleep();
@@ -464,7 +472,12 @@ async function boot() {
   }, 1000, isMac(initial));
   if (st.inTauri) {
     const { listen } = await import("@tauri-apps/api/event");
-    listen("widget-touched", (ev) => $("widget-root").classList.toggle("is-left", !ev.payload));
+    listen("widget-touched", (ev) => {
+      $("widget-root").classList.toggle("is-left", !ev.payload);
+      st.over = ev.payload;
+      drawingsPerSecond(st.over ? 30 : CALM);
+      syncAsleep();
+    });
   }
 }
 

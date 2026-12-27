@@ -171,7 +171,7 @@ const SCENE = 4000; // ms for each of the four
 /** Show one of the four at once, twice over; then the picture goes on by itself. Where nothing may move it stands still at its clearest moment. */
 export function playScene(figure, i) {
   const all = figure.getAnimations({ subtree: true }).filter((a) => a.effect.getTiming().duration === 4 * SCENE);
-  const still = all.every((a) => a.playState === "paused");
+  const still = all.every((a) => getComputedStyle(a.effect.target, a.effect.pseudoElement).animationPlayState === "paused");
   const to = (ms) => all.forEach((a) => (a.currentTime = ms));
   clearTimeout(figure.again);
   to(i * SCENE + (still ? SCENE * 0.52 : 0));

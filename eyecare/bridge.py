@@ -1762,6 +1762,7 @@ class HeadlessController:
                 signals=dict(
                     scene=self.last_scene_card,
                     status=self.signals.status,
+                    quiet_s=self.interruption.quiet,  # no key and no pointer for so long
                     capture_requested=self.capture_requested,
                     permission_denied=self.off_reason in ("screen_permission", REASONS["screen_permission"]),
                     paused=self.blind_why if self.blind_s >= 5 else "",

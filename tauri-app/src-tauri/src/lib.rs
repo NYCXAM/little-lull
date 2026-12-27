@@ -325,6 +325,9 @@ struct AppState {
     widget_pointer: Mutex<MacPointerState>,
     #[cfg(target_os = "macos")]
     cue_hover: Mutex<MacCueHoverState>,
+    /// Where the pointer was over the main window, and when the page was last told.
+    #[cfg(target_os = "macos")]
+    main_hover: Mutex<Option<((i32, i32), std::time::Instant)>>,
     #[cfg(target_os = "macos")]
     login_detect: Arc<Mutex<(bool, bool)>>,
 }
@@ -1176,6 +1179,38 @@ fn step_mac_cue_hover(app: &tauri::AppHandle) -> u64 {
     35
 }
 
+/// The landscape of the main window stands still while another window is the current one. WebKit hears no pointer there,
+/// so tell the page, once a second at most, that it moves over the part of the window that can be seen.
+#[cfg(target_os = "macos")]
+fn step_mac_main_hover(app: &tauri::AppHandle) -> u64 {
+    const LOOK_MS: u64 = 200;
+    let (Some(win), Some(mtm)) = (app.get_webview_window("main"), MainThreadMarker::new()) else { return LOOK_MS };
+    if !win.is_visible().unwrap_or(false) || win.is_focused().unwrap_or(false) {
+        return LOOK_MS;
+    }
+    let Ok(ptr) = win.ns_window() else { return LOOK_MS };
+    let mouse = NSEvent::mouseLocation();
+    let number = unsafe { (*(ptr as *const NSWindow)).windowNumber() };
+    let pos = (mouse.x.round() as i32, mouse.y.round() as i32);
+    let state = app.state::<AppState>();
+    let mut seen = state.main_hover.lock().unwrap();
+    if NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0, mtm) != number {
+        *seen = None;
+        return LOOK_MS;
+    }
+    let now = std::time::Instant::now();
+    let told = match *seen {
+        Some((last, _)) if last == pos => return LOOK_MS,
+        Some((_, at)) if now.duration_since(at).as_millis() < 1000 => at,
+        _ => {
+            let _ = app.emit_to("main", "main-hover", true);
+            now
+        }
+    };
+    *seen = Some((pos, told));
+    LOOK_MS
+}
+
 #[cfg(target_os = "macos")]
 fn watch_pointer_mac(app: tauri::AppHandle) {
     use std::sync::mpsc;
@@ -1185,7 +1220,7 @@ fn watch_pointer_mac(app: tauri::AppHandle) {
         let app_clone = app.clone();
         if app
             .run_on_main_thread(move || {
-                let delay = step_mac_pointer(&app_clone).min(step_mac_cue_hover(&app_clone));
+                let delay = step_mac_pointer(&app_clone).min(step_mac_cue_hover(&app_clone)).min(step_mac_main_hover(&app_clone));
                 let _ = tx.try_send(delay);
             })
             .is_err()
@@ -1880,6 +1915,8 @@ pub fn run() {
             widget_pointer: Mutex::new(MacPointerState::default()),
             #[cfg(target_os = "macos")]
             cue_hover: Mutex::new(MacCueHoverState::default()),
+            #[cfg(target_os = "macos")]
+            main_hover: Mutex::new(None),
             #[cfg(target_os = "macos")]
             login_detect,
         })

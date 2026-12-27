@@ -5,6 +5,7 @@
  * so CSS transforms never override SVG positioning.
  * The desktop widgets live in widgets.js and scenes/sculpts.js.
  */
+import { sceneTime } from "./frames.js";
 import { sceneDetails } from "./scenes/details.js";
 import { makeKit } from "./scenes/kit.js";
 import { bay, recordRoom } from "./scenes/studio.js";
@@ -269,7 +270,7 @@ export function renderHeroWorld(theme, { progress = 0.45, paused = false, restin
 
 /** After a redraw, carry on every movement from where it would have been, so nothing jumps back to its start. */
 export function keepTime(art) {
-  for (const a of art.getAnimations({ subtree: true })) a.currentTime = document.timeline.currentTime;
+  for (const a of art.getAnimations({ subtree: true })) a.currentTime = sceneTime();
 }
 
 export function renderOrnament(theme) {

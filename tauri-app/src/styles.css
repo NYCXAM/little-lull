@@ -1762,10 +1762,10 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 @keyframes pop { 0% { transform: scale(0.94); } 55% { transform: scale(1.025); } 100% { transform: none; } }
 @keyframes barGrow { from { transform: scaleY(0); } }
 
-/* Turned off in Settings, by Windows, or while the window is hidden */
+/* Turned off in Settings, by Windows, or while the window is hidden or, on a Mac, not in use */
 .no-motion *, .no-motion *::before, .no-motion *::after { animation: none !important; transition: none !important; }
 .no-motion .ambient i, .no-motion .meteor, .no-motion .leaf, .no-motion .gust, .no-motion .roll, .no-motion .flock { display: none; }
-.asleep *, .asleep *::before, .asleep *::after { animation-play-state: paused !important; }
+.asleep *, .asleep *::before, .asleep *::after { animation-play-state: paused !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .ambient i, .meteor, .leaf, .gust, .roll, .flock { display: none; }

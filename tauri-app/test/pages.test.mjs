@@ -196,6 +196,45 @@ test("pages", opts, async (t) => {
     assert.notEqual(await page.run(digits), first, "the countdown runs");
   });
 
+  await t.test("on a Mac the landscape is paused between its steps and stands still behind another window", async () => {
+    const page = await browser.page(1240, 760);
+    await page.open("index.html?theme=4&mac&lang=zh");
+    await sleep(1500);
+    // A clock that can be moved on, and a window that can lose the focus
+    await page.run(`(() => { const real = Date.now.bind(Date); window.ahead = 0; Date.now = () => real() + ahead; window.front = true; document.hasFocus = () => front;
+      Object.defineProperty(screen, "height", { get: () => 2000 }); // the window does not fill the screen
+      window.loops = () => document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations === Infinity); window.one = loops().find((a) => a.animationName === "shimmer"); })()`);
+    const look = `(async () => { const from = one.currentTime, t = performance.now(); await new Promise((r) => setTimeout(r, 1000));
+      return { asleep: document.body.classList.contains("asleep"), moving: loops().filter((a) => a.playState === "running").length, pace: (one.currentTime - from) / (performance.now() - t) }; })()`;
+    const awake = await page.run(look);
+    assert.deepEqual([awake.asleep, awake.moving], [false, 0], "none of them runs by itself");
+    assert.ok(awake.pace > 0.85 && awake.pace < 1.15, `same speed as before: ${awake.pace}`);
+    await page.run(`front = false; dispatchEvent(new Event("blur"))`);
+    assert.equal((await page.run(look)).asleep, false, "not at once");
+    await page.run(`ahead += 10000`);
+    await sleep(1300);
+    const digits = `document.getElementById("hero-digits").textContent`;
+    const before = await page.run(digits);
+    assert.deepEqual(await page.run(look), { asleep: true, moving: 0, pace: 0 });
+    await sleep(600);
+    assert.notEqual(await page.run(digits), before, "the countdown goes on");
+    const jump = await page.run(`(async () => { const from = one.currentTime; dispatchEvent(new PointerEvent("pointermove")); await new Promise((r) => setTimeout(r, 250)); return one.currentTime - from; })()`);
+    assert.ok(jump >= 0 && jump < 400, `goes on from where it stood: ${jump}`);
+    assert.equal((await page.run(look)).asleep, false, "the pointer over it wakes it");
+    // In front, but nobody there; the landscape across the window is there to be watched
+    await page.run(`front = true; dispatchEvent(new Event("focus")); ahead += 60000`);
+    await sleep(1300);
+    assert.equal((await page.run(look)).asleep, true);
+    await page.run(`document.getElementById("hero-vista").click(); dispatchEvent(new PointerEvent("pointermove")); ahead += 60000`);
+    await sleep(1300);
+    assert.equal((await page.run(look)).asleep, false);
+    await page.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); document.querySelector("[data-close]")?.click(); document.getElementById("btn-pause").click()`);
+    await sleep(700);
+    const stands = await page.run(`(async () => { const l = loops().filter((a) => getComputedStyle(a.effect.target, a.effect.pseudoElement).animationPlayState === "paused"), at = l.map((a) => a.currentTime); await new Promise((r) => setTimeout(r, 400)); return [l.length > 0, l.every((a, i) => a.currentTime === at[i])]; })()`);
+    assert.deepEqual(stands, [true, true], "what stops while reminders are paused still does");
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("how hard the eyes work says something else than the countdown", async () => {
     const page = await browser.page(1240, 760);
     await page.open("index.html?theme=4&lang=zh");
