@@ -137,15 +137,19 @@ function paint(canvas, words, { scene, pet, theme }) {
   c.fillStyle = line;
   c.fillRect(EDGE, base, right - EDGE, 2);
 
-  // As many of the sentences as there is room for, two at most
-  c.font = `400 30px ${sans}`;
+  // Two sentences, a little smaller if that spares them a second line, and only what stays clear of the last line
+  const said = words.lines.slice(0, 2);
+  const set = (size) => {
+    c.font = `400 ${size}px ${sans}`;
+    return said.map((s) => wrapped(s, right - EDGE, (part) => c.measureText(part).width));
+  };
+  const size = [30, 28, 26].find((n) => set(n).every((rows) => rows.length === 1)) || 28;
   let y = base + 112;
-  for (const said of words.lines.slice(0, 2)) {
-    const rows = wrapped(said, right - EDGE, (s) => c.measureText(s).width);
-    if (y + (rows.length - 1) * 42 > H - 96) break;
+  for (const rows of set(size)) {
+    if (y + (rows.length - 1) * 40 > H - 108) break;
     for (const row of rows) {
-      write(row, EDGE, y, 30);
-      y += 42;
+      write(row, EDGE, y, size);
+      y += 40;
     }
     y += 14;
   }
