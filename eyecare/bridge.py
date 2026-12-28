@@ -68,7 +68,7 @@ WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文�
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
     "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "rest_sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
     "auto_dim", "dim_by", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
@@ -269,6 +269,14 @@ class HeadlessController:
         if not self.pom_rested:
             self.pom_rested = True
             self._pom_note("accept")
+
+    def ambience(self, now):
+        """Whether the theme's surroundings play in this rest. None: not a rest for it, so there is nothing to switch on either."""
+        m = self.live
+        # One that began by itself, or behind a locked screen, may have nobody there to hear it.
+        if m.pom_rest == "quiet" or m.milestone or m.ctx == "locked" or not audible(m.c, now):
+            return None
+        return bool(m.c["rest_sound"])
 
     def _end_pom_rest(self, back=0):
         m = self.live
@@ -1685,6 +1693,7 @@ class HeadlessController:
                     left=(d_left if self.desk.on_break else 0) if m.pom_rest else max(0, a["seconds"] - elapsed),
                     milestone=m.milestone,
                     pomodoro=bool(m.pom_rest),
+                    ambience=self.ambience(now),
                     dim_rest=bool(m.c.get("dim_rest", True) and elapsed >= 3 and ("闭眼" in a["name"] or a.get("blink"))),
                 )
             prompt_info = None
