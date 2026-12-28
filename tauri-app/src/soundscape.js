@@ -484,35 +484,37 @@ export const SCAPES = [
       } }];
     },
   },
-  { // in the sleeping car: the wheels over the joints, a tea glass in its holder, a whistle ahead, a crossing going by
+  { // in the sleeping car: the wheels rolling over the joints, a tea glass in its holder, a whistle far ahead, a crossing going by
     name: "车轮过铁轨、汽笛和茶杯的轻响",
-    level: 2.7,
+    level: 3.7,
     make(k) {
       const { random } = k;
-      k.air(150, 0.04, { type: "lowpass", gust: 0.3, pace: 2 }); // the floor
-      k.air(520, 0.022, { gust: 0.4 }); // the air along the carriage
+      k.air(130, 0.05, { type: "lowpass", gust: 0.3, pace: 2 }); // the floor
+      k.air(420, 0.014, { gust: 0.4 }); // the air along the carriage
+      // Felt through the bed more than heard: it swells and rolls away. Anything quicker or higher is a knock on the door
       const wheel = (at, level, side) => {
-        k.breath(at, { hz: 380, top: 1000, rise: 0.012, fall: 0.16, level: 0.26 * level, side });
-        k.tone(at, 196, { to: 138, dur: 0.17, attack: 0.005, level: 0.15 * level, type: "triangle", side, wet: 0.15 });
+        k.breath(at, { hz: 150, top: 400, rise: 0.09, fall: 0.62, level: 0.3 * level, side });
+        k.tone(at, 98, { to: 74, dur: 0.6, attack: 0.06, level: 0.055 * level, side });
+        k.tone(at, 165, { to: 131, dur: 0.5, attack: 0.07, level: 0.085 * level, side }); // for speakers that do not reach down there
       };
       return [
-        { every: [2.5, 2.5], first: 0.4, play(at) { // two axles of one bogie, then the two of the next
-          const soft = between(random, 0.8, 1);
-          [[0, 1, -0.2], [0.19, 0.82, -0.2], [0.78, 0.7, 0.3], [0.97, 0.56, 0.3]].forEach(([after, level, side]) => wheel(at + after, level * soft, side));
+        { every: [4.4, 4.4], first: 0.4, play(at) { // two axles of one bogie, then the two of the next
+          const soft = between(random, 0.82, 1);
+          [[0, 1, -0.15], [0.36, 0.8, -0.15], [1.5, 0.74, 0.2], [1.86, 0.58, 0.2]].forEach(([after, level, side]) => wheel(at + after, level * soft, side));
         } },
         { every: [8, 15], first: 3, play(at) { // the glass trembles
           const hz = between(random, 2300, 2700);
-          for (let i = 0; i < 4; i++) k.tone(at + i * between(random, 0.09, 0.14), hz * (i % 2 ? 1.06 : 1), { dur: 0.35, attack: 0.004, level: 0.028 * 0.75 ** i, side: 0.4, wet: 0.3 });
+          for (let i = 0; i < 4; i++) k.tone(at + i * between(random, 0.09, 0.14), hz * (i % 2 ? 1.06 : 1), { dur: 0.35, attack: 0.004, level: 0.018 * 0.75 ** i, side: 0.4, wet: 0.3 });
         } },
-        { every: [24, 36], first: 7, play(at) { // a long call and a short one, in the chord of an old whistle
-          for (const [after, dur] of [[0, 1.7], [2.5, 0.8]])
-            [311.13, 369.99, 466.16, 523.25].forEach((hz, i) => k.blow(at + after, hz, { dur, attack: 0.22, level: 0.05 - i * 0.008, side: -0.35, wet: 0.85, sway: 0.002 }));
+        { every: [30, 46], first: 9, play(at) { // a long call and a short one from the other end of the valley
+          for (const [after, dur] of [[0, 2.2], [3.3, 1.1]])
+            [233.08, 277.18, 349.23, 392].forEach((hz, i) => k.blow(at + after, hz, { dur, attack: 0.55, level: 0.016 - i * 0.003, side: -0.35, wet: 1, sway: 0.002 }));
         } },
         { every: [38, 56], first: 19, play(at) { // the bell of a crossing comes, passes and is gone, a little lower
           for (let i = 0; i < 12; i++) {
             const near = Math.sin(((i + 1) / 13) * Math.PI) ** 2;
             const hz = (i % 2 ? 698.46 : 830.61) * (1.02 - 0.05 / (1 + Math.exp(6 - i)));
-            [[1, 1, 0.6], [2.76, 0.25, 0.25]].forEach(([n, part, dur]) => k.tone(at + i * 0.46, hz * n, { dur, attack: 0.004, level: 0.055 * near * part, side: 0.8 - i * 0.14, wet: 0.5 }));
+            [[1, 1, 0.6], [2.76, 0.25, 0.25]].forEach(([n, part, dur]) => k.tone(at + i * 0.46, hz * n, { dur, attack: 0.004, level: 0.03 * near * part, side: 0.8 - i * 0.14, wet: 0.5 }));
           }
         } },
       ];
