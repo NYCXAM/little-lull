@@ -14,6 +14,8 @@ import {
   playTodoCheck,
   playApproachingEnd,
   playCueMelody,
+  playAmbience,
+  stopAmbience,
   playSnap,
   playNav,
   playOpen,
@@ -27,6 +29,7 @@ import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
 import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, setText, themeId, bigClock, dimCell, dimLine, dimEach, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
+import { SCAPES } from "./soundscape.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
@@ -739,6 +742,8 @@ function wireStaticEvents() {
       dispatch("complete_rest");
     } else if (ev.target.closest("[data-ract='interrupt']")) {
       dispatch("interrupt_rest");
+    } else if (ev.target.closest("[data-ract='sound']")) {
+      dispatch("save_config", { config: { rest_sound: !ui.state?.live.rest?.ambience } });
     } else if (ev.target.closest("[data-ract='stop']")) {
       playSnap(ui.state?.desk?.theme || 0);
       dispatch("desk_pom_reset");
@@ -950,6 +955,7 @@ function updateMainBody(state) {
     // The buttons stay the same ones from second to second, or a click between two of them would be lost
     const { milestone } = live.rest;
     const { minutes } = state.desk;
+    const ambience = state.desk.sound === false || !left || !SCAPES[theme] ? null : live.rest.ambience;
     const [go, stop] = pom ? [[milestone ? "开始专注" : "跳过休息，开始专注", "complete"], ["结束番茄钟", "stop"]] : [[milestone ? "结束休息" : "提前结束", "complete"], ["中断", "interrupt"]];
     setHTML(document.getElementById("rest-body"), `
       ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
@@ -957,10 +963,12 @@ function updateMainBody(state) {
       <div class="rest-clock"></div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
+      ${ambience ? `<div style="font-size:12px;opacity:0.84;">不用看着倒计时，结束时会响一声</div>` : ""}
       <div class="rest-note" style="font-size:12px;opacity:0.7;"></div>
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="${go[1]}">${go[0]}</button>
         <button class="btn-ghost" data-ract="${stop[1]}">${stop[0]}</button>
+        ${ambience == null ? "" : `<button class="btn-ghost" data-ract="sound">${ambience ? "关掉环境声" : "放环境声"}</button>`}
       </div>`);
     setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
     setText(document.querySelector("#rest-body .rest-note"), pom
@@ -1733,6 +1741,13 @@ function renderSettingsView(state) {
               <button type="button" class="btn-ghost" id="btn-test-sound" style="padding:5px 9px;font-size:12px;">试听</button>
             </div>
           </div>
+          <div class="form-row" data-needs="sound">
+            <div><div>休息时放环境声</div><div class="scene-sub">${SCAPES[curTheme] ? `点「开始休息」后播放，当前是「${SCAPES[curTheme].name}」` : "当前主题还没有环境声"}</div></div>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <button type="button" class="btn-ghost" id="btn-test-scape" style="padding:5px 9px;font-size:12px;">试听</button>
+              <input type="checkbox" id="cfg-rest_sound" aria-label="休息时放环境声" ${c.rest_sound !== false ? "checked" : ""} />
+            </div>
+          </div>
           <div data-needs="sound">
             ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
           </div>
@@ -2004,6 +2019,10 @@ function renderSettingsView(state) {
     if (ev.target.closest("#btn-open-login-items")) return void tauriCall("open_login_items_settings");
     if (ev.target.closest("#btn-widget-reset")) return void tauriCall("reset_widget");
     if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
+    if (ev.target.closest("#btn-test-scape")) {
+      if (!ui.ambience) playAmbience(curTheme, { volume: Number(document.getElementById("cfg-volume").value) }, 10, { night: viewOf(ui.state).phase === "night", force: true });
+      return;
+    }
     if (ev.target.closest("#btn-test-sound")) {
       previewSound();
       return;
@@ -2098,7 +2117,7 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
-    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
+    "ml_assist", "sound", "rest_sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const out = {};
   for (const k of checks) {
     if (k === "startup" && isMac(ui.state)) continue;
@@ -2270,6 +2289,15 @@ function applyState(state) {
   if (state.last_toast && state.last_toast.id > ui.lastToastId) {
     ui.lastToastId = state.last_toast.id;
     if (state.last_toast.sound && state.config?.sound !== false) playCueMelody(state.config, state.last_toast.sound);
+  }
+
+  const { rest } = state.live;
+  if (rest?.ambience && rest.left > 0 && soundOn) {
+    ui.ambience = true;
+    playAmbience(theme, state.config, rest.left, { night: viewOf(state).phase === "night" });
+  } else if (ui.ambience) {
+    ui.ambience = false;
+    stopAmbience();
   }
 
   if (ui.inTauri) {

@@ -410,7 +410,7 @@ function buildDemoState() {
       lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 300, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
-      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
+      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, rest_sound: true, enabled: true,
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
@@ -494,7 +494,10 @@ function demoSecond({ live, desk, signals }) {
   if (rest) {
     rest.elapsed += 1;
     rest.left = Math.max(0, rest.target - rest.elapsed);
-    rest.milestone ||= rest.left === 0;
+    if (!rest.left && !rest.milestone) {
+      rest.milestone = true;
+      _demoState.last_toast = { id: (_demoState.last_toast?.id ?? 0) + 1, sound: "finish" };
+    }
     return;
   }
   if (live.paused) return;
@@ -514,7 +517,7 @@ function demoTurn(desk, phase, running = true) {
 }
 function demoRest(live, desk) {
   const { name: activity, guide } = live.choice;
-  live.rest = { activity, guide, target: desk.total, elapsed: 0, left: desk.left, milestone: false, dim_rest: false, pomodoro: true };
+  live.rest = { activity, guide, target: desk.total, elapsed: 0, left: desk.left, milestone: false, dim_rest: false, pomodoro: true, ambience: true };
 }
 function endDemoRest(live) {
   live.rest = null;
@@ -619,6 +622,7 @@ function applyDemoAction(action, p = {}) {
       left: s.live.choice.seconds,
       milestone: false,
       dim_rest: false,
+      ambience: s.config.rest_sound,
     };
   } else if (action === "complete_rest" || action === "interrupt_rest") {
     s.live.rest = null;
@@ -655,6 +659,7 @@ function applyDemoAction(action, p = {}) {
   } else if (action === "save_config" && p.config) {
     Object.assign(s.config, p.config);
     demoSounds[s.desk.theme] = s.config.sound_preset;
+    if (s.live.rest) s.live.rest.ambience = s.config.rest_sound;
   }
   return { ok: true, ...extra, state: s };
 }

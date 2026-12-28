@@ -3,6 +3,8 @@
  * Zero external audio files, ultra-low latency (<5ms), gentle attack/release envelopes.
  */
 
+import { SCAPES, startScape } from "./soundscape.js";
+
 let ctx = null;
 let enabled = true;
 let macMode = false;
@@ -487,6 +489,63 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
   const startAt = soon(ac);
   src.start(startAt);
   idleSuspender.hold(ac, startAt + buf.duration + 0.05);
+}
+
+/*
+ * The sound of a break (soundscape.js). The page asks for it again every second, for as long as the break has left, so
+ * it always knows its own end: should the page or the background process stall, it still fades out in time.
+ */
+const AHEAD_S = 4; // planned this far ahead, so that a late second leaves no gap
+const RISE_S = 1.2; // comes up slowly, from under the reminder melody
+const FADE_S = 2.4;
+let scape = null; // { key, sound, amp, fader, volume, endsAt }
+
+const scapeGain = (config) => 0.4 * (Math.max(0, Math.min(100, Number(config?.volume ?? 80))) / 100);
+
+function fadeScape(from, seconds) {
+  const { sound, fader } = scape;
+  fader.gain.cancelScheduledValues(ctx.currentTime); // it stands at 1 until then
+  fader.gain.setValueAtTime(1, from);
+  fader.gain.linearRampToValueAtTime(0, from + seconds);
+  sound.stop(from + seconds);
+  scape.endsAt = from;
+}
+
+/**
+ * Plays the surroundings of a theme for the `left` seconds to come; asked again, it goes on. A preview is asked for
+ * once, so all of it is planned at the start, and `force` lets it sound while interface sounds are muted.
+ */
+export function playAmbience(theme, config, left, { night = false, force = false } = {}) {
+  if ((!enabled && !force) || !SCAPES[theme]) return stopAmbience(); // a theme may have no sound yet
+  const ac = openCtx();
+  if (!ac) return;
+  const key = `${theme}|${night}`;
+  const now = ac.currentTime;
+  if (scape && (scape.key !== key || force || scape.endsAt <= now)) stopAmbience();
+  if (!scape) {
+    heard("ambience", force);
+    lastSound = performance.now();
+    const amp = ac.createGain();
+    const fader = ac.createGain();
+    amp.gain.setValueAtTime(0, now);
+    amp.connect(fader);
+    fader.connect(ac.destination);
+    scape = { key, amp, fader, volume: -1, endsAt: Infinity, sound: startScape(ac, amp, theme, { night }) };
+  }
+  const volume = scapeGain(config);
+  if (volume !== scape.volume) {
+    scape.amp.gain.setTargetAtTime(volume, now, scape.volume < 0 ? RISE_S : 0.2);
+    scape.volume = volume;
+  }
+  if (Math.abs(now + left - scape.endsAt) > 1.5) fadeScape(now + left, FADE_S); // else it is only the clocks that differ
+  scape.sound.fill(Math.min(scape.endsAt, now + (force ? left : AHEAD_S)));
+  idleSuspender.hold(ac, Math.min(scape.endsAt, now + AHEAD_S) + FADE_S); // on a Mac the device is let go after that
+}
+
+/** Ends it early. One that is fading out, or about to, is left to it. */
+export function stopAmbience() {
+  if (scape && scape.endsAt > ctx.currentTime + 1.5) fadeScape(ctx.currentTime, 0.8);
+  scape = null;
 }
 
 /** Something falls into place */
