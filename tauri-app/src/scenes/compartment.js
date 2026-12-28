@@ -293,9 +293,9 @@ export function compartment(k, env) {
       p("M-9 0L-3-2 0-6 3-2 9 0 3 2 0 6-3 2Z", metal));
 
   // A feathered shadow keeps the lettering area quiet.
-  defs += `<mask id="${id}shade">` +
-    r(0, 0, 258, 192, silk(["#ffffff", 0], "#ffffff", "#ffffff", "#ffffff",
-      "#ffffff", "#ffffff", "#ffffff", ["#ffffff", 0])) + "</mask>";
+  defs += `<radialGradient id="${id}shade">` +
+    '<stop offset=".59" stop-color="#132625" stop-opacity=".57"/>' +
+    '<stop offset="1" stop-color="#142926" stop-opacity="0"/></radialGradient>';
 
   // Upper berth, safety rail and ladder.
   room += r(0, 0, 257, 20, walnut) + pen("M0 5H250M0 17H250", gold, 1.5) +
@@ -305,9 +305,7 @@ export function compartment(k, env) {
       pen(n(4, i => `M0 ${16 + 31 * i}h30`), "#756145", 5) +
       pen("M0 140h30M0 171h30M0 202h30", metal, 5) +
       pen("M-1 0V220M29 0V220", gold, 1)) +
-    `<g mask="url(#${id}shade)">` +
-    r(0, 0, 258, 192, wash(["#142926", 0], ["#142926", .57], ["#132625", .56],
-      ["#132525", .58], ["#132525", 0])) + "</g>" +
+    r(0, 0, 258, 192, `url(#${id}shade)`) +
     r(249, 0, 15, 280, silk("#352721", "#805238", "#412b25"));
 
   // Mattress, tucked sheet and a hollow in the pillow.
@@ -345,9 +343,11 @@ export function compartment(k, env) {
 
   // A small caged berth lamp.
   room += w(66, 181,
-    lit(0, 0, 63, "#ffb361", .12 + .42 * L) +
+    lit(0, 0, 46, "#ff953f", .08 + .32 * L) +
     c(0, 0, 18, metal) + c(0, 0, 15, "#584332") +
-    c(0, 0, 13, wash("#fff2c0", "#da9c54")) +
+    c(0, 0, 13, wash("#d38a41", "#b7622b")) +
+    lit(0, 0, 17, "#ffbc62", .65 + .17 * L) +
+    lit(0, 0, 12, "#fff1c4", .84 + .15 * L) +
     pen("M-13-3H13M-12 5H12M0-13V13", metal, 1.7));
 
   // Ribbed green glass, also seen faintly in the window.
@@ -355,21 +355,24 @@ export function compartment(k, env) {
   const hood = p(shade, wash("#174b43", "#348365", "#72aa68", "#32634b")) +
     pen(n(7, i => `M${(i - 3) * 6}-30Q${(i - 3) * 12}-22 ${(i - 3) * 12} 0`), "#b5d897", 1, dim(.51)) +
     pen("M-32-16Q-27-27-15-27H5", "#d8ebac", 2, dim(.75)) +
-    o(0, 0, 42, 6, metal) + o(0, 0, 39, 4, wash("#df9b45", "#fff1b4"));
+    o(0, 0, 42, 6, metal) + o(0, 0, 40, 5, walnut) +
+    o(0, .5, 38, 3.8, wash("#b86631", "#ffcf86")) +
+    pen("M-38-2Q-16-7 17-5", "#d8b077", .9);
 
   // Moulded hardwood, a narrow upper sash and its catch.
   room += r(266, 10, 520, 212, walnut, 'rx="33"') +
     r(271, 15, 510, 202, metal, 'rx="28"') +
     r(274, 18, 504, 196, "#312721", 'rx="25"') +
     inside("pane", view +
-      `<g opacity="${.075 * L}">${w(451, 134, lit(0, 0, 63, "#ffca70") + hood + pen("M0 4V93", metal, 5), .82)}</g>` +
+      `<g opacity="${.05 * L}">${w(451, 134, lit(0, 0, 39, "#ff9844") + hood + pen("M0 4V93", metal, 5), .82)}</g>` +
       r(277, 31, 498, 5, walnut) + pen("M277 35H775", gold, 1)) +
     w(526, 33,
       r(-16, -5, 32, 10, metal, 'rx="4"') +
       c(-11, 0, 2, bark) + c(11, 0, 2, bark) + pen("M0 0l14-8", metal, 4));
 
   // Heavy gathered cloth with a woven selvedge and tassels.
-  const curtain = p("M0 8H81Q74 79 31 128Q45 157 53 209Q22 215 0 208Z", silk("#223d39", "#486758", "#243f3c")) +
+  const drape = "M0 8H81Q74 79 31 128Q45 157 53 209Q22 215 0 208Z";
+  const curtain = p(drape, silk("#223d39", "#486758", "#243f3c")) +
     n(5, i => p(`M${i * 15} 10h12Q${i * 13 + 12} 74 ${6 + i * 6} 127L${i * 10 + 10} 209l-8 1L${i * 6} 127Q${i * 13} 76 ${i * 15} 10Z`,
       silk("#233c39", "#608070", "#36594e"))) +
     pen("M77 11Q70 78 28 128Q42 167 49 207", "#af9464", 4) +
@@ -392,77 +395,131 @@ export function compartment(k, env) {
       pen("M-9 0Q0-5 9 0Q0 5-9 0ZM-4 0H4", "#53352b", 1))) +
     r(260, 269, 540, 11, walnut) + pen("M260 269H800", "#d5945a", 2);
 
-  // Diffuse daylight on the table and bedding below the sill.
-  if (!night) room += w(513, 243, lit(0, 0, 1, "#ffebb6", day ? .35 : .18), [264, 30]) +
-    w(192, 229, lit(0, 0, 1, "#ffdea0", day ? .28 : .12), [122, 48]);
-  room += w(316, 173, lit(0, 0, 1, "#ffb259", L * .27), [48, 78]) +
-    w(261, 232, lit(0, 0, 1, "#ffc268", L * .24), [114, 42]) +
-    w(419, 237, lit(0, 0, 151, "#ffbf60", L * .56), [1, .17]);
+  // Window light and the quieter ends of the table.
+  const pool = (x, y, rx, ry, color, alpha) => w(x, y, lit(0, 0, 1, color, alpha), [rx, ry]);
+  const umber = "#25151a";
+  if (!night) room += pool(513, 243, 264, 30, "#ffebb6", day ? .27 : .13) +
+    pool(192, 229, 122, 48, "#ffdea0", day ? .28 : .12);
+  room += r(260, 213, 540, 67, silk([umber, .38], [umber, 0], [umber, .16], [umber, .46]), dim(.3 + .7 * L)) +
+    r(260, 213, 540, 56, wash([umber, 0], [umber, 0], [umber, .22]), dim(L));
 
   // The foot of the bedding falls into shade: the time that has passed is written over it.
   room += r(0, 236, 254, 32, wash(["#1d1718", 0], ["#1d1718", .55], ["#1d1718", .7]));
 
-  // Turned brass lamp with a pull chain.
+  // Linen, with a narrow woven border.
+  const cloth = "M353 219Q398 217 442 219L520 217L547 255Q514 253 474 256T397 255Q371 254 336 258Z";
+  defs += clip("linen", p(cloth, "#ffffff"));
+  room += w(1, 1.6, p(cloth, umber, dim(.4))) +
+    p(cloth, wash("#b69b7b", "#c3aa88", "#ad9275")) +
+    inside("linen",
+      pen(n(30, i => `M336 ${218 + i * 1.4}l212-2`), "#fff0cd", .36, dim(.14)) +
+      pen(n(94, i => `M${350 + i * 2} 217l${f(i * .47 - 18)} 42`), "#664b37", .32, dim(.08)) +
+      p("M361 258Q390 250 403 218Q396 245 380 258ZM461 218Q486 242 485 259L496 258Q485 234 461 218Z",
+        silk(["#70503e", 0], ["#70503e", .15], ["#fff0cc", .12])) +
+      pen("M360 219L344 252Q373 249 398 250T475 251Q516 248 545 250", "#855d4c", 1.4, dim(.62)) +
+      pen("M355 221L340 255Q372 251 397 253T474 254Q515 251 544 253", "#f3dec0", .75, 'stroke-dasharray="1 2"') +
+      r(471, 216, 77, 43, silk(["#56311f", 0], ["#56311f", .16], ["#56311f", .46]))) +
+    pool(427, 236, 107, 26, "#ff9136", .76 * L) +
+    pool(405, 236, 74, 21, "#ffcf72", .94 * L) +
+    pool(401, 261, 7, 8, "#ffb058", .23 * L) +
+    pool(400, 191, 46, 54, "#ffa342", .17 * L);
+
+  // Turned brass and a knurled pull.
+  const brass = silk("#68402d", "#ad6735", "#efbc73", "#b07a48", "#70402d", "#492c25");
   room += w(400, 152,
-    shadow(-6, 87, 46, 6) + o(0, 84, 32, 7, metal) + o(0, 81, 29, 5, walnut) +
-    p("M-26 81Q-5 78-4 61V-32H4V61Q5 78 26 81Z", metal) +
-    c(0, 59, 7, metal) + c(0, -33, 5, metal) +
-    pen("M26 3V32", gold, 1.4) + c(26, 33, 3, metal) +
-    lit(0, 6, 49, "#ffcd72", .36 * L) + hood + lit(0, 3, 31, "#ffe597", .48 * L));
+    pool(-5, 87, 45, 9, umber, .65) + shadow(0, 84, 31, 5) +
+    o(0, 83, 31, 6, brass) + o(0, 81, 29, 5, walnut) +
+    p("M-26 81Q-5 78-4 61V-32H4V61Q5 78 26 81Z", brass) +
+    pen("M-2 9V54M-21 81Q-9 78-6 69", "#ffce87", .9, dim(.68)) +
+    c(0, 59, 7, brass) + c(0, -33, 5, brass) +
+    r(-6, 51, 12, 4, brass, 'rx="1"') +
+    pen("M-5 52H5M-5 65H5", "#c99459", .8) +
+    pen("M26 3V32", gold, 1.1) + r(23, 30, 6, 7, brass, 'rx="2"') +
+    pen("M24 32v3M26 32v3M28 32v3", "#69432a", .7) +
+    lit(0, 5, 36, "#ff8938", .26 * L) + hood +
+    pool(0, 4, 36, 19, "#ffac50", .36 * L));
 
   // A cutting in a little celadon vase.
-  room += w(329, 240,
-    shadow(1, 1, 18, 3) +
+  room += w(328, 235,
+    pool(-16, 4, 34, 6, umber, .58) + shadow(-1, 1, 12, 2.6) +
+    p("M0-29Q-18-27-20-43Q-6-44 0-29ZM3-46Q1-62-12-65Q-12-53 3-46ZM4-40Q18-42 21-59Q9-58 4-40Z",
+      silk("#263f37", "#516a42")) +
     pen("M0-15Q-3-46 12-69M0-24L-13-53M1-40L19-52", "#60764a", 1.5) +
     [-54, 48, -36, 34, -65, 20].map((angle, i) =>
       `<g transform="translate(${[-8, 10, -2, 5, 4, 10][i]} ${-37 - i * 5}) rotate(${angle})">` +
       p("M0 0Q-9-9 0-18Q9-9 0 0Z", silk("#41644c", "#88a25d")) +
       pen("M0 0V-15M0-7L4-11", "#bdd08a", .7) + "</g>").join("") +
     p("M-7-28H7Q5-21 11-15Q15-7 8 0Q0 3-8 0Q-15-7-11-15Q-5-21-7-28Z",
-      silk("#47665e", "#afc6aa", "#57796a")) +
+      silk("#314b48", "#658576", "#a2b093", "#677a61")) +
+    pen("M7-26Q6-22 11-15Q14-9 10-4", "#ebbb7d", 1, dim(.73)) +
     pen("M-7-28H7M-11-10Q0-7 11-10", gold, 1.5));
 
   // Black tea, a spoon and a lemon wheel in a pierced metal holder.
   const silver = silk("#66534a", "#f5dfad", "#958574", "#cfbe98", "#65554c");
-  room += w(479, 241,
-    shadow(4, 2, 28, 5) +
+  room += w(472, 240,
+    pool(17, 5, 36, 8, umber, .62) + shadow(1, 1, 19, 3) +
+    pool(23, 5, 16, 5, "#ff872a", .74 * L) +
+    pool(24, 5, 8, 2.5, "#ffda79", .85 * L) +
     pen("M13-26C36-33 31-4 14-7", silver, 4) +
-    r(-16, -42, 32, 41, "#c7d8d2", 'rx="4" opacity=".57"') +
-    r(-15, -36, 30, 33, wash("#df8834", "#713120")) +
+    r(-16, -42, 32, 41, silk("#eccf94", "#586462", "#343332"), 'rx="4" opacity=".38"') +
+    r(-15, -36, 30, 33, silk("#b95b20", "#df862c", "#98401e", "#57251b")) +
+    pool(-6, -29, 9, 9, "#ffae39", .58 * L) +
     o(0, -36, 15, 3, wash("#b86a25", "#f4b342")) +
     pen("M5-29L18-56", silver, 2.6) + o(18, -56, 2, 3, silver) +
     o(-5, -35, 9, 4, wash("#fff4c1", "#efb932")) +
     pen("M-12-36L2-34M-5-38V-32", "#bd822b", .9) +
-    o(0, -42, 16, 3, "none", 'stroke="#eee6cf"') +
+    o(0, -42, 16, 3, "none", 'stroke="#e2ceaa"') +
+    pen("M-15-41Q-9-37 14-40M13-39V-25", "#d8ba8b", .8, dim(.65)) +
     pen("M-12-38V-25", "#ffe5b2", 1.6) +
     r(-17, -23, 34, 22, silver, 'rx="3"') +
     p(n(5, i => `M${-15 + i * 6}-12l3-7 3 7-3 7Z`), wash("#653821", "#ac5c27")) +
     pen("M-17-21H17M-17-4H17", gold, 1.3) + o(0, 0, 19, 3, silver) +
     n(2, i => `<g class="steam${i ? " p2" : ""}"><path d="M${i ? 6 : -6}-47q-6-7 0-14t0-14" stroke="#fff5da" stroke-width="2" fill="none"/></g>`));
 
-  // A little mountain illustration, curled paper and a ribbon bookmark.
-  const page = p("M0 0Q24-10 51-5L63 25Q27 21 0 31Z", silk("#aa835b", "#efdaa8", "#f9e8bf", "#d3ac7e")) +
-    pen("M1 32Q28 23 63 27M1 34Q28 25 64 29", "#e5c795", 1);
-  room += w(575, 230,
-    shadow(0, 29, 69, 7) +
-    p("M-54-5H54L68 30 0 37-68 30Z", wash("#aa573b", "#592e28")) +
-    page + w(0, 0, page, [-1, 1]) +
-    pen(n(6, i => `M7 ${4 + i * 4}q18-5 ${i === 5 ? 24 : 39 + i * 2}-3`), "#967556", .95) +
-    p("M-50 13L-37 2-29 9-22 4-10 15Z", "#758776") + c(-16, 3, 3, "#d59552") +
-    pen("M-51 17Q-28 15-9 19M-52 20Q-28 18-15 21", "#937455", 1) +
-    p("M45 24Q55 20 58 14L63 25Z", solid("#fff0c6")) +
-    p("M-2 0H2L7 40 3 37-1 41Z", solid("#ae4031")));
+  // The ticket slips under the cover.
+  room += `<g transform="translate(471 250) rotate(-3) scale(.82)">` +
+    p("M0 0H66V6a4 4 0 0 0 0 8V20H0V14a4 4 0 0 0 0-8Z", wash("#dcb482", "#b3794c")) +
+    pen("M18 1V19", "#8a5239", 1, 'stroke-dasharray="2 2"') +
+    pen("M24 5H52M24 10H45M24 14H36", "#914b36", 1.5) +
+    c(10, 10, 4, solid("#99462f")) + "</g>";
 
-  // Reading glasses and the punched ticket.
-  room += w(470, 258,
-    shadow(0, 3, 34, 4) +
-    pen("M-28 0L15-9Q22-11 23-7M28 0L-14-10M-5 0Q0-4 5 0", "#523428", 1.7) +
-    n(2, i => o(i ? 16 : -16, 0, 12, 6, "#b9d2bf", 'fill-opacity=".22" stroke="#d2ab70" stroke-width="1.7"'))) +
-    `<g transform="translate(340 249) rotate(-6)">` +
-    p("M0 0H66V6a4 4 0 0 0 0 8V20H0V14a4 4 0 0 0 0-8Z", wash("#eed09b", "#c89466")) +
-    pen("M47 1V19", "#8a5239", 1, 'stroke-dasharray="2 2"') +
-    pen("M7 5H40M7 10H32M7 14H20", "#914b36", 1.5) +
-    c(56, 10, 4, "#b45239") + "</g>";
+  // The page block follows the curve of the spine.
+  const page = (paper) =>
+    p("M0 0Q24-10 51-5L63 25Q27 21 0 31Z", paper) +
+    pen("M1 32Q28 23 63 27M1 34Q28 25 64 29", "#c49d6d", 1);
+  room += w(575, 230,
+    pool(14, 31, 74, 9, umber, .68) +
+    p("M-54-5H54L68 30 0 37-68 30Z", wash("#92452f", "#492623")) +
+    page(night || phase === "dusk"
+      ? silk("#a47857", "#e6c99f", night ? "#d5b28b" : "#dbbc96", night ? "#a87b58" : "#b18763")
+      : silk("#a47857", "#ead1a6", "#e6c9a1", "#bd956e")) +
+    w(0, 0, page(silk("#af8056", "#efd5a6", "#f5d9a5", "#eac28b")), [-1, 1]) +
+    pool(-47, 11, 26, 17, "#ffb450", .27 * L) +
+    pen("M-62 24L-51-5Q-28-9-6-2", "#f7d197", 1.2) +
+    pen(n(6, i => `M7 ${4 + i * 4}q18-5 ${i === 5 ? 24 : 39 + i * 2}-3`), "#85634b", .8, dim(.72)) +
+    p("M-50 13L-37 2-29 9-22 4-10 15Z", solid("#89947b")) + c(-16, 3, 3, solid("#c39155")) +
+    pen("M-51 17Q-28 15-9 19M-52 20Q-28 18-15 21", "#937455", .8, dim(.7)) +
+    p("M42 24Q53 21 58 14L61 25Z", solid("#956a49")) +
+    p("M45 24Q55 20 58 14Q57 23 63 25Z", wash("#c99963", "#efcf96")) +
+    p("M-2 0H2L7 40 3 37-1 41Z", solid("#973a2c")));
+
+  // Spectacles folded just in front of the linen.
+  room += `<g transform="translate(429 260) rotate(-4)">` +
+    pool(3, 3, 30, 6, umber, .52) +
+    pen("M-23-1L-19-7 12-12Q18-13 19-10M23-1L19-8-11-11Q-17-12-18-9", "#74462b", 1.45) +
+    pen("M-19-7L9-11.5M19-8L-8-10.7", "#d8a25e", .65) +
+    pen("M-4-1Q0-5 4-1M-24-1h2M22-1h2", "#dda665", 1.2) +
+    n(2, i => w(i ? 13 : -13, 0,
+      o(0, 0, 9.5, 6, "#789999", 'fill-opacity=".17" stroke="#e0aa64" stroke-width="1.2"') +
+      pen("M-8-3Q-5-7 2-6M-5-2l3-1", "#ffe3a9", .9) +
+      pen("M-6 5Q2 8 8 3", "#916039", .8))) + "</g>";
+
+  // A warm shadow around the open pane.
+  const duskInk = solid("#411c09"), depth = dim(.018 + .09 * L);
+  const surround = "M0 0H800V280H0ZM300 21H752A23 23 0 0 1 775 44V188A23 23 0 0 1 752 211H300A23 23 0 0 1 277 188V44A23 23 0 0 1 300 21Z";
+  const fold = p(drape, duskInk, depth);
+  room += p(surround, duskInk, `fill-rule="evenodd" ${depth}`) +
+    inside("pane", w(263, 0, fold) + w(789, 0, fold, [-1, 1]));
 
   return `<defs>${defs}</defs>` + room;
 }
