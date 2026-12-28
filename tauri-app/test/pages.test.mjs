@@ -30,7 +30,7 @@ test("pages", opts, async (t) => {
       await page.click(`${pet} .pet-head`);
       assert.ok(await page.run(`Boolean(document.querySelector("${pet} .is-happy"))`), `${theme}: the animal can be stroked`);
       // The thing in the drawing that pauses it: nothing may lie over it, not even the animal's empty corners
-      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40], null][theme];
+      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40], [84, 56]][theme];
       const under = prop && await page.run(`(() => {
         const r = document.querySelector("${typeof prop === "string" ? `[data-slot=${prop}]` : ".sculpt-svg"}").getBoundingClientRect(), [x, y] = ${JSON.stringify(typeof prop === "string" ? [50, 50] : prop)};
         return document.elementFromPoint(r.x + (r.width * x) / 100, r.y + (r.height * y) / 100)?.closest("[data-wact]")?.dataset.wact;

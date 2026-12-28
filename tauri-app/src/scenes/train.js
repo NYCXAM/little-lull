@@ -76,8 +76,8 @@ function compartment(k, env) {
     `<g opacity="${0.17 * lamp}">${lit(405, 142, 54, warm)}<path d="M377 140Q380 114 405 115T433 140Z" fill="#93cd9d"/><path d="M381 141H429M405 141V199" stroke="#ffdf9d" stroke-width="4"/></g></g>`;
 
   // Gathered curtains, brass tiebacks and the rail above the window.
-  const curtain = path("M0 11H78Q67 87 26 126Q45 162 46 207Q24 214 0 205Z", grad(["#426861", "#749080", "#345953"], { across: true })) +
-    line("M19 14Q23 74 10 126Q20 166 16 205M51 14Q48 82 20 126Q35 170 33 205", "#304f48", 5) +
+  const curtain = path("M0 11H78Q67 87 26 126Q45 162 46 215H0Z", grad(["#426861", "#749080", "#345953"], { across: true })) +
+    line("M19 14Q23 74 10 126Q20 166 16 213M51 14Q48 82 20 126Q35 170 33 213", "#304f48", 5) +
     line("M66 14Q57 82 25 120M31 14Q34 77 15 120", "#a0ae91", 2) +
     path("M0 119L30 124V132L0 127Z", brass) + line("M26 130q10 6 7 17", "#c49d5f", 2) + oval(33, 149, 3, 6, brass);
   a += wrap(265, 0, curtain) + wrap(787, 0, curtain, [-1, 1]) +
