@@ -85,11 +85,14 @@ test("ended early it is gone within a second, and at its own end it is left to f
   rest(5, 30);
   stopAmbience();
   assert.deepEqual(ac.playing(ac.currentTime + 0.9), []);
-  const from = ac.currentTime;
-  rest(30, 30);
-  stopAmbience();
-  assert.ok(ac.playing(from + 32).length, "under the reminder melody");
-  assert.deepEqual(ac.playing(from + 33), []);
+  for (let theme = 0; theme < SCAPES.length; theme++) {
+    const from = ac.currentTime;
+    rest(30, 30, theme);
+    stopAmbience();
+    assert.ok(ac.playing(from + 32).length, "under the reminder melody");
+    assert.deepEqual(ac.playing(from + 33), [], `nothing of ${theme} is left, not even unheard`);
+    ac.currentTime += 5;
+  }
 });
 
 test("a theme without a sound stays silent", () => {
