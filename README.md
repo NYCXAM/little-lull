@@ -125,7 +125,7 @@ A tour of about a minute opens the first time. Every choice takes effect at once
 
 After that:
 - Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit. On a Mac it stays in the menu bar, and a click on the icon shows all of these.
-- Rested already? Click **Just rested** and the time starts over.
+- Rested already? Click **Just rested**. After 60 seconds or more the time starts over, a shorter rest takes off its share.
 - It got wrong what you are doing? Pick the right one under **Wrong?**.
 - Reminders are unwelcome in one app? Go to **Settings → Apps**.
 - The tour can be opened again from **Settings → Take the tour**.

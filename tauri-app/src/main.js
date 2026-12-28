@@ -965,7 +965,7 @@ function updateMainBody(state) {
     setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
     setText(document.querySelector("#rest-body .rest-note"), pom
       ? (milestone ? `回来操作电脑，就开始 ${minutes} 分钟专注` : `你回来后，自动开始 ${minutes} 分钟专注`)
-      : milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`);
+      : milestone ? (live.rest.elapsed < state.config.effective_break_s ? `歇满 ${state.config.effective_break_s} 秒，用眼时间就重新计算` : "休息够了，回来操作就会自动结束") : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`);
     return;
   }
   restBox.classList.add("hidden");
@@ -1712,7 +1712,7 @@ function renderSettingsView(state) {
           </div>
           ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分", "按用眼负荷调整时，轻松的话最多晚六分之一，费眼的话最多早三分之一")}
           ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒", "当天用眼越久，建议的休息越长，但不超过这里")}
-          ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
+          ${stepField("effective_break_s", "休息多久重新计时", c.effective_break_s ?? 60, 20, 180, 10, "秒", "不到这么久，用眼时间按比例减少；歇得更久，下一轮会长一些")}
           ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
           <div class="form-row">
             <div><div>番茄钟专注时的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒。到了番茄钟自己的休息，不会再另外提醒</div></div>

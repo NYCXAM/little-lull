@@ -23,7 +23,7 @@ from eyecare.core.camera import CAL, ONCE, SCREEN, AppEyes, Camera, border, for_
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of, whole
-from eyecare.core.engine import APP_OFF
+from eyecare.core.engine import APP_OFF, duration as _secs
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
 from eyecare.core.insights import Highlights, dominant, shares
@@ -76,15 +76,6 @@ POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
 POM_QUIET_S = 15  # hands off for this long in the break of the pomodoro: the rest has begun
 POM_BACK_S = 10  # touched within this time: the user is there, and the next round can begin
 POM_CARD_S = 60  # how long the card stays when the break has come and the user works on
-
-
-def _secs(v):
-    v = max(0, int(v))
-    if v >= 3600:
-        return f"{v // 3600} 小时 {(v % 3600) // 60} 分"
-    if v < 60:
-        return f"{v} 秒"
-    return f"{v // 60} 分 {v % 60} 秒" if v % 60 else f"{v // 60} 分钟"
 
 
 class HeadlessController:

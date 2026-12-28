@@ -127,15 +127,15 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         self.assertEqual(m.debt_note, "")
         self.assertGreaterEqual(m.policy_config()["adaptive_s"], 1200)
 
-    def test_short_break_partial_relief_without_resetting_streak(self):
+    def test_a_short_break_takes_off_its_share(self):
         c = defaults() | dict(adaptive_s=1200)
         u = Usage(datetime(2026, 12, 22, 14, 0, 0), streak=900, input_s=100)
         before_load = load_seconds(u, c)
         res = apply_recovery(u, c, 30, activity_name="放松肩颈", dominant_dim="interaction")
         self.assertFalse(res["effective"])
-        self.assertGreater(res["relieved_s"], 50.0)
-        self.assertEqual(u.streak, 900)
-        self.assertLess(load_seconds(u, c), before_load - 50.0)
+        self.assertEqual(res["relieved_s"], 450)
+        self.assertEqual(u.streak, 450)
+        self.assertAlmostEqual(load_seconds(u, c), before_load / 2)
 
     def test_dominant_load_maps_to_matching_activity(self):
         c = defaults()
@@ -203,13 +203,12 @@ class Phase2ContinuousRecoveryAndGameTests(unittest.TestCase):
         m.confirm_return(False)
         self.assertIsNone(m.pending_return)
         self.assertGreaterEqual(m.u.streak, 600)
-        # Tier 1 + Tier 4: short 35s lock -> partial micro-break relief without full reset!
+        # Tier 1 + Tier 4: short 35s lock -> 35 of the 60 seconds are taken off!
         before_load = load_seconds(m.u, c)
         for _ in range(35):
             m.step(m.u.now + timedelta(seconds=1), "locked", "unknown", lambda: True)
         m.step(m.u.now + timedelta(seconds=1), "code", "normal", lambda: True)
-        self.assertGreater(m.micro_break_total, 0)
-        self.assertLess(load_seconds(m.u, c), before_load)
+        self.assertAlmostEqual(load_seconds(m.u, c), before_load * 25 / 60, delta=3)
         # Tier 3: Manual "我刚休息过" (120s) -> resets round and logs natural rest!
         note = m.mark_rested(120)
         self.assertIn("重新开始计算", note)
