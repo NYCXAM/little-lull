@@ -4,8 +4,9 @@
  */
 import {say} from './i18n.js'
 import {egret} from './scenes/egret.js'
+import {raccoon} from './scenes/train.js'
 
-const NAMES=['小狐狸','耳廓狐','小海獭','黑猫','白鹭','橘猫','灰猫','水豚','柴犬','宇航猫','小松鼠']
+const NAMES=['小狐狸','耳廓狐','小海獭','黑猫','白鹭','橘猫','灰猫','水豚','柴犬','宇航猫','小松鼠','小浣熊']
 const SAYS={awake:'陪着你',yawn:'困了，你也该歇歇了',asleep:'睡着了'}
 
 const ink='#392c30', cream='#fff3da'
@@ -118,7 +119,7 @@ function astronaut(mood) {
   const suit = path('M33 63Q50 72 67 63','#6697bc',4)+oval(77,38,5,9,'#89b1cd')+oval(77,38,2.5,5,'#e0f6ff')+path('M44 74h12v9H44Z','#547499')+path('M47 77h3','#a2f4fb',2)+oval(54,80,1.3,1.3,'#ffa24c')+path('M87 13l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z','#ffe29d');
   return `<g class="pet-tail" style="transform-origin:70px 82px"><path d="M68 83Q92 84 92 62" fill="none" stroke="${COAT}" stroke-width="9" stroke-linecap="round"/><path d="M92 68V60" stroke="${PATCH}" stroke-width="9" stroke-linecap="round"/></g><g class="pet-breath"><path d="M28 88Q24 56 50 52Q76 56 72 88Z" fill="${COAT}"/><ellipse cx="50" cy="74" rx="12" ry="14" fill="#ffffff"/></g><ellipse cx="40" cy="87" rx="8" ry="5" fill="#ffffff"/><ellipse cx="60" cy="87" rx="8" ry="5" fill="#ffffff"/><g transform="translate(50 40)"><g class="pet-head">${astroHead(mood, true)}</g></g>${suit}`;
 }
-const DRAW={2:otter,4:heron,7:mood=>tub(capy(mood)),5:mood=>mood==='asleep'?companion(5,mood):teaCat(mood)}
+const DRAW={11:mood=>raccoon(mood,{path,oval,group,head,eye,ink,cream}),2:otter,4:heron,7:mood=>tub(capy(mood)),5:mood=>mood==='asleep'?companion(5,mood):teaCat(mood)}
 const shadow=oval(54,89,39,4,'#18253830')
 function draw(theme,mood){
  if(theme===9)return astronaut(mood)

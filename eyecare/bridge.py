@@ -51,8 +51,8 @@ from eyecare.platforms import Availability, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
-THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute")  # default voice of each theme
-SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
+THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute", "platform")  # default voice of each theme
+SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop", "platform")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
 SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")

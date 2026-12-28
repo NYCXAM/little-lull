@@ -13,7 +13,7 @@ const vars = (text) => Object.fromEntries([...text.matchAll(/--([\w-]+):\s*(#[0-
 test("every theme reads well at every time of day", () => {
   const own = Object.fromEntries([...css("styles.css").matchAll(/^body\[data-theme="(\d+)"\] \{([^}]*)\}/gm)].map((m) => [m[1], vars(m[2])]));
   const shades = [...css("shades.css").matchAll(/^body\[data-theme="(\d+)"\]\[data-shade="(\w+)"\] \{([^}]*)\}/gm)];
-  assert.equal(shades.length, 33); // three hours for each of 11 themes; the fourth is the theme itself
+  assert.equal(shades.length, 36); // three hours for each of 12 themes; the fourth is the theme itself
   for (const [, theme, shade, body] of shades) {
     const c = { ...own[theme], ...vars(body) };
     for (const card of ["paper", "wash", "bg"]) {

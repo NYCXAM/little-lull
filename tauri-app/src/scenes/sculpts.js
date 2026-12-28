@@ -3,6 +3,7 @@
  * (time, meta, rest, bar, tide, picon), so patchSculpt() keeps every one of them up to date.
  */
 import { t } from "../i18n.js";
+import { trainCar } from "./train.js";
 import { widgetDetails } from "./details.js";
 import { makeKit } from "./kit.js";
 import { strainLine } from "./strain.js";
@@ -268,7 +269,10 @@ function lakeTowers(id, d) {
  </svg>`;
 }
 
-const SCULPTS = [pavilion, teaGlass, rainWindow, hotSpring, roundWindow, spaceCraft, lakeTowers];
+/* ---- 11 · 夜行列车: one sleeping car; its row of windows is the energy left ---- */
+const nightTrain = (id, d) => trainCar(id, d, { frame, time, meta, restBtn, pauseBtn, repeat, lg, rg });
+
+const SCULPTS = [pavilion, teaGlass, rainWindow, hotSpring, roundWindow, spaceCraft, lakeTowers, nightTrain];
 export const renderSculpt = (index, id, d) => SCULPTS[index](id, d).replace(/<\/svg>\s*$/, `${widgetDetails(index + 4)}</svg>`);
 
 export function patchSculpt(svg, pct, paused) {

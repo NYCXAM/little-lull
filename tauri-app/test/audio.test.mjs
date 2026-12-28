@@ -11,7 +11,7 @@ const wind = (theme, from, to) => {
 };
 
 test("every minute is higher than the one before, and the quarters keep to the same climb", () => {
-  for (let theme = 0; theme < 11; theme++) {
+  for (let theme = 0; theme < 12; theme++) {
     const up = wind(theme, 4, 180);
     up.slice(1).forEach((s, i) => assert.ok(s.pitch > up[i].pitch, `${theme} at ${s.at}`));
     assert.deepEqual(up.filter((s) => s.quarter).map((s) => s.at), [15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180]);

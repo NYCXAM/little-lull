@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 
-const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HEALTH = `(() => {
   const ids = [...document.querySelectorAll("[id]")].map((n) => n.id);
   return { repeated: ids.filter((id, i) => ids.indexOf(id) !== i), broken: /NaN|undefined/.test(document.body.innerHTML), art: document.querySelectorAll(".hero-svg, .sculpt-svg").length };
@@ -30,7 +30,7 @@ test("pages", opts, async (t) => {
       await page.click(`${pet} .pet-head`);
       assert.ok(await page.run(`Boolean(document.querySelector("${pet} .is-happy"))`), `${theme}: the animal can be stroked`);
       // The thing in the drawing that pauses it: nothing may lie over it, not even the animal's empty corners
-      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40]][theme];
+      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40], null][theme];
       const under = prop && await page.run(`(() => {
         const r = document.querySelector("${typeof prop === "string" ? `[data-slot=${prop}]` : ".sculpt-svg"}").getBoundingClientRect(), [x, y] = ${JSON.stringify(typeof prop === "string" ? [50, 50] : prop)};
         return document.elementFromPoint(r.x + (r.width * x) / 100, r.y + (r.height * y) / 100)?.closest("[data-wact]")?.dataset.wact;

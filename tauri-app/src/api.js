@@ -428,6 +428,7 @@ function buildDemoState() {
       { code: "suikin", label: "庭院水琴" },
       { code: "orbit", label: "轨道微光" },
       { code: "flute", label: "泛舟竹笛" },
+      { code: "platform", label: "站台晚钟" },
     ],
     last_toast: null,
   };
@@ -542,7 +543,7 @@ function demoRested(live) {
 
 let _demoAt = Date.now();
 let _demoCleared = null;
-const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute"];
+const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute", "platform"];
 
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();

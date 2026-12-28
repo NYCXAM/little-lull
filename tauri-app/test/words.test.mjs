@@ -236,7 +236,7 @@ test("pages in English", opts, async (t) => {
   });
   await t.test("widget", async () => {
     const page = await browser.page(420, 900);
-    for (const theme of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+    for (const theme of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) {
       await page.open(`widget.html?lang=en&theme=${theme}&attach=pomodoro,todo,note,charts,today,load,hours,mix,rest${theme === 0 ? "&edit=1" : ""}`);
       assert.deepEqual(await page.run(LEFT), [], `widget ${theme}`);
     }

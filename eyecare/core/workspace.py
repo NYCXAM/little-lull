@@ -12,7 +12,7 @@ MAX_BREAK = 60
 MORE_MIN = 5  # "a little longer" when the break has come
 SLEPT_S = 15  # a hole this long between two seconds: the computer was asleep
 GONE_S = 1800  # away for longer than this, the pomodoro does not go on by itself any more
-THEMES = 11
+THEMES = 12
 SCALES = (.84, 1., 1.16)  # the earlier small / medium / large widget
 SCALE_RANGE = (.42, 1.16)  # half of small up to large
 

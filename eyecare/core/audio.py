@@ -12,6 +12,7 @@ PRESET_LABELS = (
     ("suikin", "庭院水琴"),
     ("orbit", "轨道微光"),
     ("flute", "泛舟竹笛"),
+    ("platform", "站台晚钟"),
 )
 
 

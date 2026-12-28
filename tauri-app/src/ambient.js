@@ -1,5 +1,5 @@
 /**
- * Slow particles behind the workspace, one set per theme: leaves, sand, stars, lamp dust, petals, rain, snow.
+ * Slow particles behind the workspace, one set per theme: leaves, sand, stars, lamp dust, petals, rain, snow, passing lights.
  * Only transform and opacity animate, so the compositor does the work.
  */
 const LEAF = '<svg viewBox="0 0 20 20"><path d="M2 18C1 7 8 1 19 1c0 11-6 18-17 17zM2 18L13 7" fill="currentColor" stroke="var(--bg)" stroke-width="1"/></svg>';
@@ -15,6 +15,7 @@ const SETS = [
   { kind: "maple", count: 12, size: [9, 17], time: [20, 36], art: LEAF },
   { kind: "star", count: 40, size: [1.2, 3.2], time: [4, 11], art: "" },
   { kind: "leaf", count: 12, size: [8, 15], time: [22, 40], art: LEAF },
+  { kind: "passing", count: 14, size: [3, 7], time: [16, 34], art: "" },
 ];
 
 export function mountAmbient(host, theme) {

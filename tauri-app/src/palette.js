@@ -16,6 +16,7 @@ const SLOTS = [
   ["#b5402e", "#0f7fa6", "#bf8600", "#7c52b8", "#4f8a3c", "#3f6fd0", "#c05a90"], // 京都庭院
   ["#2f9fd0", "#dd6a58", "#8d7be8", "#1fa37f", "#cf8a24", "#cc62aa", "#a8952a"], // 太空舱
   ["#b8486e", "#2f7fc4", "#c9602f", "#0c9aa6", "#b57f00", "#7d57c4", "#3f9150"], // 西湖泛舟
+  ["#cf8a34", "#3f9fd6", "#dd6a58", "#8d7be8", "#4aa35e", "#cc62aa", "#a8952a"], // 夜行列车
 ];
 
 // After dark the light themes borrow a set checked on dark cards; each keeps its order.
@@ -51,7 +52,7 @@ export function sparkColors(theme) {
 
 /** Screen time and the extra load on top of it, validated as a pair on each card surface. */
 const PAIRS = [["#0f7d58", "#d9801a"], ["#d96524", "#1f7fa8"], ["#3f9fd6", "#dd6a58"], ["#cc8c38", "#22998a"],
-  ["#0a8f7e", "#e0702f"], ["#5d8a24", "#3b78d0"], ["#cf8a34", "#3f9fd6"], ["#c2553a", "#2f7fc4"], ["#b5402e", "#0f7fa6"], ["#2f9fd0", "#dd6a58"], ["#b8486e", "#2f7fc4"]];
+  ["#0a8f7e", "#e0702f"], ["#5d8a24", "#3b78d0"], ["#cf8a34", "#3f9fd6"], ["#c2553a", "#2f7fc4"], ["#b5402e", "#0f7fa6"], ["#2f9fd0", "#dd6a58"], ["#b8486e", "#2f7fc4"], ["#cf8a34", "#3f9fd6"]];
 const PIER_PAIR = ["#3fb083", "#dd8636"]; // the dark cards under the cabin widget
 export function pairColors(theme, onWidget = false) {
   return onWidget && theme === 0 ? PIER_PAIR : PAIRS[own(theme)];

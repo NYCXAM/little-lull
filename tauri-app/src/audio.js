@@ -175,7 +175,7 @@ function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q
   idleSuspender.hold(ac, t0 + dur + 0.05);
 }
 
-const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23]; // one per theme
+const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23, 261.63]; // one per theme
 
 /**
  * What a press feels like in each theme: pitch, wave, length, lowpass, bend, and a breath of noise (level, band).
@@ -193,6 +193,7 @@ const TOUCH = [
   { hz: 392, wave: "triangle", dur: 0.08, cut: 1500, bend: -0.12, noise: [0.018, 900] }, // bamboo
   { hz: 880, wave: "sine", dur: 0.06, cut: 3200, bend: -0.2 },                         // cabin switch
   { hz: 440, wave: "sine", dur: 0.1, cut: 1700, bend: 0.06, noise: [0.02, 700] },      // oar in water
+  { hz: 330, wave: "triangle", dur: 0.07, cut: 1400, bend: -0.05, noise: [0.02, 1500] }, // a brass latch
 ];
 let lastSound = -1000;
 
@@ -236,7 +237,7 @@ const playSlide = (theme, at) => {
  * On each quarter of an hour the same climb is heard in a fuller voice, with its octave below, to confirm the place.
  * From 5 to 60 minutes it goes from a fourth below the theme's note to the octave above it.
  */
-const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25]; // what gives each theme its mood
+const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25, 1.25]; // what gives each theme its mood
 const DIAL_GAP_MS = 40; // a fast turn ticks no quicker than this, or the ticks run together into a whirr
 let dialAt = -Infinity;
 
@@ -367,6 +368,7 @@ export function playThemeWarp(theme) {
     [1, 1.067, 1.333, 1.5, 2],     // Kyoto: miyako-bushi scale
     [1, 1.5, 2.25, 3],             // Capsule: stacked fifths
     [1, 1.125, 1.5, 2],           // Lakeside bench
+    [1, 1.2, 1.5, 1.667],         // Night train: the sixth chord of an old whistle
   ][theme] ?? [1, 1.5, 2];
   if (theme === 3) noiseBurst(ac, { dur: 0.07, gain: 0.02, bandHz: 2200, q: 1.6 });
   chords.forEach((mult, idx) => {
@@ -430,6 +432,8 @@ const VOICES = {
     beats: [[0, 0.8, 0.8], [0.42, 0.8, 0.9], [0.84, 1.1, 1]] },
   flute: { root: 440, attack: 0.09, bend: -0.03, fade: 0.9, sway: [5.4, 0.006], partials: [[2, 0.16, 0.8], [3, 0.05, 1.5]], start: [0, 2, 4, 9, 7], finish: [9, 7, 4, 2, 0],
     beats: [[0, 0.34, 0.8], [0.27, 0.2, 0.6], [0.4, 0.5, 0.9], [0.8, 0.3, 0.8], [1.04, 0.9, 1]] },
+  platform: { root: 349.23, attack: 0.012, bend: 0, fade: 2.2, partials: [[2, 0.34, 3], [3.01, 0.12, 6], [4.2, 0.05, 11]], start: [7, 4, 0], finish: [12, 7, 9, 4, 0],
+    beats: [[0, 0.7, 0.9], [0.36, 0.7, 0.85], [0.72, 1.2, 1]] },
 };
 const RHYTHMS = {
   start: [[0, 0.43, 0.84], [0.225, 0.39, 0.76], [0.43, 0.46, 1], [0.725, 0.62, 0.86]],

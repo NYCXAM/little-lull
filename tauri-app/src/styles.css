@@ -130,6 +130,12 @@ body[data-theme="10"] {
   --accent: #a8476a; --accent-ink: #ffffff; --hero: #1f4540; --light: #ffd0dc; --radius: 22px;
   --font-display: "Segoe UI", "KaiTi", sans-serif;
 }
+/* 11 · 夜行列车 */
+body[data-theme="11"] {
+  --bg: #0c1512; --paper: #14211c; --ink: #f5eddb; --muted: #a4b5aa; --line: #293b33; --wash: #1b2b25;
+  --accent: #e9b65a; --accent-ink: #2a1a06; --hero: #10201b; --light: #ffd58a; --radius: 14px;
+  --card-shadow: 0 0 0 1px rgba(233, 182, 90, 0.12), 0 16px 38px rgba(2, 8, 6, 0.55);
+}
 
 html, body {
   margin: 0;
@@ -1495,6 +1501,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .attach-ice .attach-card { border: 1.5px solid #a9c4dc; border-radius: 18px; }
 .attach-noren .attach-card { border: none; border-top: 5px solid #5a3d29; border-radius: 3px; }
 .attach-cables .attach-card { background: rgba(14, 22, 44, 0.94); border: 1.5px solid rgba(111, 220, 255, 0.5); border-radius: 18px; }
+.attach-couplers .attach-card { border: 1.5px solid rgba(233, 182, 90, 0.42); border-top: 4px solid #2f5a4b; border-radius: 10px; }
 .w-art { position: relative; }
 .w-art .pet-host { position: absolute; aspect-ratio: 110 / 96; }
 .w-art .skiff { position: absolute; inset: 0; width: 100%; pointer-events: none; }
@@ -1664,7 +1671,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .fish { animation: swim 15s ease-in-out infinite; }
 .bubble { animation: bubble 6s ease-in infinite; } .bubble.p2 { animation-delay: -2s; } .bubble.p3 { animation-delay: -4s; }
 .tide { transition: transform 1s ease; }
-.paused :is(.spin, .smoke, .wave, .flock, .platter, .crossing, .river-light) { animation-play-state: paused; }
+.paused :is(.spin, .smoke, .wave, .flock, .platter, .crossing, .river-light, .rail-far, .rail-mid, .rail-near) { animation-play-state: paused; }
 
 /* Page background */
 .ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
@@ -1688,6 +1695,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .ambient-snow i { border-radius: 50%; background: #fff; box-shadow: 0 0 4px rgba(90, 130, 170, 0.5); animation-name: ambLeaf; }
 .ambient-rain i { width: 1px; height: var(--s); background: linear-gradient(transparent, #a9c4d6); animation-name: ambRain; opacity: 0.35; }
 .ambient-ember i { border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--accent) 60%, transparent), transparent 70%); animation-name: ambEmber; }
+.ambient-passing i { width: calc(var(--s) * 3); border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 60%, transparent), transparent); animation-name: ambPassing; }
 
 /* Interface */
 .desk-card, .surface { transition: border-color 0.25s, box-shadow 0.25s; }
@@ -1756,6 +1764,7 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 @keyframes ambLeaf { from { transform: translate(0, -60vh) rotate(0); } to { transform: translate(-16vw, 105vh) rotate(420deg); } }
 @keyframes ambRain { from { transform: translate(6vh, -110vh); } to { transform: translate(-6vh, 110vh); } }
 @keyframes ambSand { 0% { transform: translate(-20vw, 0); opacity: 0; } 20%, 80% { opacity: 0.8; } 100% { transform: translate(50vw, -8vh); opacity: 0; } }
+@keyframes ambPassing { 0% { transform: translate(60vw, 0); opacity: 0; } 25%, 75% { opacity: 0.6; } 100% { transform: translate(-60vw, 0); opacity: 0; } }
 @keyframes ambStar { 0%, 100% { opacity: 0.12; } 50% { opacity: 0.85; } }
 @keyframes ambEmber { 0% { transform: translate(0, 20vh); opacity: 0; } 30%, 70% { opacity: 0.8; } 100% { transform: translate(4vw, -50vh); opacity: 0; } }
 @keyframes ping { 0% { transform: scale(0.7); opacity: 0.6; } 70%, 100% { transform: scale(2); opacity: 0; } }
@@ -1794,6 +1803,11 @@ div[data-needs]:not(.form-row, :last-child) > .form-row { border-bottom: 1px sol
 .orbit-plant { animation: driftPlant 31s ease-in-out infinite; }
 .orbit-mail { animation: driftLetter 43s ease-in-out infinite; }
 .orbit-cat { animation: driftCat 37s ease-in-out infinite; }
+/* What passes the window of the night train: two copies of an 800 wide strip, one behind the other */
+.rail-far { animation: railPass 160s linear infinite; }
+.rail-mid { animation: railPass 64s linear infinite; }
+.rail-near { animation: railPass 24s linear infinite; }
+@keyframes railPass { to { transform: translateX(-800px); } }
 .turn { animation: earthTurn 90s linear infinite; }
 .turn.slow { animation-duration: 140s; }
 @keyframes willowWind { to { transform: rotate(1.6deg); } }

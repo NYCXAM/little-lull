@@ -15,6 +15,7 @@ export const EN = {
   "京都庭院": "Kyoto Garden",
   "太空舱": "Space Capsule",
   "西湖泛舟": "Boat on West Lake",
+  "夜行列车": "Night Train",
   "断桥残雪": "Broken Bridge",
   "苏堤春晓": "Su Causeway",
   "曲院风荷": "Lotus in the Breeze",
@@ -44,6 +45,7 @@ export const EN = {
   "柴犬": "Shiba",
   "宇航猫": "Astronaut cat",
   "小松鼠": "Squirrel",
+  "小浣熊": "Raccoon",
 
   // ---- Reminder sounds ----
   "晨雾轻铃": "Misty bell",
@@ -57,6 +59,7 @@ export const EN = {
   "庭院水琴": "Garden water chime",
   "轨道微光": "Orbit glow",
   "泛舟竹笛": "Bamboo flute",
+  "站台晚钟": "Platform chime",
 
   // ---- Themes: descriptions ----
   "浅色": "Light",
@@ -73,6 +76,7 @@ export const EN = {
   "枯山水、红枫和惊鹿": "Raked gravel, red maples, a bamboo fountain",
   "舷窗外的地球慢慢转": "The Earth turning slowly outside",
   "三潭印月、雷峰夕照、湖畔长椅": "Stone lanterns, a pagoda at sunset, a bench",
+  "卧铺小桌、台灯和退后的灯火": "A sleeper table, a lamp, and lights slipping by",
   "松间湖木屋摆件": "Lake cabin widget",
   "赤砂谷热气球摆件": "Hot-air balloon widget",
   "月潮湾水晶球摆件": "Snow globe widget",
@@ -84,6 +88,7 @@ export const EN = {
   "京都庭院摆件": "Kyoto garden widget",
   "太空舱摆件": "Space capsule widget",
   "三潭印月摆件": "Stone lantern widget",
+  "夜行列车摆件": "Night train widget",
 
   // ---- Time and amounts ----
   "{n} 秒": "{n} s",
