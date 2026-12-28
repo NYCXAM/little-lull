@@ -735,7 +735,7 @@ export const EN = {
   "当天用眼越久，建议的休息越长，但不超过这里": "Suggested breaks grow as the day goes on, up to this limit",
   "每次最多休息": "Longest break",
   "休息多久重新计时": "Break that starts the timer over",
-  "不到这么久，用眼时间按比例减少；歇得更久，下一轮会长一些": "A shorter break takes off its share. A longer one makes the next round a little longer",
+  "歇到一半，用眼时间就减少约八成，这样抽空歇一下也划算。这是为了方便坚持，不是医学标准。歇得更久，下一轮会长一些": "Half of it already takes about 80% off the timer, so a quick break is worth taking. That is to make it easy to keep up, not a medical rule. A longer break makes the next round a little longer",
   "离开多久后，回来时询问是否休息过": "Ask if you rested after being away for",
   "画面对计时的影响": "How much the screen counts",
   "番茄钟专注时的休息提醒": "Break reminders while a pomodoro runs",

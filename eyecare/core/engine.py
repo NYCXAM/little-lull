@@ -15,6 +15,7 @@ SAFE = {"desktop", "pdf", "code", "other"}
 # ordinary use lasts as long as the user has set, easier use lasts longer and harder use ends sooner.
 ORDINARY = dict(input=.1, visual=.1)
 PACE_S = 20  # seconds that count for how hard the use is right now
+SHORT_REST = math.log2(5)  # half of a full rest takes off four fifths. Chosen so that a short break is worth taking, not measured
 SHORTEST, LONGEST = 2/3, 7/6  # of the time set, whatever happens. Not everything that tires shows, so it gives less than it takes
 
 
@@ -252,8 +253,8 @@ def _activity_match_mult(activity_name, dominant_dim):
 
 
 def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_reset=False):
-    """A rest of effective_break_s starts the round over. A shorter one takes off its share: half as long, half the time.
-    What a longer one gives on top is Live.rest_bonus."""
+    """A rest of effective_break_s starts the round over. A shorter one takes off part of it, most of that
+    for its first seconds. What a longer one gives on top is Live.rest_bonus."""
     seconds = max(0, int(seconds))
     mult = _activity_match_mult(activity_name, dominant_dim)
     eff_s = seconds * mult
@@ -267,7 +268,7 @@ def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_r
                 u.debt_reason = ""
         return dict(effective=True, remaining_debt=u.debt, relieved_s=used, matched=mult > 1.0)
     if seconds >= 15:
-        u.ease(seconds / c["effective_break_s"])
+        u.ease(1 - (1 - seconds / c["effective_break_s"]) ** SHORT_REST)
         if u.debt > 0:
             u.debt = round(u.debt * math.exp(-eff_s / 240.0), 1)
             if u.debt < 45.0:

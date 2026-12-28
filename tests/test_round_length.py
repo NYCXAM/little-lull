@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 import unittest
 
+from eyecare.core.engine import SHORT_REST
 from eyecare.core.live import Live, defaults
 
 ORDINARY = dict(detail=.05, bright=.03, motion=.02)
@@ -65,9 +66,11 @@ class RoundLength(unittest.TestCase):
 
         for rest in (pause, pomodoro, lock, lambda m, s: m.mark_rested(s)):
             for strategy in ("adaptive", "fixed"):
-                for seconds, used, left in ((30, 450, 1350), (45, 225, 1575), (60, 0, 1800), (90, 0, 1860)):
+                for seconds, used, left in ((15, 461, 1339), (30, 180, 1620), (45, 36, 1764), (60, 0, 1800), (90, 0, 1860)):
                     m = self.live(strategy=strategy, fixed_s=1800)
                     self.use(m, 900)
+                    if rest is lock and seconds < 20:
+                        continue  # a lock this short is no rest
                     rest(m, seconds)
                     self.assertEqual(m.u.streak, used, (strategy, seconds))
                     self.assertAlmostEqual(m.estimate(), left, delta=2, msg=(strategy, seconds))
@@ -84,7 +87,7 @@ class RoundLength(unittest.TestCase):
         self.assertEqual(m.timeline.snapshot()["entries"][-1]["detail"], "休息较短，用眼时间接着算。")
         m.action("start")
         m.action("complete", 30)
-        self.assertEqual(m.timeline.snapshot()["entries"][-1]["detail"], "休息较短，用眼时间减少了 7 分 30 秒。")
+        self.assertEqual(m.timeline.snapshot()["entries"][-1]["detail"], "休息较短，用眼时间减少了 12 分钟。")
 
     def test_the_clock_goes_on_after_a_restart(self):
         m = self.live()
@@ -125,7 +128,7 @@ class RoundLength(unittest.TestCase):
         self.assertAlmostEqual(p["shift_s"], 120, delta=5)
         self.assertEqual(p["why"], "键鼠操作较多、小字或文字较密，提前约 2 分钟。")
         m.mark_rested(40)
-        self.assertAlmostEqual(self.adds_up(m)[0]["shift_s"], 40, delta=5)  # a third of the round is left, and of what it had moved
+        self.assertAlmostEqual(self.adds_up(m)[0]["shift_s"], 120 * (1 / 3) ** SHORT_REST, delta=5)  # what the round had moved shrinks with it
         for change, key in ((dict(debt=300, debt_reason="刚玩了约 30 分钟游戏"), "debt"), (dict(bonus=300), "rested"), (dict(sense=1.2), "habit"), (dict(recovery=True), "long")):
             for effort, rates in ((0, dict(detail=.01)), (.2, ORDINARY), (1, dict(detail=.3, bright=.15))):
                 m = self.live(long_breaks=True)

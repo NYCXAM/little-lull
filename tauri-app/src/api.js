@@ -533,7 +533,7 @@ function setDemoLoad(live, load) {
 
 /** After a break the round starts over. */
 function demoRested(live, seconds = 60) {
-  const keep = Math.max(0, 1 - seconds / 60);
+  const keep = Math.max(0, 1 - seconds / 60) ** Math.log2(5); // as in engine.py
   live.streak = Math.round(live.streak * keep);
   live.contributions = Object.fromEntries(Object.entries(live.contributions).map(([k, v]) => [k, v * keep]));
   setDemoLoad(live, Math.round(live.load * keep));

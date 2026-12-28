@@ -103,8 +103,8 @@ class RecoveryTests(unittest.TestCase):
                 m.action("complete",seconds)
                 self.assertEqual(m.recovery,seconds<90)
                 if seconds<60:
-                    self.assertEqual(m.u.streak,75)
-                    self.assertEqual(m.estimate(),825)
+                    self.assertEqual(m.u.streak,0)
+                    self.assertEqual(m.estimate(),900)
                     continue
                 target=900 if seconds<90 else m.c[mode+"_s"]
                 self.assertEqual(m.estimate(),target)
