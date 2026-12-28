@@ -13,7 +13,7 @@ from eyecare.core.ml import (
     extract_accept_features,
     extract_threshold_features,
 )
-from eyecare.core.recap import daily_recap, weekly_recap
+from eyecare.core.recap import daily_recap, week_picture, weekly_recap
 from eyecare.core.timeline import Timeline, segment_summary
 from eyecare.core.timing import TimingStats
 from eyecare.core.vision import Frame
@@ -155,6 +155,11 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         self.assertIn("减少", joined)
         self.assertIn("晚上看偏亮画面", joined)
         self.assertIn("游戏结束后", joined)
+        a.days[str(now.date() - timedelta(days=5))] = dict(use_s=299, effective=1)  # too little to count, here as there
+        week = week_picture(a)
+        self.assertEqual([d["date"] for d in week["days"]], [f"2026-12-{d}" for d in range(16, 23)])
+        self.assertEqual([d["rests"] for d in week["days"]], [0, 0, 5, 5, 5, 5, 5])
+        self.assertEqual((week["use_s"], week["rests"]), (5 * 7200, 25))
         d_lines = daily_recap(a, ts)
         self.assertTrue(1 <= len(d_lines) <= 4)
 

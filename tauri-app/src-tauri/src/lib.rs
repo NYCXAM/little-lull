@@ -1,3 +1,4 @@
+mod picture;
 mod update;
 
 use serde::{Deserialize, Serialize};
@@ -321,6 +322,7 @@ struct AppState {
     widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
     widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
     widget_size: Mutex<Option<PhysicalSize<u32>>>, // what its page asked for last
+    picture: Mutex<Option<PathBuf>>, // saved last
     #[cfg(target_os = "macos")]
     widget_pointer: Mutex<MacPointerState>,
     #[cfg(target_os = "macos")]
@@ -1911,6 +1913,7 @@ pub fn run() {
             widget_hides: AtomicBool::new(false),
             widget_tucked: Mutex::new(None),
             widget_size: Mutex::new(None),
+            picture: Mutex::new(None),
             #[cfg(target_os = "macos")]
             widget_pointer: Mutex::new(MacPointerState::default()),
             #[cfg(target_os = "macos")]
@@ -1950,6 +1953,8 @@ pub fn run() {
             open_link,
             cover_screens,
             quit_app,
+            picture::save_picture,
+            picture::show_picture,
             update::update_info,
             update::check_update,
             update::install_update,

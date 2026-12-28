@@ -47,6 +47,7 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 **Tools and statistics**
 - A focus timer that switches between focus and breaks by itself (25 and 5 minutes to start with, both can be changed), a to-do list and quick notes.
 - Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
+- A picture of your week with the landscape of your theme, to save or copy and share yourself. It is drawn on your computer and not uploaded.
 - English and Chinese. Switching takes effect at once.
 
 [![The focus timer and to-do list sit side by side on the home page.](docs/images/en/focus.webp)](docs/images/en/main.webp)

@@ -43,7 +43,7 @@ from eyecare.core.live import (
 )
 from eyecare.core.play import PlayOrWatch
 from eyecare.core.scenes import CHOICES, GameKind
-from eyecare.core.recap import daily_recap, weekly_recap
+from eyecare.core.recap import daily_recap, week_picture, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
 from eyecare.core.workspace import GONE_S, MAX_MINUTES, SLEPT_S, THEMES, Desk
@@ -1830,6 +1830,7 @@ class HeadlessController:
                     peak_30=prof30,
                     recap_daily=daily_recap(m.archive, m.timing, m.timeline),
                     recap_weekly=weekly_recap(m.archive, m.timing),
+                    week=week_picture(m.archive),
                     timeline_round=m.timeline.items(True),
                     timeline_today=m.timeline.items(False),
                     timing_rows=m.timing.summary_rows(),
