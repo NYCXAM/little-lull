@@ -84,7 +84,7 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(phase(), "")
 
     def test_own_voices_leave_the_pairs_you_made(self):
-        self.assertEqual(len(set(THEME_SOUNDS)), 11)
+        self.assertEqual(len(set(THEME_SOUNDS)), 12)
         c = HeadlessController(testing=True)
         c.desk.data.update(sounds=[*SHARED_SOUNDS], voice_rev=0, theme=4)
         c.desk.data["sounds"][5] = "bell"  # chosen by hand
@@ -96,6 +96,14 @@ class DeskTests(unittest.TestCase):
         c.perform("desk_set_sound", dict(preset=SHARED_SOUNDS[4]))  # the old voice again, on purpose
         c._ensure_desk_extensions()
         self.assertEqual(c.desk.data["sounds"][4], SHARED_SOUNDS[4])
+
+    def test_a_theme_that_is_new_since_the_file_was_saved_gets_its_own_voice(self):
+        c = HeadlessController(testing=True)
+        for voice_rev in (0, 1):
+            c.desk.data.update(sounds=[*(SHARED_SOUNDS, THEME_SOUNDS)[voice_rev][:11]], voice_rev=voice_rev, theme=11)
+            c._ensure_desk_extensions()
+            self.assertEqual(c.desk.data["sounds"], [*THEME_SOUNDS])
+            self.assertEqual(c.live.c["sound_preset"], "platform")
 
     def test_scenes_that_moved_to_the_lake_theme_are_followed(self):
         moved = [((4, "santan"), (10, "santan")), ((4, "leifeng"), (10, "leifeng")), ((10, "bench"), (10, "bench")),
