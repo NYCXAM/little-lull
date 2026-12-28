@@ -67,6 +67,15 @@ test("every theme has a sound of its own, by day and by night", () => {
   }
 });
 
+test("nothing rushes past on the lakes: noise is there from the start or not at all", () => {
+  for (const theme of [0, 4, 10]) {
+    const at = new FakeAudio();
+    const sound = startScape(at, {}, theme);
+    for (; at.currentTime < 60; at.currentTime++) sound.fill(at.currentTime + 4);
+    assert.deepEqual(at.sources.filter((s) => s.buffer && s.from > 0), [], `${theme}`);
+  }
+});
+
 test("it fades out by itself when the break is over, even if nobody asks again", () => {
   const from = ac.currentTime;
   rest(5, 30);
