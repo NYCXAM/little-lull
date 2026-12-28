@@ -768,7 +768,7 @@ export const EN = {
   "当前主题还没有环境声": "This theme has none yet",
   "松林的风、湖水和布谷鸟": "wind in the pines, lake water and a cuckoo",
   "一阵阵风沙和远处的驼铃": "gusts over the sand and far-off camel bells",
-  "一阵阵海浪和灯塔的雾笛": "waves and the lighthouse’s horn",
+  "远处低沉的海浪和灯塔的雾笛": "the low roll of a distant sea and the lighthouse’s horn",
   "黑胶唱片里的慢钢琴": "a slow piano on an old record",
   "湖水、远处的钟声和古筝": "lake water, a distant bell and a zither",
   "山间的溪水、鸟鸣和倒茶声": "a mountain stream, birds and tea being poured",

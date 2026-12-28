@@ -41,15 +41,16 @@ function noiseLoop(ac, seconds, random) {
 /**
  * Many small sounds thrown at random into one loop: bubbles for a stream, drops for rain, dust on a record.
  * What runs over the end goes on at the beginning. `drop()` gives { hz, rise, fade, gain }: a tone that dies away
- * `fade` times a second and climbs by `rise` of its pitch meanwhile; without `hz` it is a tick.
+ * `fade` times a second and climbs by `rise` of its pitch meanwhile; without `hz` it is a tick. `at` is its moment in
+ * the loop, for drops that keep a rhythm or come in groups.
  */
 function scatterLoop(ac, seconds, count, drop, random) {
   const len = Math.floor(seconds * RATE);
   const buf = ac.createBuffer(2, len, RATE);
   const [left, right] = [buf.getChannelData(0), buf.getChannelData(1)];
   for (let n = 0; n < count; n++) {
-    const { hz = 0, rise = 0, fade, gain } = drop();
-    const from = Math.floor(random() * len);
+    const { hz = 0, rise = 0, fade, gain, at: moment = random() * seconds } = drop(n);
+    const from = Math.floor((moment / seconds) * len) % len;
     const side = between(random, 0.15, 0.85);
     const [l, r] = [gain * Math.cos((side * Math.PI) / 2), gain * Math.sin((side * Math.PI) / 2)];
     const last = Math.min(len, Math.ceil((Math.log(gain / QUIET) / fade) * RATE));
@@ -64,6 +65,42 @@ function scatterLoop(ac, seconds, count, drop, random) {
       right[at] += x * r;
     }
   }
+  return buf;
+}
+
+/**
+ * Water that runs without a pause. Each band { hz, q, rate, level } is a narrow strip of noise that jumps up and down
+ * `rate` times a second, each for itself. That unrest is what is heard as gurgling, where even noise is only a hiss.
+ */
+function flowLoop(ac, seconds, bands, random) {
+  const len = Math.floor(seconds * RATE);
+  const seam = Math.floor(RATE * 0.25);
+  const buf = ac.createBuffer(2, len, RATE);
+  const out = buf.getChannelData(0);
+  for (const { hz, q, rate, level } of bands) {
+    const turn = (2 * Math.PI * hz) / RATE;
+    const keep = Math.exp(-turn / (2 * q));
+    const [back1, back2] = [2 * keep * Math.cos(turn), -keep * keep];
+    const loud = level * Math.sqrt((1 - keep * keep) * 2) * Math.sin(turn); // about the same for any width and pitch
+    const hop = Math.floor(RATE / rate);
+    let [y1, y2, now, next, step] = [0, 0, random() ** 2.5 * 2, 0, 0];
+    for (let i = 0; i < len + seam; i++) {
+      if (i % hop === 0) {
+        next = random() ** 2.5 * 2;
+        step = (next - now) / hop;
+      }
+      now += step;
+      const y = random() * 2 - 1 + back1 * y1 + back2 * y2;
+      y2 = y1;
+      y1 = y;
+      if (i >= len) out[i - len] += y * loud * now * (1 - (i - len) / seam); // runs on into the beginning
+      else out[i] += y * loud * now * (i < seam ? i / seam : 1);
+    }
+  }
+  const right = buf.getChannelData(1); // the same water, but never the same moment of it
+  const apart = Math.floor(len * 0.37);
+  right.set(out.subarray(apart));
+  right.set(out.subarray(0, apart), len - apart);
   return buf;
 }
 
@@ -147,12 +184,15 @@ function kit(ac, out, random) {
       if (gust) {
         sway(g.gain, level * gust * 0.6, 0.061 * pace);
         sway(g.gain, level * gust * 0.4, 0.143 * pace);
-        sway(f.frequency, hz * drift, 0.061 * pace);
+        if (drift) sway(f.frequency, hz * drift, 0.061 * pace);
       }
       loop(noise, f);
     },
     scatter(seconds, count, drop, level, cut = 9000) {
       loop(scatterLoop(ac, seconds, count, drop, random), filter("lowpass", cut, 0.5, gain(level, out)));
+    },
+    flow(seconds, bands, level) {
+      loop(flowLoop(ac, seconds, bands, random), gain(level, out));
     },
     /** A tone that never ends, breathing slowly. */
     drone(hz, level, breath = 0.4, side = 0) {
@@ -222,12 +262,6 @@ function kit(ac, out, random) {
 
 // ---- What the scenes share. An event is { every: [least, most] seconds, first, play(at) } ----
 
-/** Wind that comes and goes. The bed under it is only a hint of air, so between two gusts it is nearly quiet. */
-const gusts = (k, { hz, top, level, every, q = 0.7, first = 0.5 }) => ({ every, first, play: (at) => k.breath(at, {
-  type: "bandpass", hz, top: top * between(k.random, 0.8, 1.15), q, rise: between(k.random, 1.8, 3), fall: between(k.random, 3, 4.5),
-  level: level * between(k.random, 0.6, 1), side: between(k.random, -0.5, 0.5),
-}) });
-
 /** Three birds, each with its own place and its own short song that it keeps to. */
 const birds = (k, level = 1) => {
   const { random } = k;
@@ -261,21 +295,98 @@ const crickets = (k, level = 1) => {
 /** Birds by day and crickets by night, the way the landscape has it. */
 const voices = (k, night, level) => (night ? crickets(k, level) : birds(k, level));
 
-/** Water against a bank or a boat: a soft push and a few bubbles after it. */
-const lapping = (k, every, level = 1) => ({ every, first: 0.6, play(at) {
-  const { random } = k;
-  const side = between(random, -0.6, 0.6);
-  k.breath(at, { hz: 260, top: between(random, 600, 950), rise: between(random, 0.2, 0.4), fall: between(random, 0.5, 0.9), level: between(random, 0.1, 0.2) * level, side });
-  for (let i = 0, n = 2 + Math.floor(random() * 4); i < n; i++) {
-    const hz = between(random, 380, 900);
-    k.tone(at + between(random, 0.15, 0.9), hz, { to: hz * 1.5, dur: between(random, 0.06, 0.12), attack: 0.006, level: between(random, 0.05, 0.12) * level, side, wet: 0.25 });
-  }
-} });
-
-/** A bubble in running water: the smaller it is, the higher it sounds and the sooner it is gone. */
-const bubble = (random, low, high) => () => {
-  const hz = low * (high / low) ** random();
-  return { hz, rise: between(random, 0.1, 0.5), fade: 0.03 * hz + 0.0009 * hz ** 1.5, gain: 0.22 * random() ** 2 * (low / hz) ** 0.3 };
+/*
+ * Water. No two themes share one, and none of them is a swell of noise: every few seconds that sounds like something
+ * rushing past. Each sets up its own bed, if it has one, and returns its events.
+ */
+const WATER = {
+  /** The lake under a wooden pier: slow, low and hollow. */
+  pier(k) {
+    const { random } = k;
+    k.flow(11, [{ hz: 230, q: 3, rate: 3.5, level: 1 }, { hz: 390, q: 3, rate: 5, level: 0.6 }], 0.006);
+    return [{ every: [2.2, 4.6], first: 0.8, play(at) {
+      const side = between(random, -0.2, 0.6);
+      for (let i = 0, n = 1 + Math.floor(random() * 3); i < n; i++) {
+        const hz = between(random, 165, 260);
+        const when = at + i * between(random, 0.3, 0.55);
+        k.tone(when, hz, { to: hz * 1.45, dur: 0.24, attack: 0.045, level: 0.13 * 0.65 ** i, side, wet: 0.45 });
+        k.tone(when + 0.05, hz * 2.1, { to: hz * 3.2, dur: 0.12, attack: 0.02, level: 0.035 * 0.65 ** i, side, wet: 0.45 });
+      }
+    } }];
+  },
+  /** Ripples running along a stone bank: small, high and light, a handful at a time. */
+  ripples(k) {
+    const { random } = k;
+    const groups = Array.from({ length: 6 }, (_, i) => [i * 2.3 + between(random, 0, 0.7), between(random, 0.9, 1.7), between(random, 0.5, 1)]);
+    k.flow(9, [{ hz: 640, q: 2.5, rate: 4, level: 0.8 }, { hz: 1050, q: 2.5, rate: 6, level: 1 }, { hz: 1700, q: 2.5, rate: 8, level: 0.7 }], 0.004);
+    k.scatter(14, 210, (n) => {
+      const [from, long, loud] = groups[n % 6];
+      const x = (random() + random()) / 2; // most of them in the middle of the group
+      return { at: from + x * long, hz: between(random, 1000, 2600) * (1.15 - 0.3 * x), rise: 0.22, fade: between(random, 60, 130), gain: 0.16 * loud * random() ** 1.5 };
+    }, 0.5, 6000);
+    return [];
+  },
+  /** An oar: it goes in with a gulp, and drips more and more slowly once it is out. */
+  oar(k) {
+    const { random } = k;
+    return [{ every: [5.4, 6.6], first: 1, play(at) {
+      for (let i = 0; i < 5; i++) k.tone(at + i * 0.075, 250 + i * 14, { to: 290 + i * 14, dur: 0.06, attack: 0.012, level: 0.03, type: "triangle", side: 0.35, wet: 0.2 }); // in its socket
+      [[0.5, 210, 0.2], [0.68, 290, 0.13], [0.8, 250, 0.09], [0.95, 380, 0.06]].forEach(([after, hz, level]) => {
+        const deep = hz * between(random, 0.9, 1.1);
+        k.tone(at + after, deep, { to: deep * 1.9, dur: 0.17, attack: 0.02, level, side: 0.35, wet: 0.2 });
+      });
+      for (let i = 0, t = at + 2; i < 6; i++, t += 0.16 + i * 0.07) k.tone(t, between(random, 950, 1250), { to: 1500, dur: 0.07, attack: 0.003, level: 0.08 * 0.85 ** i, side: 0.4, wet: 0.5 });
+    } }];
+  },
+  /** A brook over stones: quick, bright, never the same and never still. */
+  brook(k) {
+    const stones = [[380, 9, 0.9], [560, 11, 1], [820, 13, 0.9], [1200, 15, 0.7], [1750, 17, 0.5], [2600, 20, 0.3]];
+    k.flow(9, stones.map(([hz, rate, level]) => ({ hz, q: 3, rate, level })), 0.0065);
+    k.scatter(11, 200, () => {
+      const hz = 600 * 4 ** k.random();
+      return { hz, rise: between(k.random, 0.1, 0.4), fade: 0.05 * hz, gain: 0.12 * k.random() ** 2 };
+    }, 0.5);
+    return [];
+  },
+  /** A thick spout falling into a deep pool, and bubbles that come up from the ground. */
+  spring(k) {
+    const { random } = k;
+    k.flow(13, [{ hz: 175, q: 3, rate: 5, level: 1 }, { hz: 290, q: 4, rate: 7, level: 1 }, { hz: 470, q: 5, rate: 8, level: 0.5 }], 0.009);
+    return [{ every: [4, 8], first: 2, play(at) {
+      const [side, base] = [between(random, -0.6, 0.6), between(random, 150, 200)];
+      for (let i = 0, t = at, n = 4 + Math.floor(random() * 4); i < n; i++, t += 0.19 - i * 0.015) k.tone(t, base * (1 + i * 0.09), { to: base * (1.7 + i * 0.12), dur: 0.15, attack: 0.02, level: between(random, 0.08, 0.14), side, wet: 0.35 });
+    } }];
+  },
+  /** A thread of water out of a bamboo pipe: drop after drop into a stone basin that rings a little. */
+  thread(k) {
+    const { random } = k;
+    const ring = [880, 1174.7, 1318.5, 1760];
+    k.scatter(12.6, 84, (n) => ({ at: n * 0.15 + between(random, 0, 0.035), hz: ring[Math.floor(random() ** 1.5 * 4)] * between(random, 0.94, 1.06), rise: 0.08, fade: between(random, 40, 75), gain: between(random, 0.03, 0.1) }), 0.4);
+    return [];
+  },
+  /** Rain: dry taps on the pane, the tin of the sill, and the hollow pipe of the gutter. */
+  rain(k) {
+    const { random } = k;
+    k.air(1500, 0.016, { type: "highpass", gust: 0.4 });
+    k.scatter(13, 520, () => ({ fade: between(random, 260, 900), gain: 0.3 * random() ** 2.4 }), 0.42, 4200);
+    let beat = 0;
+    return [{ every: [0.3, 1], first: 0.4, play(at) {
+      const [hz, level, side] = [between(random, 1000, 1500), between(random, 0.03, 0.09), between(random, -0.7, 0.7)];
+      k.tone(at, hz, { to: hz * 0.7, dur: 0.05, attack: 0.001, level, type: "triangle", side, wet: 0.25 });
+      k.tone(at, hz * 2.76, { dur: 0.09, attack: 0.001, level: level * 0.25, side, wet: 0.25 });
+    } },
+    { every: [1.55, 1.75], first: 1, play: (at) => beat++ % 9 < 6 && k.tone(at, 262, { to: 233, dur: 0.2, attack: 0.008, level: 0.07, side: 0.55, wet: 0.5 }) }];
+  },
+  /** The open sea from far away: a low roll without spray, and before one is gone the next is on its way. */
+  sea(k) {
+    const { random } = k;
+    k.air(150, 0.07, { type: "lowpass", gust: 0.4 });
+    return [{ every: [8.5, 12], first: 0.2, play(at) {
+      const [side, big] = [between(random, -0.4, 0.4), between(random, 0.7, 1)];
+      k.breath(at, { type: "bandpass", hz: 120, top: 230, q: 0.6, rise: between(random, 3.4, 4.6), fall: 7, level: 0.7 * big, side });
+      k.breath(at + 3, { type: "bandpass", hz: 200, top: 420, q: 0.6, rise: 2, fall: 6, level: 0.16 * big, side: -side }); // it breaks, out there
+    } }];
+  },
 };
 
 /** A plucked silk string, sliding up into its note. */
@@ -309,8 +420,8 @@ export const SCAPES = [
     name: "松林的风、湖水和布谷鸟",
     level: 1.8,
     make(k, night) {
-      k.air(600, 0.035, { gust: 0.5 });
-      return [gusts(k, { hz: 500, top: 1500, level: 0.16, every: [6, 10] }), lapping(k, [2.6, 5], 0.8), voices(k, night, 0.8),
+      k.air(700, 0.045, { gust: 0.4, drift: 0 });
+      return [...WATER.pier(k), voices(k, night, 0.8),
         { every: [11, 18], first: 3, play(at) {
           const side = between(k.random, -0.5, 0.5);
           if (night) [[0, 0.5], [0.85, 0.16], [1.12, 0.16], [1.4, 0.7]].forEach(([after, dur]) => k.blow(at + after, 349, { dur, level: 0.09, side, wet: 0.7 })); // an owl
@@ -324,7 +435,7 @@ export const SCAPES = [
     make(k) {
       const { random } = k;
       k.air(320, 0.05, { gust: 0.6 });
-      return [gusts(k, { hz: 240, top: 620, level: 0.32, every: [6.5, 10] }), gusts(k, { hz: 520, top: 980, q: 14, level: 0.3, every: [8, 14], first: 2 }), // and its whistle
+      return [{ every: [8, 12], first: 0.5, play: (at) => k.breath(at, { type: "bandpass", hz: 230, top: between(random, 360, 460), rise: between(random, 3.2, 4.4), fall: 5.5, level: between(random, 0.2, 0.32), side: between(random, -0.5, 0.5) }) },
         { every: [7, 12], first: 2.5, play(at) {
           const side = between(random, -0.5, 0.5);
           for (let i = 0, n = 3 + Math.floor(random() * 3); i < n; i++) [[1, 0.075, 1.6], [2.32, 0.04, 0.9], [3.85, 0.018, 0.5]].forEach(([ratio, level, dur]) =>
@@ -334,22 +445,11 @@ export const SCAPES = [
     },
   },
   { // waves, and the horn of the lighthouse
-    name: "一阵阵海浪和灯塔的雾笛",
+    name: "远处低沉的海浪和灯塔的雾笛",
     level: 1.05,
     make(k) {
-      const { random } = k;
-      k.air(240, 0.05, { type: "lowpass", gust: 0.4 });
-      return [{ every: [7.5, 10.5], first: 0.2, play(at) {
-        const side = between(random, -0.35, 0.35);
-        const [rise, big] = [between(random, 2, 2.8), between(random, 0.7, 1.1)];
-        k.breath(at, { hz: 220, top: 1300, rise, fall: 3.6, level: 0.42 * big, side });
-        k.breath(at + rise * 0.8, { type: "highpass", hz: 3400, top: 2400, rise: 0.6, fall: 3, level: 0.06 * big, side: -side }); // the foam runs back
-        for (let i = 0; i < 7; i++) { // over the pebbles
-          const hz = between(random, 700, 1900);
-          k.tone(at + rise + between(random, 0.6, 3.2), hz, { to: hz * 1.3, dur: 0.05, attack: 0.004, level: between(random, 0.02, 0.05), side: -side, wet: 0.3 });
-        }
-      } },
-      { every: [21, 30], first: 6, play: (at) => [[174.6, 0.12], [261.6, 0.05]].forEach(([hz, level]) => k.blow(at, hz, { dur: 2.4, attack: 0.5, level, side: -0.4, wet: 0.85 })) }];
+      return [...WATER.sea(k),
+      { every: [24, 34], first: 7, play: (at) => [[174.6, 0.08], [261.6, 0.025]].forEach(([hz, level]) => k.blow(at, hz, { dur: 2.4, attack: 0.5, level, side: -0.4, wet: 0.85 })) }];
     },
   },
   { // a record turning: slow chords and a few notes over them
@@ -374,9 +474,9 @@ export const SCAPES = [
     name: "湖水、远处的钟声和古筝",
     level: 1.95,
     make(k, night) {
-      k.air(420, 0.03, { gust: 0.6 });
+      k.air(420, 0.03, { gust: 0.4, drift: 0 });
       const bell = [[1, 0.13, 9], [1.19, 0.06, 7], [1.51, 0.045, 5], [2.02, 0.06, 4], [2.74, 0.025, 2.5]];
-      return [lapping(k, [2, 4]), voices(k, night, 0.6),
+      return [...WATER.ripples(k), voices(k, night, 0.6),
         phrase(k, [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.26], { every: [10, 16], first: 2, notes: [3, 6], gap: 0.62, play: (at, hz) => pluck(k, at, hz, 0.075, -0.35, 0.6) }),
         { every: [25, 36], first: 8, play: (at) => bell.forEach(([ratio, level, dur]) => k.tone(at, 164.8 * ratio, { dur, attack: 0.03, level, side: 0.35, wet: 0.6 })) }];
     },
@@ -387,8 +487,7 @@ export const SCAPES = [
     make(k, night) {
       const { random } = k;
       k.air(700, 0.02, { gust: 0.3, pace: 2 });
-      k.scatter(13, 330, bubble(random, 480, 2400), 0.42);
-      return [voices(k, night, 0.9), { every: [19, 28], first: 5, play(at) {
+      return [...WATER.brook(k), voices(k, night, 0.9), { every: [19, 28], first: 5, play(at) {
         for (let i = 0; i < 44; i++) { // the fuller the cup, the higher it sounds
           const hz = (620 + i * 15) * between(random, 0.85, 1.2);
           k.tone(at + i * 0.062 + random() * 0.04, hz, { to: hz * 1.25, dur: 0.06, attack: 0.005, level: between(random, 0.03, 0.08), side: 0.3, wet: 0.2 });
@@ -399,17 +498,10 @@ export const SCAPES = [
   },
   { // rain on the window: single drops near by, the shower far behind, thunder a long way off
     name: "雨点打在窗上和远处的闷雷",
-    level: 2.6,
+    level: 3.6,
     make(k) {
       const { random } = k;
-      k.air(1500, 0.016, { type: "highpass", gust: 0.4 });
-      k.scatter(13, 420, () => ({ hz: between(random, 1100, 3400), rise: 0.1, fade: between(random, 90, 220), gain: 0.12 * random() ** 2.2 }), 0.5, 5000); // on the pane
-      let beat = 0;
-      return [{ every: [0.3, 1], first: 0.4, play(at) { // from the frame onto the sill
-        const hz = between(random, 560, 1150);
-        k.tone(at, hz, { to: hz * 1.3, dur: 0.1, attack: 0.003, level: between(random, 0.05, 0.14), side: between(random, -0.7, 0.7), wet: 0.3 });
-      } },
-      { every: [1.55, 1.75], first: 1, play: (at) => beat++ % 9 < 6 && k.tone(at, 415, { to: 590, dur: 0.13, attack: 0.004, level: 0.12, side: 0.55, wet: 0.4 }) }, // the gutter
+      return [...WATER.rain(k),
       { every: [24, 38], first: 9, play(at) {
         k.breath(at, { hz: 110, top: 240, rise: 0.9, fall: 3.5, level: 0.2, side: -0.3 });
         k.breath(at + 1.5, { hz: 100, top: 190, rise: 0.7, fall: 4, level: 0.14, side: 0.2 });
@@ -418,16 +510,11 @@ export const SCAPES = [
   },
   { // a hot spring in the snow: water running into the pool, a wooden pail set down, the wind outside
     name: "泉水流进池子和木桶的轻响",
-    level: 3,
+    level: 3.4,
     make(k) {
       const { random } = k;
-      k.air(230, 0.025, { type: "lowpass", gust: 0.6 });
-      k.scatter(13, 260, bubble(random, 330, 1000), 0.28, 3200);
-      return [gusts(k, { hz: 260, top: 520, level: 0.12, every: [10, 16], first: 3 }),
-        { every: [2.4, 5.5], first: 1.5, play(at) {
-          const hz = between(random, 700, 1200);
-          k.tone(at, hz, { to: hz * 1.35, dur: 0.16, attack: 0.004, level: between(random, 0.07, 0.14), side: between(random, -0.6, 0.6), wet: 0.9 });
-        } },
+      k.air(230, 0.02, { type: "lowpass", gust: 0.6, drift: 0 });
+      return [...WATER.spring(k),
         { every: [14, 22], first: 5, play(at) {
           const side = between(random, -0.4, 0.4);
           knock(k, at, 392, 0.24, side, 0.95);
@@ -440,12 +527,11 @@ export const SCAPES = [
     level: 4,
     make(k) {
       const { random } = k;
-      k.air(2600, 0.012, { gust: 0.9 });
-      k.scatter(13, 150, bubble(random, 700, 2300), 0.4);
-      return [gusts(k, { hz: 1500, top: 3200, level: 0.05, every: [9, 15], first: 3 }), // through the leaves
+      k.air(2600, 0.012, { gust: 0.9, drift: 0 }); // leaves
+      return [...WATER.thread(k),
         phrase(k, [1046.5, 1108.73, 1396.91, 1567.98, 1661.22, 2093], { every: [4.5, 8], first: 1.2, notes: [1, 4], gap: 0.55, play: (at, hz) => k.tone(at, hz, { dur: 1.5, attack: 0.003, level: 0.045, side: -0.4, wet: 0.9 }) }),
         { every: [12, 17], first: 5, play(at) {
-          for (let i = 0; i < 9; i++) k.tone(at - 0.85 + i * 0.07, between(random, 600, 1100), { to: 1300, dur: 0.07, attack: 0.005, level: 0.06, side: 0.25, wet: 0.3 }); // the water pours out
+          for (let i = 0; i < 9; i++) k.tone(at - 0.85 + i * 0.07, 1318.5 * between(random, 0.7, 1.05), { dur: 0.09, attack: 0.003, level: 0.05, side: 0.25, wet: 0.3 }); // the water pours out
           knock(k, at, 430, 0.3, 0.25);
           knock(k, at + 0.21, 425, 0.08, 0.25); // and bounces once
         } }];
@@ -471,17 +557,9 @@ export const SCAPES = [
     name: "摇橹、水滴和远处的竹笛",
     level: 2.1,
     make(k, night) {
-      const { random } = k;
-      k.air(400, 0.03, { gust: 0.6 });
+      k.air(400, 0.025, { gust: 0.4, drift: 0 });
       const flute = phrase(k, [440, 493.88, 554.37, 659.26, 739.99, 880], { every: [13, 20], first: 3.5, notes: [3, 6], gap: 0.8, play: (at, hz, last) => k.blow(at, hz, { dur: last ? 1.8 : 0.6, attack: 0.09, level: 0.05, side: -0.5, wet: 0.8, sway: 0.006 }) });
-      return [lapping(k, [2, 4], 0.7), voices(k, night, 0.6), flute, { every: [5.2, 6.4], first: 1, play(at) {
-        for (let i = 0; i < 5; i++) k.tone(at + i * 0.075, 250 + i * 14, { to: 290 + i * 14, dur: 0.06, attack: 0.012, level: 0.035, type: "triangle", side: 0.35, wet: 0.2 }); // in its socket
-        k.breath(at + 0.3, { hz: 320, top: 1000, rise: 0.45, fall: 0.9, level: 0.2, side: 0.35 });
-        for (let i = 0; i < 6; i++) {
-          const hz = between(random, 700, 1300);
-          k.tone(at + 1.6 + i * between(random, 0.16, 0.3), hz, { to: hz * 1.4, dur: 0.08, attack: 0.004, level: 0.11 * 0.82 ** i, side: 0.35, wet: 0.3 });
-        }
-      } }];
+      return [...WATER.oar(k), voices(k, night, 0.6), flute];
     },
   },
   { // in the sleeping car: the wheels rolling over the joints, a tea glass in its holder, a whistle far ahead, a crossing going by
