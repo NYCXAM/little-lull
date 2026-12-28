@@ -399,6 +399,9 @@ export function compartment(k, env) {
     w(261, 232, lit(0, 0, 1, "#ffc268", L * .24), [114, 42]) +
     w(419, 237, lit(0, 0, 151, "#ffbf60", L * .56), [1, .17]);
 
+  // The foot of the bedding falls into shade: the time that has passed is written over it.
+  room += r(0, 236, 254, 32, wash(["#1d1718", 0], ["#1d1718", .55], ["#1d1718", .7]));
+
   // Turned brass lamp with a pull chain.
   room += w(400, 152,
     shadow(-6, 87, 46, 6) + o(0, 84, 32, 7, metal) + o(0, 81, 29, 5, walnut) +
