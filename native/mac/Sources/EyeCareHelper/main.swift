@@ -7,6 +7,7 @@ struct TickLine: Codable {
     let front_bundle_before: String
     let input: InputSummary
     let window: WindowSnapshot
+    let devices: DeviceUse
 }
 
 private func writeJSONLine<T: Encodable>(_ value: T, encoder: JSONEncoder) -> Bool {
@@ -26,6 +27,7 @@ private func writeJSONLine<T: Encodable>(_ value: T, encoder: JSONEncoder) -> Bo
 final class HelperRunner: NSObject {
     private let inputProbe = InputProbe()
     private let windowProbe = WindowProbe()
+    private let deviceProbe = DeviceProbe()
     private let encoder = JSONEncoder()
     private var tickTimer: Timer?
     private var activityToken: NSObjectProtocol?
@@ -46,6 +48,7 @@ final class HelperRunner: NSObject {
         prevSession = windowProbe.currentSessionInt()
         prevFrontBundle = windowProbe.frontBundleID()
         inputProbe.start()
+        deviceProbe.start()
 
         // Exit immediately when parent closes stdin pipe.
         DispatchQueue.global(qos: .utility).async {
@@ -75,7 +78,8 @@ final class HelperRunner: NSObject {
             ts_mono_ms: WindowProbe.monoMs(),
             front_bundle_before: prevFrontBundle,
             input: summary,
-            window: win
+            window: win,
+            devices: deviceProbe.snapshot()
         )
         prevSession = sessionAfter
         prevFrontBundle = win.front_bundle_id

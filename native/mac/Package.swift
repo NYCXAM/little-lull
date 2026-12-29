@@ -18,8 +18,10 @@ let package = Package(
             path: "Sources/EyeCareHelper",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreAudio"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreMediaIO"),
                 .linkedFramework("CoreVideo"),
                 .linkedFramework("Foundation"),
                 .linkedFramework("GameController"),

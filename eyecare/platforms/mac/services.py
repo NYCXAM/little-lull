@@ -137,8 +137,7 @@ def notification_state() -> Availability:
 
 
 def media_use(own_camera: bool) -> MediaUse:
-    """Not known on the Mac yet, so nothing is held back there."""
-    return MediaUse()
+    return _client.media_use(own_camera)
 
 
 @contextmanager
