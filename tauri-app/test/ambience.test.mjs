@@ -22,7 +22,7 @@ class FakeAudio {
   };
   node = (more = {}) => ({ connect() {}, ...more });
   source(more) {
-    const src = this.node({ from: null, until: Infinity, start: (at) => { assert.ok(at >= this.currentTime, "never in the past"); src.from = at; }, stop: (at) => (src.until = at), ...more });
+    const src = this.node({ from: null, until: Infinity, start: (at, take) => { assert.ok(at >= this.currentTime, "never in the past"); Object.assign(src, { from: at, take }); }, stop: (at) => (src.until = at), ...more });
     this.sources.push(src);
     return src;
   }
@@ -99,13 +99,18 @@ test("a recorded bed goes round within its file, and a file that opens too late 
   assert.deepEqual(late.sources, []);
 });
 
-test("nothing rushes past on the lakes: noise is there from the start or not at all", () => {
-  for (const theme of [0, 4, 10]) {
-    const at = new FakeAudio();
-    const sound = startScape(at, {}, theme);
-    for (; at.currentTime < 60; at.currentTime++) sound.fill(at.currentTime + 4);
-    assert.deepEqual(at.sources.filter((s) => s.buffer && s.from > 0), [], `${theme}`);
+test("the sounds in a file lie apart, and one is not heard twice in a row", async () => {
+  for (const [name, { takes, seconds }] of Object.entries(SOUNDS)) {
+    assert.ok(takes ? takes.every(([from, long], i) => from + long <= (takes[i + 1]?.[0] ?? Infinity)) : seconds >= 30, name);
   }
+  const at = new FakeAudio();
+  const sound = startScape(at, {}, 5);
+  for (; at.currentTime < 60; at.currentTime++) {
+    sound.fill(at.currentTime + 4);
+    await turn();
+  }
+  const birds = at.sources.filter((s) => s.take && SOUNDS.hillBirds.takes.some(([from]) => from === s.take)).map((s) => s.take);
+  assert.ok(birds.length > 8 && birds.every((b, i) => b !== birds[i + 1]), `${birds}`);
 });
 
 test("it fades out by itself when the break is over, even if nobody asks again", async () => {
