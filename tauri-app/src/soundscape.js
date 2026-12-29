@@ -270,8 +270,8 @@ export const SCAPES = [
       return [];
     },
   },
-  { // West Lake: ripples along the bank, birds in the willows, and the evening bell from across the water
-    name: "细浪、柳树间的鸟鸣和远处的古寺钟声",
+  { // West Lake: slow water against the stone bank, birds in the willows, and the evening bell from across the water
+    name: "缓缓拍岸的湖水、柳树间的鸟鸣和远处的古寺钟声",
     level: 1.25,
     make(k, night) {
       const { random } = k;
@@ -283,7 +283,7 @@ export const SCAPES = [
     },
   },
   { // the tea hills: birds near and far, a cuckoo over the valley, and the brook behind them
-    name: "满山的鸟鸣、布谷鸟和山溪",
+    name: "满山的鸟鸣、布谷鸟和细细的山溪",
     level: 1.65,
     make(k, night) {
       const { random } = k;
@@ -302,8 +302,8 @@ export const SCAPES = [
       return [];
     },
   },
-  { // a hot spring in the open air: water running into the stone bath, and the river behind it
-    name: "温泉水流进石池和后面的河流声",
+  { // a hot spring in the open air: a thick run of water into the stone bath, with a gurgle in it
+    name: "厚厚的温泉水流和轻轻的咕噜声",
     level: 1,
     make(k) {
       k.bed("onsen");
