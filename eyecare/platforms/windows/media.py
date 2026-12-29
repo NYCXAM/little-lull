@@ -1,74 +1,97 @@
-"""Which other programs use a microphone or a camera, from the record that Windows keeps for its own privacy page.
-
-Windows notes for every program when it last began and stopped to use either device. This reads the times of those
-that have not stopped, and never opens a device itself."""
-from ctypes import c_ulonglong, windll
+"""Which other programs use a microphone or a camera. native/media.cpp asks Windows; no device is opened for it."""
+import ctypes as ct
+import threading
 import time
-import winreg
 
+from eyecare.core.config import ROOT
 from eyecare.platforms import MediaUse
-from .focus import running_apps
+from .focus import processes
 
-STORE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
-OWN = {"adaptive-eye-care.exe"}
-WEBVIEW = "msedgewebview2.exe"  # shows our own pages, and those of other programs too
-# These listen all day long without anybody being in a call.
-ALWAYS_ON = {"nvidia share.exe", "nvcontainer.exe", "nvidia broadcast.exe", "nvidia overlay.exe", "krisp.exe", "voiceaccess.exe",
-             "steelseriessonar.exe", "voicemeeter.exe", "voicemeeterpro.exe", "voicemeeter8.exe", "voicemeeter8x64.exe"}
-EPOCH_S = 11644473600  # from 1601, where Windows starts to count, to 1970
-
-
-def booted():
-    """When the computer was started, in the units of the store."""
-    ticks = windll.kernel32.GetTickCount64
-    ticks.restype = c_ulonglong
-    return int((time.time() + EPOCH_S - ticks() / 1000) * 1e7)
+OWN = "adaptive-eye-care.exe"
+WEBVIEW = "msedgewebview2.exe"  # shows the pages of other programs, ours included; the program itself is above it
+# These hold a microphone all day long without anybody being in a call.
+ALWAYS_ON = {"nvidia share.exe", "nvidia overlay.exe", "nvidia broadcast.exe", "nvcontainer.exe", "krisp.exe", "voiceaccess.exe",
+             "steelseriessonar.exe", "voicemod.exe", "voicemeeter.exe", "voicemeeterpro.exe", "voicemeeter8.exe", "voicemeeter8x64.exe"}
+ROOM = 64  # processes at most
 
 
-def _entries(key):
-    for i in range(winreg.QueryInfoKey(key)[0]):
+def library():
+    lib = ct.CDLL(str(ROOT.parent / "native" / "media.dll"))
+    lib.beginMedia.restype = lib.endMedia.restype = None
+    for ask in (lib.microphoneUsers, lib.cameraUsers):
+        ask.argtypes = [ct.POINTER(ct.c_uint32), ct.c_int]
+    return lib
+
+
+def users(ask):
+    """The process numbers, None when Windows does not say."""
+    found = (ct.c_uint32 * ROOM)()
+    count = ask(found, ROOM)
+    return None if count < 0 else found[:count]
+
+
+def names(pids, running):
+    """The programs behind these processes, without our own and those that always listen."""
+    found = set()
+    for pid in pids:
+        name, parent = running.get(pid, ("", 0))
+        for _ in range(4):
+            if name != WEBVIEW or parent not in running:
+                break
+            name, parent = running[parent]
+        found.add(name)
+    return found - ALWAYS_ON - {OWN, ""}
+
+
+class Watch:
+    """Asks in the background, as the audio service may take its time. Stops when nobody has wanted to know for a while."""
+    EVERY, PATIENCE = 2, 10  # seconds
+
+    def __init__(self, load=library, running=processes, clock=time.monotonic):
+        self.load, self.running, self.clock = load, running, clock
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.thread = None
+        self.wanted = self.read_at = -1e9
+        self.last = MediaUse()
+
+    def use(self):
+        with self.lock:
+            now = self.wanted = self.clock()
+            if not self.thread:
+                self.thread = threading.Thread(target=self._loop, name="media-use", daemon=True)
+                self.thread.start()
+            return self.last if now - self.read_at < self.PATIENCE else MediaUse()
+
+    def read(self, lib):
+        microphone, camera = users(lib.microphoneUsers), users(lib.cameraUsers)
+        running = self.running() if microphone or camera else {}
+        microphone, camera = (None if pids is None else names(pids, running) for pids in (microphone, camera))
+        return MediaUse(None if microphone is None else bool(microphone), None if camera is None else bool(camera),
+                        tuple(sorted((microphone or set()) | (camera or set()))))
+
+    def _loop(self):
         try:
-            name = winreg.EnumKey(key, i)
-            with winreg.OpenKey(key, name) as sub:
-                yield name, sub
-        except OSError:  # gone since they were counted, or not for us to read
-            continue
+            lib = self.load()
+        except (OSError, AttributeError):
+            return  # not built: the thread stays set, so nobody tries again every other second
+        lib.beginMedia()
+        try:
+            while True:
+                last = self.read(lib)
+                with self.lock:
+                    self.last, self.read_at = last, self.clock()
+                    if self.read_at - self.wanted > self.PATIENCE:
+                        self.thread = None
+                        return
+                self.wake.wait(self.EVERY)
+        finally:
+            lib.endMedia()
 
 
-def _in_use(key, since):
-    try:
-        started, stopped = (winreg.QueryValueEx(key, name)[0] for name in ("LastUsedTimeStart", "LastUsedTimeStop"))
-    except OSError:
-        return False
-    return stopped == 0 and started >= since  # one from before the start of the computer was cut off, not left running
-
-
-def users(device, since):
-    """Names of the programs that use the device, None when Windows keeps no such record."""
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STORE + "\\" + device) as store:
-            found = set()
-            for name, key in _entries(store):
-                if name == "NonPackaged":  # ordinary programs, by their path with # for each backslash
-                    found |= {path.rsplit("#", 1)[-1].casefold() for path, sub in _entries(key) if _in_use(sub, since)}
-                elif _in_use(key, since):  # from the store, by the name of the package without its publisher
-                    found.add(name.rsplit("_", 1)[0].casefold())
-            return found
-    except OSError:
-        return None
+_watch = Watch()
 
 
 def media_use(own_camera):
-    since = booted() - 10 ** 8  # ten seconds of tolerance, as the clock may have been set
-    microphone, camera = users("microphone", since), users("webcam", since)
-    if own_camera and camera:
-        camera.discard(WEBVIEW)
-    listed = (microphone or set()) | (camera or set())
-    if not listed:
-        return MediaUse(None if microphone is None else False, None if camera is None else False)
-    # A program that crashed never said that it stopped.
-    gone = {name for name in listed if name.endswith(".exe")} - running_apps()
-    left = OWN | ALWAYS_ON | gone
-    microphone, camera = (None if found is None else found - left for found in (microphone, camera))
-    return MediaUse(None if microphone is None else bool(microphone), None if camera is None else bool(camera),
-                    tuple(sorted((microphone or set()) | (camera or set()))))
+    """Our own camera is known by its process, so it makes no difference whether it is open."""
+    return _watch.use()

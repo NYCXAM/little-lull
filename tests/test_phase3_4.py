@@ -87,12 +87,12 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         now = datetime(2026, 12, 22, 15, 0, 0)
         m = Live(defaults() | dict(adaptive_s=5, minimum_s=5, max_defer_s=180), now)
         delivered_at = None
-        for i in range(25):
+        for i in range(300):
             if m.step(m.u.now + timedelta(seconds=1), "code", "normal", lambda: True, typing=True):
                 delivered_at = i + 1
                 break
         self.assertIsNotNone(delivered_at)
-        self.assertLessEqual(delivered_at, 16)
+        self.assertTrue(180 <= delivered_at <= 190, delivered_at)  # three minutes, and no longer
         self.assertTrue(m.prompt)
 
     def test_optional_hourly_adaptation_toggle(self):

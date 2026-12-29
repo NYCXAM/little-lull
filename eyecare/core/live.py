@@ -20,6 +20,7 @@ from eyecare.core.ml import BehaviorModels, extract_accept_features, extract_thr
 GAMES={"fight","fps","immersive"}
 UNSAFE_PROMPT={"locked","sleep","muted","missing"}
 LULL_S=10  # hands off for this long is a lull in a game
+TYPED_S=2  # typing is over this long after the host stopped seeing keys, which is about 4 s after the last one
 PASSED_S=(120,300,600,900)  # a card nobody touched comes back after this long, later each time until there is a break
 CALM_S,REPEAT_S=10,300  # a reminder taken back returns after a calm moment, and once in five minutes at most
 LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用", muted="应用例外", busy="全屏或演示", assistant="助手")
@@ -46,7 +47,7 @@ def defaults():
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=4,
              presence="tray",sound=True,rest_sound=True,all_apps=True,app_off={},auto_dim=False,dim_by="picture",dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
-             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
+             capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,meeting_quiet=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
              camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},camera_cals={},camera_edges=[],
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,widget_fullscreen="show",
              update_check=False,lang="",toured=False)  # "": the interface follows the system's language
@@ -200,6 +201,9 @@ class Live:
             self.recovery=False
         self.still_wait=False
         self.pom_hold=False  # set by the host while a focus round keeps reminders back
+        self.meeting=False  # set by the host while a meeting or a call seems to go on: nothing pops up, and what is due comes afterwards
+        self.keys_s=TYPED_S  # seconds since typing was last seen
+        self.typed=[0,0]  # how long typing has kept back the reminder that is due, for each policy
         self.quiet_app=False  # set by the host while the app in front is to be left without reminders
         self.faded_until=0  # a card nobody answered in a game: no other one in the game before this
         self.rung=None  # when the sound last stood in for the card
@@ -385,7 +389,7 @@ class Live:
             if elapsed>3:ctx,level=("sleep" if long_gap else "missing"),"unknown"
         self.ctx,self.level=ctx,level
         if self.pulled:
-            self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed else self.calm+elapsed
+            self.calm=0 if ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed or self.meeting else self.calm+elapsed
             if 0<self.calm<CALM_S:self.block=max(self.block,self.t+1)
         limit=self.c["idle_pause_s"]
         gone=presence=="away" and not self.rest  # the camera sees an empty chair
@@ -514,7 +518,7 @@ class Live:
             self.timeline.add_event(now,"natural_rest","离开电脑","锁屏或息屏较久，用眼时间已重新计算。")
             self.timeline.start_new_round()
             if self.u.debt<60:self.debt_note=""
-        if self.prompt and (ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed):
+        if self.prompt and (ctx in UNSAFE_PROMPT or self.quiet_app or self.sealed or self.meeting):
             self.withdraw(settle=0)
         due_waiting=self.p[self.active].due is not None
         self.track_game(ctx,level,elapsed,active=active_input,due_waiting=due_waiting,
@@ -528,12 +532,14 @@ class Live:
             self.was_focused=False
             self.block=max(self.block,self.t+2)
         delivered=False
+        self.keys_s=0 if typing else self.keys_s+elapsed
         hour_prior=self.archive.peak_profile(7)["accept_rate"][now.hour]
         for i,p in enumerate(self.p):
             key=f"{i}/{ctx}"
             active=i==self.active
             # Keep a delivered suggestion actionable while the status page is open.
             if active and self.prompt and not reset:
+                self.typed[i]=0
                 continue
             if active:
                 p.until=max(p.until,self.block)
@@ -541,9 +547,15 @@ class Live:
                 p.user_pending=bool(self.snooze and p.due is not None)
             config=self.policy_config()
             wait=self.t-p.due if p.due is not None else 0
-            # Routine keyboard typing only holds a due desktop reminder for a short courtesy gap (<=10s),
-            # rather than blocking for minutes; high-intensity bursts still honor defer_high.
-            busy=(typing and wait<10) or (level=="high" and config["defer_high"])
+            # Somebody who types gets the card when the hands stop, or in the end while they still go on. Only the time that
+            # typing itself has held it back counts, not a meeting or a pause before.
+            typed=self.keys_s<TYPED_S
+            if p.due is None:self.typed[i]=0
+            elif typed and not (self.meeting or self.pom_hold or self.quiet_app or self.sealed) and self.t>=max(p.until,p.snoozed_until):self.typed[i]+=elapsed
+            if typed and self.typed[i]>=config["max_defer_s"]:
+                typed=False
+                config=config | {"defer_high":False}
+            busy=typed or (level=="high" and config["defer_high"])
             if ctx in GAMES:
                 busy=self.t<self.faded_until or self.in_the_thick(quiet_s,min(wait,self.t-self.faded_until))
                 config=config | {"defer_high":False}
@@ -566,7 +578,7 @@ class Live:
                 elif p_cand<0.30:pre_gate=1.01
             pre_due=(active and self.active and config.get("pre_due",True) and bool(bound_trigger)
                      and not busy and not self.still_wait and not debrief and not pending
-                     and not self.was_focused and not self.pom_hold and not self.quiet_app and ctx in ELIGIBLE
+                     and not self.was_focused and not self.pom_hold and not self.quiet_app and not self.meeting and ctx in ELIGIBLE
                      and self.t>=max(self.block,p.until,self.snooze)
                      and pre_gate<=load_ratio<1.0)
             if pre_due:
@@ -576,7 +588,7 @@ class Live:
             wait_better=False
             wait_better_reason=""
             if (active and self.active and not pre_due and not debrief and not pending
-                    and not busy and not self.still_wait and not self.pom_hold
+                    and not busy and not self.still_wait and not self.pom_hold and not self.meeting
                     and ctx in ELIGIBLE and score_now>=config["adaptive_s"]
                     and self.t>=max(self.block,p.until,self.snooze)):
                 wait_better,wait_better_reason=self.timing.should_wait_for_better(ctx,load_ratio,wait,config["max_defer_s"])
@@ -590,7 +602,7 @@ class Live:
                 if wait_better:
                     if p.due is None:p.due=self.t
                     self.timeline.add_note(now,wait_better_reason)
-            fallback=not pending and busy and ctx not in GAMES and wait>=config["max_defer_s"]
+            fallback=not pending and busy and not typed and ctx not in GAMES and wait>=config["max_defer_s"]
             subtle=config["ceiling"]=="subtle" or fallback and ctx in ELIGIBLE  # in an ordinary app the hands do pause; the card waits for that
             can_show=not self.was_focused and not self.quiet_app and not self.sealed and not (pending and not ready) and config["enabled"] and ctx in REMINDED and not (ctx in GAMES and self.t<self.faded_until)
             if fallback:config=config | {"defer_high":False}
@@ -598,6 +610,7 @@ class Live:
                 config=config | {"typing_wait":True}
             if self.still_wait:config=config | {"still_wait":True}
             if self.pom_hold:config=config | {"pom_wait":True}
+            if self.meeting:config=config | {"meeting_wait":True}
             if not can_show:config=config | {"ceiling":"off"}
             prior=(p.due,p.until,p.counts["shown"])
             r=p.decide(self.t,self.u,"other" if can_show and ctx not in ELIGIBLE else ctx,level,None,reset,config,visual_seconds=self.visual_bonus)
@@ -767,7 +780,7 @@ class Live:
         """Offer the one-tap question at a calm moment. Returns True when it should appear."""
         self.checkin.tick()
         calm=(self.c["checkin"] and self.c["enabled"] and self.ctx in ELIGIBLE and not (self.prompt or self.rest or self.feeling
-              or self.focus_left or self.pom_hold or self.quiet_app or self.pending_return or self.u.idle_paused or self.paused))
+              or self.focus_left or self.pom_hold or self.quiet_app or self.meeting or self.pending_return or self.u.idle_paused or self.paused))
         if not calm:
             self.checkin.withdraw()
             return False
@@ -835,7 +848,7 @@ class Live:
         """Where no card can appear, a sound says that a break is due. The card follows when the game is left.
         Returns None when nothing is to be said, else whether it was heard."""
         p=self.p[self.active]
-        if (not self.sealed or self.still_wait or self.focus_left or self.was_focused or self.pom_hold or self.quiet_app or self.ctx not in GAMES or not self.c["enabled"]
+        if (not self.sealed or self.still_wait or self.focus_left or self.was_focused or self.pom_hold or self.quiet_app or self.meeting or self.ctx not in GAMES or not self.c["enabled"]
                 or self.c["ceiling"]=="off" or self.rest or self.prompt or p.due is None
                 or self.t<max(p.until,self.block,self.snooze) or self.in_the_thick(quiet_s,self.t-p.due)
                 or self.rung is not None and self.rung>=p.due and self.t-self.rung<self.c["cooldown_s"]):
