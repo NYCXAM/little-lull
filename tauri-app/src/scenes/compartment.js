@@ -1,4 +1,4 @@
-import { tabletop, wood } from "./tabletop.js";
+import { SHADE, tabletop, wood } from "./tabletop.js";
 import { crown, fir } from "./trees.js";
 
 /** A lower berth on the night train, with the countryside passing beyond the glass. */
@@ -352,13 +352,9 @@ export function compartment(k, env) {
     pen("M-13-3H13M-12 5H12M0-13V13", metal, 1.7));
 
   // Ribbed green glass, also seen faintly in the window.
-  const shade = "M-41 0Q-39-29-17-32H17Q39-29 41 0Z";
-  const hood = p(shade, wash("#174b43", "#348365", "#72aa68", "#32634b")) +
-    pen(n(7, i => `M${(i - 3) * 6}-30Q${(i - 3) * 12}-22 ${(i - 3) * 12} 0`), "#b5d897", 1, dim(.51)) +
-    pen("M-32-16Q-27-27-15-27H5", "#d8ebac", 2, dim(.75)) +
-    o(0, 0, 42, 6, metal) + o(0, 0, 40, 5, walnut) +
-    o(0, .5, 38, 3.8, wash("#b86631", "#ffcf86")) +
-    pen("M-38-2Q-16-7 17-5", "#d8b077", .9);
+  const hood = p(SHADE, wash("#174b43", "#348365", "#72aa68", "#32634b")) +
+    pen(n(7, i => `M${(i - 3) * 5}-27Q${(i - 3) * 12}-20 ${(i - 3) * 12} ${f(9.6 - (i - 3) ** 2 * .5)}`), "#b5d897", 1, dim(.4)) +
+    pen("M-42 0A42 10 0 0 0 42 0", metal, 1.6);
 
   // Moulded hardwood, a narrow upper sash and its catch.
   room += r(266, 10, 520, 212, walnut, 'rx="33"') +
@@ -387,7 +383,7 @@ export function compartment(k, env) {
   // The table and what stands on it are drawn in tabletop.js.
   const pool = (x, y, rx, ry, color, alpha) => w(x, y, lit(0, 0, 1, color, alpha), [rx, ry]);
   const umber = "#25151a", define = a => { defs += a; };
-  const t = { id, phase, night, day, L, n, w, p, r, o, c, f, lit, dim, wash, silk, solid, pen, pool, shadow, umber, gold, metal, walnut, hood, define, clip, inside };
+  const t = { id, phase, night, day, L, n, w, p, r, o, c, f, lit, dim, wash, silk, solid, pen, pool, shadow, umber, gold, metal, walnut, define, clip, inside };
   room += wood(t);
 
   // Window light and the quieter ends of the table.

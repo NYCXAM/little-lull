@@ -56,9 +56,13 @@ function linen(t) {
 }
 
 // ---- lamp ----
+/** The outline of the glass shade from a little above; the middle of its mouth is at (0, 0). */
+export const SHADE = "M0-29.3C14-29.3 28-25.5 33.4-17.7C35.4-14.6 35-13 37-10.5C40-6.8 42-3.5 42 0A42 10 0 0 1-42 0" +
+  "C-42-3.5-40-6.8-37-10.5C-35-13-35.4-14.6-33.4-17.7C-28-25.5-14-29.3 0-29.3Z";
+
 /** The brass reading lamp; its foot stands at (400, 235). */
 function lamp(t) {
-  const { L, w, p, o, lit, dim, silk, wash, solid, pen, pool, umber, metal, walnut } = t;
+  const { L, w, p, o, f, lit, dim, silk, wash, solid, pen, pool, umber, metal, walnut } = t;
   const brass = silk("#79462e", "#c68b50", "#f2bf78", "#bf8249", "#965630", "#603724", "#a16b43");
   const pale = "#ffdc99", dark = "#603726";
   const ring = (y, a) => w(0, y,
@@ -90,8 +94,8 @@ function lamp(t) {
     p(tube, wash(["#ffca72", .67 * L], ["#ffac47", .15 * L], ["#ffac47", 0])) +
     p("M-4.8 64C-9 57-4 57-3.8 51H3.8C4 57 9 57 4.8 64Q0 66-4.8 64Z", brass) +
     p("M-2 55Q-4.9 59-2.8 63Q-3.5 59-2 55Z", gleam) +
-    ring(51, .97) + ring(54, 1.05) + ring(10, .83) +
-    pen("M-3.6 48Q0 49 3.6 48M-3 14Q0 15 3 14", dark, .29, dim(.7));
+    ring(51, .97) + ring(54, 1.05) + ring(15, .85) +
+    pen("M-3.6 48Q0 49 3.6 48M-3 19Q0 20 3 19", dark, .29, dim(.7));
 
   // Ball chain and fluted weight.
   const chain = pen("M26 1V31", "#ac7241", .35) +
@@ -101,21 +105,25 @@ function lamp(t) {
     pen("M24.3 33L24.9 37M26 33V37.5M27.7 33L27.1 37", dark, .43) +
     pen("M24 32.6Q26 33 28 32.6M24.5 37.6Q26 38 27.5 37.6", pale, .32);
 
-  // Cased glass with shallow flutes.
-  const shell = "M-41 0C-40-7-36-9-34-17C-31-28-20-30-8-31H8C22-30 32-26 34-17C36-9 40-7 41 0Z";
-  const ribs = "M-16-29Q-28-24-29-15L-33-3M-8-30Q-17-24-18-15L-21-4M-2-30Q-6-22-6-5M5-30Q11-23 12-5M13-29Q23-24 24-15L27-4M22-27Q31-22 32-13L36-3";
-  const glass = p(shell, wash("#133e38", "#27745b", "#559661", "#2b6149")) +
-    p(shell, silk(["#102f30", .53], ["#9ad9a4", .12], ["#103535", .56])) +
-    pool(0, -10, 34, 10, "#dbda76", .48 * L) +
-    pen(ribs, wash(["#113934", 0], ["#164038", .35], ["#183e33", 0]), 1.7) +
-    w(-.65, 0, pen(ribs, wash(["#c0daa0", 0], ["#c4e19c", .53], ["#c3de96", 0]), .76)) +
-    p("M-35-10C-31-22-30-26-10-29C-11-25-24-27-30-18Q-33-13-35-10Z",
-      wash(["#daefcf", 0], ["#daefcf", .44], ["#c1e4c9", 0])) +
-    p("M10-29Q32-27 34-12Q29-24 13-26Z",
+  // Cased glass with shallow flutes, seen from above like the foot: `on` places a point of its round.
+  const on = (turn, radius, height) =>
+    `${f(radius * Math.sin(turn))} ${f(radius * .24 * Math.cos(turn) - height * .815)}`;
+  const flute = turn => `M${on(turn, 9, 32)}C${on(turn, 21, 31)} ${on(turn, 32.5, 27)} ${on(turn, 35.5, 16)}` +
+    `C${on(turn, 37.5, 9)} ${on(turn, 41, 7)} ${on(turn, 42, 0)}`;
+  const ribs = [-1.36, -1.04, -.71, -.36, .02, .39, .74, 1.07, 1.38].map(flute).join("");
+  const level = (radius, height) =>
+    `M${on(-1.5, radius, height)}A${radius} ${f(radius * .24)} 0 0 0 ${on(1.5, radius, height)}`;
+  const glass = p(SHADE, wash("#123a35", "#256f58", "#4c8f5d", "#2c664b")) +
+    p(SHADE, silk(["#0d2b2d", .62], ["#123a37", .2], ["#9ad9a4", .13], ["#123a37", .1], ["#0d2b2d", .6])) +
+    pool(0, -4, 36, 13, "#e2da78", .5 * L) +
+    pen(ribs, wash(["#113934", 0], ["#164038", .42], ["#183e33", .12]), 1.5) +
+    w(-.6, 0, pen(ribs, wash(["#c0daa0", .1], ["#c4e19c", .5], ["#e6e39a", .22]), .66)) +
+    p("M-34-14.5C-31-22-23-26.5-11-27.6C-19-24-25-19-28-11Q-31-10-34-14.5Z",
+      wash(["#daefcf", 0], ["#daefcf", .42], ["#c1e4c9", 0])) +
+    p("M12-27.4Q28-25 33-15.5Q26-22.5 13-24.8Z",
       wash(["#c9e8ec", 0], ["#c9e8ec", .3 - .16 * L], ["#acd6dc", 0])) +
-    p("M-41 0L-38.3-5C-22-10 23-10 38.3-5L41 0Z", wash(["#103832", 0], ["#123c33", .85])) +
-    pen("M-40-3A42 5.7 0 0 1 40-3", amber, .64, dim(.21 + .55 * L)) +
-    pen("M-40-2.55A42 5.7 0 0 1 40-2.55", "#153a30", .43);
+    pen(level(41, 3.4), "#123a31", .5, dim(.6)) +
+    w(0, .7, pen(level(41.4, 2.9), amber, .6, dim(.16 + .5 * L)));
 
   // Vented gallery and finial.
   const cap = p("M-10-29Q-10-32-4-33H4Q10-32 10-29Q0-26-10-29Z", brass) +
@@ -124,21 +132,14 @@ function lamp(t) {
     p("M-4-32Q-1-33-2-34C-4-38 4-38 2-34Q1-33 4-32Q0-30-4-32Z", brass) +
     pen("M-1.55-35Q-1.5-36-.4-36.18M-4-32Q-1-31 1-31.4", pale, .42);
 
-  // Rolled lip, enamel lining and the visible end of the bulb.
-  const lip = o(0, 0, 42, 6, brass) + o(0, -.6, 42, 5.7, walnut) +
-    o(0, -.6, 40.9, 5.1, metal) +
-    o(0, 0, 39.9, 4.7, wash("#794427", "#c28c54", "#e2c38e")) +
-    o(0, .2, 39.2, 4.3, wash("#bd652c", "#ffcc73"), dim(L)) +
-    p("M-6-4.5H6L5-1Q0 .5-5-1Z", brass) +
-    p("M-5-2Q0-1 5-2C12 4-12 4-5-2Z", wash("#d9b17c", "#fff0bf")) +
-    pen("M-5.7-3.8Q0-2.6 5.7-3.8M-5.4-3Q0-1.8 5.4-3", dark, .31) +
-    pool(0, .4, 23, 4, "#ffdd8b", .86 * L) +
-    pen("M-40.9-.6A40.9 5.1 0 0 1 40.9-.6", gleam, .39) +
-    pen("M-40 0A40 4.85 0 0 0 40 0", amber, .69, dim(.23 + .74 * L));
+  // The rolled lip hides the bulb; its under edge catches the light.
+  const lip = p("M-42.3-.4A42.3 10.2 0 0 0 42.3-.4V1.2A42.3 10.4 0 0 1-42.3 1.2Z", brass) +
+    pen("M-42-.3A42 10.1 0 0 0 42-.3", gleam, .42) +
+    pen("M-41.6 1.6A41.6 10.3 0 0 0 41.6 1.6", dark, .4, dim(.8)) +
+    pen("M-37 6.2A41.6 10.3 0 0 0 37 6.2", amber, .55, dim(.15 + .8 * L));
 
   return w(400, 152, foot + stem + chain +
-    lit(0, 5, 36, "#ff8938", .26 * L) + glass + cap + lip +
-    pool(0, 4, 36, 19, "#ffac50", .36 * L));
+    lit(0, 9, 34, "#ff8938", .3 * L) + pool(0, 14, 24, 13, "#ffac50", .4 * L) + w(0, -3, glass + w(0, 2, cap) + lip));
 }
 
 // ---- vase ----
