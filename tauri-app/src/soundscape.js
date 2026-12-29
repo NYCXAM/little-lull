@@ -1,10 +1,11 @@
+import { LOOP_PAD, SOUNDS } from "./sounds/index.js";
+
 /**
- * What each theme sounds like during a break: wind, waves, rain, a stream. Nothing is recorded, all of it is made here
- * from noise and a few tones, so there are no files to ship and it never comes round to the same place twice.
+ * What each theme sounds like during a break: wind, waves, rain, a stream. Some are made here from noise and a few
+ * tones, others are put together from the files in sounds/.
  *
  * A scape has a bed, which plays by itself until it is stopped, and now and then something in front of it: a bird,
- * a wave, the knock of the bamboo. Those are planned a few seconds ahead by fill(), so that a late timer costs a bird
- * and not the wind.
+ * a wave, a bell. Those are planned a few seconds ahead by fill(), so that a late timer costs a bird and not the wind.
  */
 const RATE = 24000; // of the noise and the drops: nothing here needs more, and it halves the work
 
@@ -124,10 +125,16 @@ function echo(ac, seconds, random) {
 /** The tools a scene is made with. Everything started is remembered, so that all of it can be stopped. */
 function kit(ac, out, random) {
   const live = new Map(); // each source that has not ended, and when it does by itself
+  const files = new Map(); // name => promise of its samples. They are large, and go when the break is over
+  const lastTake = new Map();
   let end = Infinity;
-  const noise = noiseLoop(ac, 11, random);
-  const far = echo(ac, 2.6, random);
-  far.connect(out);
+  let noises = null;
+  const noise = () => (noises ??= noiseLoop(ac, 11, random));
+  let valley = null;
+  const far = () => {
+    if (!valley) (valley = echo(ac, 2.6, random)).connect(out);
+    return valley;
+  };
 
   const begin = (src, at, until = Infinity, from = 0) => {
     live.set(src, until);
@@ -171,11 +178,41 @@ function kit(ac, out, random) {
     begin(src, ac.currentTime);
   };
 
+  /** Plays a file as soon as it is open. One that comes too late, or cannot be read, is left out. */
+  const play = (name, start) => {
+    if (!files.has(name)) files.set(name, fetch(SOUNDS[name].url).then((r) => r.arrayBuffer()).then((data) => ac.decodeAudioData(data)));
+    files.get(name).then((buffer) => {
+      if (end > ac.currentTime) start(Object.assign(ac.createBufferSource(), { buffer }));
+    }).catch((e) => console.warn(`sound ${name}:`, e));
+  };
+
   return {
     random,
     stop(at) {
       end = at;
       for (const [src, until] of live) src.stop(Math.min(until, at));
+    },
+    /** A recorded bed. It comes in somewhere in the middle, unless it is music and has a beginning. */
+    bed(name, level = 1, from = random()) {
+      const { seconds } = SOUNDS[name];
+      play(name, (src) => {
+        Object.assign(src, { loop: true, loopStart: LOOP_PAD, loopEnd: LOOP_PAD + seconds });
+        src.connect(gain(level, out));
+        begin(src, ac.currentTime, Infinity, LOOP_PAD + from * seconds);
+      });
+    },
+    /** One of the sounds in a file, a different one each time if it has several. */
+    sample(name, at, { level = 1, side = 0 } = {}) {
+      const { takes } = SOUNDS[name];
+      const last = lastTake.get(name);
+      const choice = takes.length > 1 ? takes.filter((t) => t !== last) : takes;
+      const take = choice[Math.floor(random() * choice.length)];
+      lastTake.set(name, take);
+      play(name, (src) => {
+        if (at < ac.currentTime || at >= end) return;
+        src.connect(gain(level, side ? pan(side, out) : out));
+        begin(src, at, at + take[1], take[0]);
+      });
     },
     /** Air: noise around one pitch. `gust` is how far it swells, `drift` how far its pitch wanders with that. */
     air(hz, level, { q = 0.6, gust = 0.5, drift = 0.25, type = "bandpass", pace = 1 } = {}) {
@@ -186,7 +223,7 @@ function kit(ac, out, random) {
         sway(g.gain, level * gust * 0.4, 0.143 * pace);
         if (drift) sway(f.frequency, hz * drift, 0.061 * pace);
       }
-      loop(noise, f);
+      loop(noise(), f);
     },
     scatter(seconds, count, drop, level, cut = 9000) {
       loop(scatterLoop(ac, seconds, count, drop, random), filter("lowpass", cut, 0.5, gain(level, out)));
@@ -214,15 +251,15 @@ function kit(ac, out, random) {
       f.frequency.exponentialRampToValueAtTime(top, at + rise);
       f.frequency.setTargetAtTime(hz, at + rise, fall / 3);
       const src = ac.createBufferSource();
-      src.buffer = noise;
+      src.buffer = noise();
       src.loop = true;
       src.connect(f);
-      begin(src, at, at + rise + fall * 1.5, random() * noise.duration);
+      begin(src, at, at + rise + fall * 1.5, random() * noise().duration);
     },
     /** A blown note, held for `dur` seconds: a flute, an owl, a horn. `sway` is how far its pitch trembles. */
     blow(at, hz, { dur, attack = 0.06, level, side = 0, wet = 0, sway: depth = 0 }) {
       const p = pan(side, gain(1 - wet * 0.6, out));
-      if (wet) p.connect(gain(wet, far));
+      if (wet) p.connect(gain(wet, far()));
       const g = gain(0, p);
       g.gain.setValueAtTime(0, at);
       g.gain.linearRampToValueAtTime(level, at + attack);
@@ -245,7 +282,7 @@ function kit(ac, out, random) {
     /** One tone. `to` is the pitch it slides to, `wet` how much of it comes back from around. */
     tone(at, hz, { to = hz, dur, level, attack = 0.01, type = "sine", side = 0, wet = 0 }) {
       const p = pan(side, gain(1 - wet * 0.6, out));
-      if (wet) p.connect(gain(wet, far));
+      if (wet) p.connect(gain(wet, far()));
       const g = gain(0, p);
       const osc = ac.createOscillator();
       osc.type = type;
@@ -452,22 +489,12 @@ export const SCAPES = [
       { every: [24, 34], first: 7, play: (at) => [[174.6, 0.08], [261.6, 0.025]].forEach(([hz, level]) => k.blow(at, hz, { dur: 2.4, attack: 0.5, level, side: -0.4, wet: 0.85 })) }];
     },
   },
-  { // a record turning: slow chords and a few notes over them
-    name: "黑胶唱片里的慢钢琴",
-    level: 2.4,
+  { // a record turning, from its first bar
+    name: "唱片里的慢爵士钢琴",
+    level: 1,
     make(k) {
-      const { random } = k;
-      k.air(130, 0.04, { type: "lowpass", gust: 0.3, pace: 9 }); // the turntable
-      k.scatter(12.6, 60, () => ({ fade: between(random, 900, 2600), gain: 0.4 * random() ** 4 + 0.02 }), 0.3, 5200);
-      const chords = [[174.61, 261.63, 329.63, 440], [164.81, 246.94, 293.66, 392], [146.83, 261.63, 349.23, 440], [130.81, 246.94, 329.63, 392]];
-      const over = [[523.25, 659.26, 783.99], [493.88, 587.33, 783.99], [523.25, 587.33, 698.46], [493.88, 659.26, 783.99]];
-      const key = (at, hz, level, dur, side) => [[1, 1, 1], [2, 0.28, 0.5], [3, 0.08, 0.3]].forEach(([n, part, last]) => k.tone(at, hz * n, { dur: dur * last, attack: 0.008, level: level * part, side, wet: 0.35 }));
-      let n = 0;
-      return [{ every: [6.4, 6.8], first: 0.6, play(at) {
-        const [chord, notes] = [chords[n % 4], over[n++ % 4]];
-        chord.forEach((hz, i) => key(at + i * between(random, 0.05, 0.12), hz, 0.05, 6, (i - 1.5) * 0.25));
-        for (let i = 0, t = at + 1.6, many = 2 + Math.floor(random() * 3); i < many; i++, t += [0.8, 0.8, 1.2][Math.floor(random() * 3)]) key(t, notes[Math.floor(random() * 3)], 0.04, 3, 0.3);
-      } }];
+      k.bed("record", 1, 0);
+      return [];
     },
   },
   { // West Lake: water, the evening bell from across it, and somebody playing a zither
@@ -496,16 +523,12 @@ export const SCAPES = [
       } }];
     },
   },
-  { // rain on the window: single drops near by, the shower far behind, thunder a long way off
-    name: "雨点打在窗上和远处的闷雷",
-    level: 3.6,
+  { // rain on the window, heard from a warm room
+    name: "隔着窗听的细雨",
+    level: 1,
     make(k) {
-      const { random } = k;
-      return [...WATER.rain(k),
-      { every: [24, 38], first: 9, play(at) {
-        k.breath(at, { hz: 110, top: 240, rise: 0.9, fall: 3.5, level: 0.2, side: -0.3 });
-        k.breath(at + 1.5, { hz: 100, top: 190, rise: 0.7, fall: 4, level: 0.14, side: 0.2 });
-      } }];
+      k.bed("rain");
+      return [];
     },
   },
   { // a hot spring in the snow: water running into the pool, a wooden pail set down, the wind outside
@@ -537,20 +560,12 @@ export const SCAPES = [
         } }];
     },
   },
-  { // the cabin: a chord that hangs in the air, signals from far away
-    name: "缓慢漂浮的和声和远方的信号",
-    level: 2,
+  { // the cabin: a low hum, and a chord that hangs in the air
+    name: "舱内的低鸣和漂浮的和声",
+    level: 1,
     make(k) {
-      const { random } = k;
-      k.air(210, 0.015, { type: "lowpass", gust: 0.2 });
-      [[123.5, 0.006, 0.3], [164.8, 0.006, -0.4], [165.1, 0.006, 0.4], [247.4, 0.005, 0.1]].forEach(([hz, level, side]) => k.drone(hz, level, 0.6, side));
-      const pads = [[329.63, 493.88, 739.99], [293.66, 440, 659.26], [246.94, 369.99, 587.33], [277.18, 415.3, 659.26]];
-      let n = 0;
-      return [{ every: [7.5, 9.5], first: 0.8, play: (at) => pads[n++ % 4].forEach((hz, i) => k.blow(at + i * 0.5, hz, { dur: 5, attack: 2.2, level: 0.05 / (1 + i * 0.4), side: (i - 1) * 0.5, wet: 0.6 })) },
-        { every: [9, 16], first: 4, play(at) {
-          const side = between(random, -0.8, 0.8);
-          for (let i = 0, many = 2 + Math.floor(random() * 3); i < many; i++) k.tone(at + i * 0.17, [1318.5, 1760, 1975.5][Math.floor(random() * 3)], { dur: 0.13, attack: 0.012, level: 0.035, side, wet: 0.8 });
-        } }];
+      k.bed("capsule");
+      return [];
     },
   },
   { // in the boat: the oar creaks, pushes and drips, and a flute is heard across the water
@@ -562,40 +577,12 @@ export const SCAPES = [
       return [...WATER.oar(k), voices(k, night, 0.6), flute];
     },
   },
-  { // in the sleeping car: the wheels rolling over the joints, a tea glass in its holder, a whistle far ahead, a crossing going by
-    name: "车轮过铁轨、汽笛和茶杯的轻响",
-    level: 3.7,
+  { // in the sleeping car, heard through the pillow
+    name: "隔着卧铺听的低沉车轮声",
+    level: 1,
     make(k) {
-      const { random } = k;
-      k.air(130, 0.05, { type: "lowpass", gust: 0.3, pace: 2 }); // the floor
-      k.air(420, 0.014, { gust: 0.4 }); // the air along the carriage
-      // Felt through the bed more than heard: it swells and rolls away. Anything quicker or higher is a knock on the door
-      const wheel = (at, level, side) => {
-        k.breath(at, { hz: 150, top: 400, rise: 0.09, fall: 0.62, level: 0.3 * level, side });
-        k.tone(at, 98, { to: 74, dur: 0.6, attack: 0.06, level: 0.055 * level, side });
-        k.tone(at, 165, { to: 131, dur: 0.5, attack: 0.07, level: 0.085 * level, side }); // for speakers that do not reach down there
-      };
-      return [
-        { every: [4.4, 4.4], first: 0.4, play(at) { // two axles of one bogie, then the two of the next
-          const soft = between(random, 0.82, 1);
-          [[0, 1, -0.15], [0.36, 0.8, -0.15], [1.5, 0.74, 0.2], [1.86, 0.58, 0.2]].forEach(([after, level, side]) => wheel(at + after, level * soft, side));
-        } },
-        { every: [8, 15], first: 3, play(at) { // the glass trembles
-          const hz = between(random, 2300, 2700);
-          for (let i = 0; i < 4; i++) k.tone(at + i * between(random, 0.09, 0.14), hz * (i % 2 ? 1.06 : 1), { dur: 0.35, attack: 0.004, level: 0.018 * 0.75 ** i, side: 0.4, wet: 0.3 });
-        } },
-        { every: [30, 46], first: 9, play(at) { // a long call and a short one from the other end of the valley
-          for (const [after, dur] of [[0, 2.2], [3.3, 1.1]])
-            [233.08, 277.18, 349.23, 392].forEach((hz, i) => k.blow(at + after, hz, { dur, attack: 0.55, level: 0.016 - i * 0.003, side: -0.35, wet: 1, sway: 0.002 }));
-        } },
-        { every: [38, 56], first: 19, play(at) { // the bell of a crossing comes, passes and is gone, a little lower
-          for (let i = 0; i < 12; i++) {
-            const near = Math.sin(((i + 1) / 13) * Math.PI) ** 2;
-            const hz = (i % 2 ? 698.46 : 830.61) * (1.02 - 0.05 / (1 + Math.exp(6 - i)));
-            [[1, 1, 0.6], [2.76, 0.25, 0.25]].forEach(([n, part, dur]) => k.tone(at + i * 0.46, hz * n, { dur, attack: 0.004, level: 0.03 * near * part, side: 0.8 - i * 0.14, wet: 0.5 }));
-          }
-        } },
-      ];
+      k.bed("train");
+      return [];
     },
   },
 ];
