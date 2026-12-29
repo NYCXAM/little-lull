@@ -33,6 +33,7 @@
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro WaitUntilFree "$INSTDIR\native\capture.exe"
   !insertmacro WaitUntilFree "$INSTDIR\native\input.dll"
+  !insertmacro WaitUntilFree "$INSTDIR\native\media.dll"
   !insertmacro WaitUntilFree "$INSTDIR\runtime\python.exe"
 !macroend
 

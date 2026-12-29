@@ -829,9 +829,13 @@ function updateHero(state) {
     ? { focus: "专注中 · 距离番茄钟休息", break: "番茄钟休息时间", back: "休息好了 · 回来就开始专注" }[clock.half]
     : live.focus_left > 0
     ? `免打扰还剩 ${fmtClock(live.focus_left)}`
+    : live.meeting
+    ? "可能在开会，先不提醒"
     : live.idle_paused
     ? "你没有在操作，计时已暂停"
     : "距离下次休息");
+  const users = (live.meeting?.apps || []).map((app) => appLabel(app, knownAppNames(state)));
+  document.getElementById("hero-kicker").title = !live.meeting ? "" : users.length ? t("{a} 正在用麦克风或摄像头", { a: users.join(", ") }) : t("别的软件正在用麦克风或摄像头");
   document.getElementById("hero-map").dataset.half = clock.half;
   setText(document.getElementById("hero-digits"), fmtClock(clock.left));
   setText(document.getElementById("hero-mode-tag"), clock.half ? `专注 ${state.desk.minutes} 分钟，休息 ${state.desk.break_minutes} 分钟` : state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
@@ -1761,11 +1765,12 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>什么时候提醒</h3><small>习惯数据只存在这台电脑上</small></div>
-          <div class="scene-sub">看视频、玩游戏和全屏时也会提醒，卡片在主屏右下角，不抢键盘。有些游戏独占全屏，卡片显示不出来，会先响一声，退出后再弹。想让某个应用不提醒，到「单独设置应用」里加上它。</div>
+          <div class="scene-sub">看视频、玩游戏和全屏时也会提醒，卡片在主屏右下角，不抢键盘。你在打字时，它会等你停手，最多等 3 分钟。有些游戏独占全屏，卡片显示不出来，会先响一声，退出后再弹。想让某个应用不提醒，到「单独设置应用」里加上它。</div>
           ${checkField("pre_due", "快到时间时，趁你停手提醒", c.pre_due !== false, "比如刚切换窗口、停下打字或暂停视频")}
           ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
           ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
           ${checkField("game_cue", "玩游戏时，等你停手再提醒", Boolean(c.game_cue), "到时间后，停手 10 秒就弹卡片，最多等 3 分钟；关掉就到点直接弹")}
+          ${checkField("meeting_quiet", "开会时不提醒", c.meeting_quiet !== false, "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒。只看有没有在用，不录音，也不看画面")}
           ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
           ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
           ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
@@ -2121,7 +2126,7 @@ function settingsOnPage() {
     const v = Math.round(Number(f.value)) || Number(f.min);
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
-  const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
+  const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "meeting_quiet", "hourly_adapt",
     "ml_assist", "sound", "rest_sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const out = {};
   for (const k of checks) {

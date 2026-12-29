@@ -41,13 +41,14 @@ from eyecare.core.live import (
     upgrade,
     validate,
 )
+from eyecare.core.meeting import Meeting
 from eyecare.core.play import PlayOrWatch
 from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, week_picture, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
 from eyecare.core.workspace import GONE_S, MAX_MINUTES, SLEPT_S, THEMES, Desk
-from eyecare.platforms import Availability, backend
+from eyecare.platforms import Availability, MediaUse, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
@@ -67,7 +68,7 @@ WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文�
 # What "restore defaults" covers. The switches of single apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
-    "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
+    "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "meeting_quiet", "hourly_adapt", "ml_assist",
     "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "rest_sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
     "auto_dim", "dim_by", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
@@ -75,6 +76,8 @@ SETTINGS = (
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
 POM_QUIET_S = 15  # hands off for this long in the break of the pomodoro: the rest has begun
 POM_BACK_S = 10  # touched within this time: the user is there, and the next round can begin
+MEDIA_EVERY_S = 2  # how often to ask who uses the microphone or a camera
+OWN_CAMERA_S = 6  # the system may still report our own camera for so long after it was closed
 POM_CARD_S = 60  # how long the card stays when the break has come and the user works on
 
 
@@ -154,6 +157,9 @@ class HeadlessController:
         self.probe_down = False
         self.game_kind = GameKind()
         self.play = PlayOrWatch()
+        self.meeting = Meeting()
+        self.media, self.media_age = MediaUse(), MEDIA_EVERY_S  # who uses the microphone or a camera, and how old that is
+        self.own_camera_s = OWN_CAMERA_S  # since our own camera was last allowed to be open
         self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
@@ -261,6 +267,23 @@ class HeadlessController:
             self.pom_rested = True
             self._pom_note("accept")
 
+    def _follow_meeting(self, ctx, elapsed):
+        """While others use the microphone or a camera, somebody is probably talking to somebody."""
+        self.own_camera_s = 0 if self.live.c["camera"] and not self.camera_hold else self.own_camera_s + elapsed
+        if not self.live.c["meeting_quiet"] or not self.backend:
+            self.meeting, self.media = Meeting(), MediaUse()
+            return False
+        self.media_age += elapsed
+        if self.media_age >= MEDIA_EVERY_S:
+            self.media_age = 0
+            try:
+                use = self.backend.media_use(self.own_camera_s < OWN_CAMERA_S)
+            except Exception:
+                use = None  # the reminders go on as without it
+            self.media = use if isinstance(use, MediaUse) else MediaUse()
+        # Voice chat in a game is part of the game, which has reminders of its own.
+        return self.meeting.tick(self.media.microphone or self.media.camera, elapsed) and (ctx not in GAMES or self.guessing)
+
     def ambience(self, now):
         """Whether the theme's surroundings play in this rest. None: not a rest for it, so there is nothing to switch on either."""
         m = self.live
@@ -293,11 +316,11 @@ class HeadlessController:
             m.withdraw()  # one reminder is enough
             self.pom_card_s, self.pom_rested = POM_CARD_S, False
             self._pom_note("shown")
-            self._emit_event("pomodoro_break", "该休息了", sound="start")
+            self._emit_event("pomodoro_break", "该休息了", sound=None if m.meeting else "start")
         elif turned == "focus":
             if m.pom_rest:
                 m.timer_elapsed()
-            self._emit_event("pomodoro_back", "休息够了", sound="finish")
+            self._emit_event("pomodoro_back", "休息够了", sound=None if m.meeting else "finish")
         elif turned == "gone":
             self._end_pom_rest()
         m.pom_hold = self._pomodoro_hold()
@@ -312,7 +335,7 @@ class HeadlessController:
                 self._pom_rest("asked")
             elif ctx == "locked" or self.camera.presence == "away":
                 self._pom_rest("quiet")
-            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"}:  # a film is no rest
+            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"} and not m.meeting:  # a film is no rest, and listening to others neither
                 self._pom_rest("quiet", since=min(quiet, spent))
         elif d.waiting and not m.rest and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
             d.toggle()
@@ -324,7 +347,7 @@ class HeadlessController:
         card = "back" if d.waiting else "break" if d.on_break and not self.live.rest and self.pom_card_s else ""
         if card and ctx == "unknown":  # in the middle of a change of windows
             return
-        self.pom_card = card if card and ctx in ELIGIBLE and self.can_deliver(exe) else ""
+        self.pom_card = card if card and ctx in ELIGIBLE and not self.live.meeting and self.can_deliver(exe) else ""
 
     def _game_chime(self):
         """A short sound is the only reminder that reaches a game which has the screen to itself."""
@@ -1065,6 +1088,7 @@ class HeadlessController:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
             ctx = "immersive"
+        m.meeting = self._follow_meeting(ctx, max(1, int((now - m.u.now).total_seconds())))
         if ctx in GAMES:
             self.playing = True
         elif before == exe:  # not in the middle of a change of windows
@@ -1175,7 +1199,7 @@ class HeadlessController:
         if previous > 0 and m.u.streak == 0:
             self.signals.round.clear()
             cam.new_round()
-        if cam.presence and self._may_tell(ctx, exe, state) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold):
+        if cam.presence and self._may_tell(ctx, exe, state) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold or m.meeting):
             tip = cam.next_tip()
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
@@ -1738,7 +1762,8 @@ class HeadlessController:
                     playing=self.playing,
                     rest=rest_info,
                     prompt=prompt_info,
-                    pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
+                    meeting=dict(apps=list(self.media.apps)) if m.meeting else None,
+                    pending_return=None if m.meeting else m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
                     checkin=m.checkin.pending is not None,
                     feeling=bool(m.feeling),
                     feedback=bool(m.feedback),

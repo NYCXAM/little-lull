@@ -72,6 +72,8 @@ def timing_reason(ctx, intensity, adaptive, c):
                   else "游戏静默 · 无法确认回合结束")
     elif ctx not in SAFE:
         return "场景未确认"
+    elif c.get("meeting_wait"):
+        return "可能在开会"
     elif c.get("pom_wait"):
         return "番茄钟进行中"
     elif c.get("typing_wait"):

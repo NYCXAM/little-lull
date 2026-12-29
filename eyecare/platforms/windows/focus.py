@@ -37,8 +37,8 @@ def foreground_exe():
     return window_exe()
 
 
-def running_apps():
-    """Names of all running programs, with or without a window."""
+def processes():
+    """All running programs, with or without a window: process number to name and number of the parent."""
     import ctypes as c
     from ctypes import wintypes as w
     class Entry(c.Structure):
@@ -49,16 +49,20 @@ def running_apps():
     for name in ("Process32FirstW","Process32NextW"):getattr(kernel,name).argtypes=(w.HANDLE,c.POINTER(Entry))
     kernel.CloseHandle.argtypes=(w.HANDLE,)
     handle=kernel.CreateToolhelp32Snapshot(2,0)
-    if handle in (None,w.HANDLE(-1).value):return set()
-    entry,names=Entry(),set()
+    if handle in (None,w.HANDLE(-1).value):return {}
+    entry,found=Entry(),{}
     entry.size=c.sizeof(entry)
     try:
         more=kernel.Process32FirstW(handle,c.byref(entry))
         while more:
-            names.add(entry.name.casefold())
+            found[entry.pid]=entry.name.casefold(),entry.parent
             more=kernel.Process32NextW(handle,c.byref(entry))
     finally:kernel.CloseHandle(handle)
-    return names
+    return found
+
+
+def running_apps():
+    return {name for name,_ in processes().values()}
 
 
 def open_apps():
