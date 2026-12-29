@@ -219,7 +219,6 @@ function buildDemoState() {
         effective_target: 1800,
         debt_penalty: 0,
         debt: 0,
-        relief_s: 0,
         load: 985,
         remaining: 815,
         overtime: 0,
@@ -228,7 +227,6 @@ function buildDemoState() {
         stamina_pct: 45,
         dominant_dim: "near",
         dominant_label: "看小字",
-        micro_break_s: 35,
         debt_note: "",
         dimensions: { near: 98, glare: 56, dynamic: 14, interaction: 112, cumulative: 835 },
       },
@@ -538,10 +536,11 @@ function setDemoLoad(live, load) {
 }
 
 /** After a break the round starts over. */
-function demoRested(live) {
-  live.streak = 0;
-  live.contributions = Object.fromEntries(Object.keys(live.contributions).map((k) => [k, 0]));
-  setDemoLoad(live, 0);
+function demoRested(live, seconds = 60) {
+  const keep = Math.max(0, 1 - seconds / 60) ** Math.log2(5); // as in engine.py
+  live.streak = Math.round(live.streak * keep);
+  live.contributions = Object.fromEntries(Object.entries(live.contributions).map(([k, v]) => [k, v * keep]));
+  setDemoLoad(live, Math.round(live.load * keep));
 }
 
 let _demoAt = Date.now();
@@ -635,8 +634,10 @@ function applyDemoAction(action, p = {}) {
     const idx = (list.indexOf(s.live.choice.name) + 1) % list.length;
     s.live.choice = { ...s.live.choice, name: list[idx] };
   } else if (action === "mark_rested") {
-    demoRested(s.live);
-    extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
+    const { seconds = 120 } = p;
+    const before = s.live.streak;
+    demoRested(s.live, seconds);
+    extra.note = seconds < 60 ? `已记下你歇了 ${seconds} 秒，用眼时间减少了 ${fmtDur(before - s.live.streak)}。` : `已记下你休息了 ${seconds} 秒，用眼时间重新开始计算。`;
   } else if (action === "correct_scene") {
     s.live.scene = p.label;
     Object.assign(s.signals.scene, { title: p.label, evidence: "你告诉我的，下次会记得", unsure: false, pin: "claude.exe" });

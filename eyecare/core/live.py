@@ -4,7 +4,7 @@ import json
 import math
 from eyecare.core.config import ROOT, read
 from eyecare.core.camera import AWAY_S
-from eyecare.core.engine import Usage, Policy, validate, limits, load_seconds, strained_seconds, SHORTEST, LONGEST, suggested_seconds, apply_recovery
+from eyecare.core.engine import Usage, Policy, validate, limits, load_seconds, duration, SHORTEST, LONGEST, suggested_seconds, apply_recovery
 from eyecare.core.daylight import CITY_ZONE, options
 from eyecare.core.habits import Habits
 from eyecare.core.archive import Archive
@@ -26,6 +26,11 @@ LABEL.update(immersive="沉浸保护",video="被动动态",other="其他应用",
 ELIGIBLE={"desktop","code","pdf","other"}
 REMINDED=ELIGIBLE|GAMES|{"busy","video"}  # full screen, films and games too, unless the app is set to be left alone
 NAMES=("固定","自适应")
+
+
+def eased(res):
+    """What a rest too short to start over has done."""
+    return f"用眼时间减少了 {duration(res['relieved_s'])}。" if res["relieved_s"] else "用眼时间接着算。"
 
 
 def save(path,data):
@@ -129,7 +134,6 @@ class Live:
                 self.u.ease_s=float(saved_round.get("ease_s",.2*self.u.streak))
                 self.u.debt=float(saved_round.get("debt",0.0))
                 self.u.debt_reason=saved_round.get("debt_reason","")
-                self.u.relief_s=float(saved_round.get("relief_s",0.0))
                 self.u.visual=saved_round["visual"].copy()
                 if h.get("day")==str(now.date()):
                     self.archive.today["current_s"]=saved_round.get("segment_s",0)
@@ -146,8 +150,6 @@ class Live:
         self.scenes=Scenes(h.get("scenes"))
         self.scene_memory={}  # timeline segment -> page numbers, for corrections; not saved
         self.checkin=Checkin(h.get("checkin"))
-        self.micro_breaks=[list(x) for x in h.get("micro_breaks",[]) if isinstance(x,(list,tuple)) and len(x)==2]
-        self._prune_micro_breaks(now)
         self.debrief=""
         self.pre_due_note=""
         self.hourly_note=""
@@ -242,28 +244,6 @@ class Live:
     def settled(self,value):
         self.game_session.settled=int(value)
 
-    def _prune_micro_breaks(self,now=None):
-        ts=(now or self.u.now).timestamp()
-        self.micro_breaks=[[t,s] for t,s in self.micro_breaks if 0<=ts-t<=1800 and s>0][-20:]
-
-    @property
-    def micro_break_total(self):
-        self._prune_micro_breaks()
-        return sum(int(s) for _,s in self.micro_breaks)
-
-    def _record_micro_break(self,seconds):
-        if seconds<15:return 0.0
-        self._prune_micro_breaks()
-        used=sum(int(s) for _,s in self.micro_breaks)
-        budget=max(0,130-used)  # ~90s equivalent credit at 0.7x efficiency within 30 min
-        credited=min(int(seconds),budget)
-        if credited>0:
-            self.micro_breaks.append([self.u.now.timestamp(),credited])
-            eff=round(credited*0.7)
-            res=apply_recovery(self.u,self.c,max(15,eff),dominant_dim=self.u.dominant_dimension())
-            return res["relieved_s"]
-        return 0.0
-
     def _is_night(self,now=None):
         t=now or self.u.now
         start,end=self.c["night_start"],self.c["night_end"]
@@ -289,12 +269,11 @@ class Live:
         current.update(saved_at=self.u.now.timestamp(),visual=self.u.visual.copy(),
                        segment_s=self.archive.today["current_s"],
                        debt=round(self.u.debt,1),debt_reason=self.u.debt_reason,
-                       relief_s=round(self.u.relief_s,1),ease_s=round(self.u.ease_s,1))
-        self._prune_micro_breaks()
+                       ease_s=round(self.u.ease_s,1))
         return dict(schema=3,focus_until=self.focus_until,round=current,days=self.archive.days,habits=self.habits.snapshot(),
                     timing=self.timing.snapshot(),timeline=self.timeline.snapshot(),ml_models=self.ml.snapshot(),scenes=self.scenes.snapshot(),checkin=self.checkin.snapshot(),
                     game_session=self.game_session.snapshot(),
-                    post_game_history=self.post_game_history.snapshot(),micro_breaks=self.micro_breaks,
+                    post_game_history=self.post_game_history.snapshot(),
                     debt_note=self.debt_note,
                     day=str(self.u.now.date()),daily=self.u.daily,last=self.u.last,
                     passed=self.passed,stats=self.stats,errors=self.errors,turn=self.turn,
@@ -457,9 +436,7 @@ class Live:
                 if prev_away>=self.c["effective_break_s"]:
                     self.mark_rested(prev_away,source="away_partial")
                 else:
-                    relieved=self._record_micro_break(prev_away)
-                    if relieved>0:
-                        self.last_natural_note=f"离开了 {prev_away} 秒，眼睛稍微歇了一下。"
+                    self.last_natural_note=f"离开了 {prev_away} 秒，{eased(apply_recovery(self.u,self.c,prev_away))}"
         visual_context=ctx in ELIGIBLE|{"video","immersive","busy","assistant"} or (ctx in GAMES and self.c["capture_games"])
         if elapsed!=1 or not visual_context or not self.c["visual_trial"]:rates=None
         if effort is None:effort={"normal":.25,"elevated":.65,"high":1}.get(level,0)
@@ -906,8 +883,7 @@ class Live:
             self.timeline.add_event(self.u.now,"natural_rest",f"自然休息 {seconds} 秒",note,duration_s=seconds,meta=dict(proactive=True,effective=True))
             self.timeline.start_new_round()
         else:
-            self._record_micro_break(seconds)
-            note=f"已记下你歇了 {seconds} 秒，时间较短，用眼时间会接着算。"
+            note=f"已记下你歇了 {seconds} 秒，{eased(res)}"
             self.timeline.add_event(self.u.now,"natural_rest",f"短暂离开 {seconds} 秒",note,duration_s=seconds,meta=dict(effective=False))
         self.last_natural_note=note
         return note
@@ -982,7 +958,9 @@ class Live:
             self.archive.finish(self.u.now,seconds,what,effective,a["name"])
             self.last_break=dict(seconds=seconds,effective=effective,after_long=self.after_long)
             if what=="complete":
-                ev_note="休息充分，用眼时间重新开始计算。" if effective else "休息较短，用眼时间接着算。"
+                prev_debt,prev_reason=self.u.debt,self.u.debt_reason
+                res=apply_recovery(self.u,self.c,seconds,activity_name=a["name"],dominant_dim=self.rest_dim)
+                ev_note="休息充分，用眼时间重新开始计算。" if effective else f"休息较短，{eased(res)}"
                 self.timeline.add_event(self.u.now,"rest",f"{a['name']} {seconds} 秒",ev_note,
                                         duration_s=seconds,meta=dict(proactive=self.rest_proactive,effective=effective))
             else:
@@ -991,9 +969,6 @@ class Live:
             if effective:
                 if self.rest_was_post_game:
                     self.post_game_history.record(seconds,a["name"])
-                prev_debt=self.u.debt
-                prev_reason=self.u.debt_reason
-                apply_recovery(self.u,self.c,seconds,activity_name=a["name"],dominant_dim=self.rest_dim)
                 if self.u.debt>=60:
                     self.recovery=False
                     self.rest_bonus=0
@@ -1011,11 +986,8 @@ class Live:
                 self.snooze=0
                 self.block=max(self.block,self.t+self.c["minimum_s"])
                 self.timeline.start_new_round()
-            elif what=="complete" and 15<=seconds<self.c["effective_break_s"]:
-                # Partial continuous relief for genuine short breaks (< effective_break_s) without resetting streak.
-                apply_recovery(self.u,self.c,seconds,activity_name=a["name"],dominant_dim=self.rest_dim)
-                self._prune_micro_breaks()
-                self.micro_breaks.append([self.u.now.timestamp(),seconds])
+            elif what=="complete" and self.after_long and seconds>=15:
+                self.recovery=prev_debt<60  # nearly a full rest must not put the next reminder off for longer than a full one
             self.habits.record(a["name"],what)
             if what=="complete":self.passed=0
             self.selected=None
@@ -1087,7 +1059,6 @@ class Live:
             effective_target=eff_target,
             debt_penalty=debt_penalty,
             debt=round(self.u.debt,1),
-            relief_s=round(self.u.relief_s,1),
             load=load,
             remaining=remaining,
             overtime=overtime,
@@ -1096,7 +1067,6 @@ class Live:
             stamina_pct=round(100.0*max(0.0,min(1.0,remaining/eff_target))),
             dominant_dim=self.u.dominant_dimension(),
             dominant_label=dominant_dimension_label(self.u),
-            micro_break_s=self.micro_break_total,
             debt_note=self.debt_note,
             dimensions=self.u.dimensions(),
         )
@@ -1108,13 +1078,13 @@ class Live:
         out=dict(speed=round(speed,3),fixed=not self.active,set_s=self.c["adaptive_s" if self.active else "fixed_s"],shift_s=None,parts=[],why="")
         if not self.active or self.prompt or self.rest or self.load_value()>=self.policy_config()["adaptive_s"]:return out
         cfg=self.policy_config()
-        strained=strained_seconds(self.u,cfg)
+        load=self.load_s()
         shift=out["set_s"]-self.u.streak-self.estimate()
-        parts=[("eyes",strained-self.u.streak),("relief",self.load_s()-strained),("habit",out["set_s"]-cfg["learned_s"]),
+        parts=[("eyes",load-self.u.streak),("habit",out["set_s"]-cfg["learned_s"]),
                ("debt" if self.u.debt>=60 else "long" if self.recovery and self.c["long_breaks"] else "rested",cfg["learned_s"]-cfg["adaptive_s"])]
         parts=[(k,round(s)) for k,s in parts]
         parts.append(("wait",shift-sum(s for _,s in parts)))  # a card put off, or the least time between two
-        why=dict(eyes=(dominant(self.u) or "有几项都比较费眼") if strained>self.u.streak else "整体比较轻松",relief="中途歇了一会儿",habit="按你的习惯",
+        why=dict(eyes=(dominant(self.u) or "有几项都比较费眼") if load>self.u.streak else "整体比较轻松",habit="按你的习惯",
                  debt=self.u.debt_reason or "之前用眼较久",long="上一轮用眼很久却没歇够",rested="上次休息得不错",
                  wait="你选了稍后提醒" if self.snooze>self.t else "两次提醒要隔一段时间")
         said=[f"{why[k]}，{'提前' if s>0 else '推后'}约 {max(1,round(abs(s)/60))} 分钟。" for k,s in parts if abs(s)>=30]

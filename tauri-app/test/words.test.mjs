@@ -40,6 +40,9 @@ test("sentences, numbers and the user's own words", () => {
   setLang("en");
   assert.equal(t("连续用眼 1 分 5 秒，画面偏亮，提醒会早约 40 秒。"), "1 min 5 s without a break; bright screen. The reminder comes about 40 s sooner.");
   assert.equal(t("刚玩了约 30 分钟游戏（99% 的时间操作密集，中途停下 2 次），闭眼或看看远处，歇一会儿吧。"), "About 30 min of gaming (busy input 99% of the time, 2 pauses). Close your eyes or look far away for a while.");
+  assert.equal(t("休息较短，用眼时间减少了 7 分 30 秒。"), "A short break took 7 min 30 s off the timer.");
+  assert.equal(t("已记下你歇了 30 秒，用眼时间减少了 45 秒。"), "Noted: a short 30 s rest took 45 s off the timer.");
+  for (const s of ["已记下你歇了 30 秒，用眼时间接着算。", "离开了 30 秒，用眼时间减少了 5 分钟。", "离开了 30 秒，用眼时间接着算。", "歇满 60 秒，用眼时间就重新计算"]) assert.ok(!HAN.test(t(s)), s);
   assert.equal(t("今日 1 轮"), "1 today");
   assert.equal(t("今日 2 轮"), "2 today");
   assert.equal(t("当前：{a}", { a: "阅读" }), "Now: 阅读");
@@ -104,7 +107,7 @@ test("how hard the eyes work and what it does to the round", () => {
   assert.equal(paceLines(live).why, "Rounds are set to 30 min. About 4 min sooner: a lot of input, small or dense text. About 2 min sooner: you went well past the last break.");
   const live_py = core("core/live.py");
   const parts = spoken(live_py.slice(live_py.indexOf("why=dict(eyes="), live_py.indexOf("said=[")));
-  assert.ok(parts.length >= 9);
+  assert.ok(parts.length >= 8);
   const lines = [...parts.map((p) => `${p}，推后约 3 分钟。`), ...[{ paused: true }, { prompt: {} }, { stamina: { overtime: 90 } }, { pace: { ...live.pace, shift_s: null } }, { pace: { ...live.pace, shift_s: null, fixed: true } },
     ...[0.88, 1, 1.3].flatMap((speed) => [0, -200].map((shift_s) => ({ pace: { speed, shift_s, set_s: 1800, why: "" } })))].flatMap((o) => Object.values(paceLines({ ...live, ...o })))];
   assert.deepEqual(lines.filter((s) => HAN.test(t(String(s)))), []);
