@@ -7,6 +7,7 @@ from .display import Backlight
 from .focus import foreground_exe, open_apps, running_apps, window_exe, BROWSERS
 from .inputs import count_game_keys, input_session
 from .integration import GameProcess, hold_data, notification_state, set_startup, time_zone
+from .media import media_use
 from .window import fg as foreground_id
 
 CAPTURE_HELP = "屏幕分析程序不可用，请运行 native/build.cmd"
