@@ -302,8 +302,8 @@ export const SCAPES = [
       return [];
     },
   },
-  { // a hot spring in the open air: a thick run of water into the stone bath, with a gurgle in it
-    name: "厚厚的温泉水流和轻轻的咕噜声",
+  { // a hot spring in the open air: a thick run of water into the stone bath, that gurgles now and then
+    name: "厚厚的温泉水流和咕噜声",
     level: 1,
     make(k) {
       k.bed("onsen");

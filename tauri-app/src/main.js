@@ -968,7 +968,7 @@ function updateMainBody(state) {
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="${go[1]}">${go[0]}</button>
         <button class="btn-ghost" data-ract="${stop[1]}">${stop[0]}</button>
-        ${ambience == null ? "" : `<button class="btn-ghost" data-ract="sound">${ambience ? "关掉环境声" : "放环境声"}</button>`}
+        ${ambience == null ? "" : `<button class="btn-ghost" data-ract="sound">${ambience ? "关掉背景音" : "放背景音"}</button>`}
       </div>`);
     setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
     setText(document.querySelector("#rest-body .rest-note"), pom
@@ -1742,10 +1742,10 @@ function renderSettingsView(state) {
             </div>
           </div>
           <div class="form-row" data-needs="sound">
-            <div><div>休息时放环境声</div><div class="scene-sub">${SCAPES[curTheme] ? `点「开始休息」后播放，当前是「${SCAPES[curTheme].name}」` : "当前主题还没有环境声"}</div></div>
+            <div><div>休息时放背景音</div><div class="scene-sub">${SCAPES[curTheme] ? `当前是「${SCAPES[curTheme].name}」。关掉后，提示音和按键音照常` : "当前主题还没有背景音"}</div></div>
             <div style="display:flex;gap:10px;align-items:center;">
               <button type="button" class="btn-ghost" id="btn-test-scape" style="padding:5px 9px;font-size:12px;">试听</button>
-              <input type="checkbox" id="cfg-rest_sound" aria-label="休息时放环境声" ${c.rest_sound !== false ? "checked" : ""} />
+              <input type="checkbox" id="cfg-rest_sound" aria-label="休息时放背景音" ${c.rest_sound !== false ? "checked" : ""} />
             </div>
           </div>
           <div data-needs="sound">

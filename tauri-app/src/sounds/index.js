@@ -13,7 +13,6 @@ export const SOUNDS = {
   brook: { url: new URL("./brook.mp3", import.meta.url), seconds: 30 },
   boat: { url: new URL("./boat.mp3", import.meta.url), seconds: 30 },
   onsen: { url: new URL("./onsen.mp3", import.meta.url), seconds: 30 },
-  onsenDeep: { url: new URL("./onsen-deep.mp3", import.meta.url), seconds: 30 },
   garden: { url: new URL("./garden.mp3", import.meta.url), seconds: 30 },
   crickets: { url: new URL("./crickets.mp3", import.meta.url), seconds: 30 },
   rain: { url: new URL("./rain.mp3", import.meta.url), seconds: 30 },
