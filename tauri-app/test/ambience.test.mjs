@@ -109,7 +109,7 @@ test("the sounds in a file lie apart, and one is not heard twice in a row", asyn
     sound.fill(at.currentTime + 4);
     await turn();
   }
-  const birds = at.sources.filter((s) => s.take && SOUNDS.hillBirds.takes.some(([from]) => from === s.take)).map((s) => s.take);
+  const birds = at.sources.filter((s) => SOUNDS.hillBirds.takes.some(([from, long]) => from === s.take && Math.abs(s.until - s.from - long) < 1e-6)).map((s) => s.take);
   assert.ok(birds.length > 8 && birds.every((b, i) => b !== birds[i + 1]), `${birds}`);
 });
 
