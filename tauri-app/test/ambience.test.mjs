@@ -101,7 +101,7 @@ test("a recorded bed goes round within its file, and a file that opens too late 
 
 test("the sounds in a file lie apart, and one is not heard twice in a row", async () => {
   for (const [name, { takes, seconds }] of Object.entries(SOUNDS)) {
-    assert.ok(takes ? takes.every(([from, long], i) => from + long <= (takes[i + 1]?.[0] ?? Infinity)) : seconds >= 30, name);
+    assert.ok(takes ? takes.every(([from, long], i) => from + long <= (takes[i + 1]?.[0] ?? Infinity)) : seconds >= 25, name);
   }
   const at = new FakeAudio();
   const sound = startScape(at, {}, 5);

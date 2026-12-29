@@ -9,7 +9,7 @@ export const LOOP_PAD = 0.5;
 export const SOUNDS = {
   // beds
   lake: { url: new URL("./lake.mp3", import.meta.url), seconds: 30 },
-  ripples: { url: new URL("./ripples.mp3", import.meta.url), seconds: 30 },
+  ripples: { url: new URL("./ripples.mp3", import.meta.url), seconds: 25 },
   brook: { url: new URL("./brook.mp3", import.meta.url), seconds: 30 },
   boat: { url: new URL("./boat.mp3", import.meta.url), seconds: 30 },
   onsen: { url: new URL("./onsen.mp3", import.meta.url), seconds: 30 },
