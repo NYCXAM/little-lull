@@ -1,0 +1,60 @@
+# Temporary: compiles the Mac helper, as nobody here has a Mac at hand. Goes away before the branch is merged.
+name: Mac helper check
+
+on:
+  push:
+    branches: [claude/project-thread-15ghg7]
+
+permissions:
+  contents: read
+
+jobs:
+  helper:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Build the helper
+        run: |
+          set -o pipefail
+          cd native/mac
+          echo "::notice title=system::$(sw_vers -productVersion), $(swift --version 2>/dev/null | head -1)"
+          if ! swift build -c release 2>&1 | tee /tmp/build.txt; then
+            grep -E "error:" /tmp/build.txt | sort -u | head -9 | while IFS= read -r l; do echo "::error title=build::$l"; done
+            exit 1
+          fi
+          grep -E "DeviceProbe.*warning:" /tmp/build.txt | sort -u | head -5 | while IFS= read -r l; do echo "::warning title=build::$l"; done || true
+      - name: Swift tests
+        run: |
+          set -o pipefail
+          cd native/mac
+          swift test 2>&1 | tee /tmp/test.txt || { grep -E "error:" /tmp/test.txt | head -9 | while IFS= read -r l; do echo "::error title=swift test::$l"; done; exit 1; }
+      - name: Python tests of the Mac adapter
+        run: |
+          python -m unittest tests.test_mac_platform tests.test_platform_boundary 2>&1 | tee /tmp/py.txt
+          grep -q "^OK" /tmp/py.txt || { echo "::error title=python::$(tail -5 /tmp/py.txt | tr '\n' ' ')"; exit 1; }
+      - name: Run the helper for a few seconds
+        run: |
+          python - <<'PY'
+          import json, subprocess, time
+          p = subprocess.Popen(["native/mac/.build/release/EyeCareHelper"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+          seen, times = [], []
+          for _ in range(8):
+              line = p.stdout.readline()
+              if not line:
+                  break
+              seen.append(json.loads(line)); times.append(time.monotonic())
+          p.stdin.close(); p.wait(5)
+          gaps = [round(b - a, 2) for a, b in zip(times, times[1:])]
+          print(f"::notice title=helper::{len(seen)} lines, gaps {gaps}, devices {json.dumps(seen[-1].get('devices') if seen else None)}")
+          assert len(seen) == 8 and "devices" in seen[-1]
+          PY
