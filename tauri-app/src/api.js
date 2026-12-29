@@ -32,11 +32,11 @@ export async function isTauri() {
   return Boolean(await getTauriInvoke());
 }
 
-export async function tauriCall(cmd, args = {}) {
+export async function tauriCall(cmd, args = {}, options) {
   const invoke = await getTauriInvoke();
   if (!invoke) return null;
   try {
-    return await invoke(cmd, args);
+    return await invoke(cmd, args, options);
   } catch (err) {
     console.warn("tauriCall failed:", cmd, err);
     return null;
@@ -365,6 +365,7 @@ function buildDemoState() {
         "「游戏结束后」提醒你最容易接受（82%），「到时间直接提醒」最不容易（31%）。",
         "本周开始的休息里，有 94% 休息够了时间（上周 86%）。",
       ],
+      week: demoWeek(),
       timeline_round: [
         {
           kind: "segment", id: 1, round_id: 1, start_label: "21:00", duration_s: 1080, task: "阅读", original_task: "阅读",
@@ -430,6 +431,15 @@ function buildDemoState() {
     ],
     last_toast: null,
   };
+}
+
+/** Seven days up to today that fit the sums above. */
+function demoWeek() {
+  const days = [[14400, 3], [16200, 4], [12900, 2], [0, 0], [0, 0], [9600, 2], [4820, 4]].map(([use_s, rests], i) => {
+    const d = new Date(Date.now() - (6 - i) * 86400000);
+    return { date: [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"), use_s, rests };
+  });
+  return { days, use_s: days.reduce((sum, d) => sum + d.use_s, 0), rests: days.reduce((sum, d) => sum + d.rests, 0) };
 }
 
 /** Made-up sums per app: minutes, blinks a minute, centimetres. `?apps=1` shows only so many. */

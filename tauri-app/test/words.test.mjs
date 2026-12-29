@@ -9,6 +9,7 @@ import { EN } from "../src/en.js";
 import { dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
 import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
+import { weekWords, wrapped } from "../src/week.js";
 
 const core = (name) => readFileSync(resolve(import.meta.dirname, "../../eyecare", name), "utf8");
 
@@ -148,6 +149,24 @@ test("what is said about new versions", () => {
   setLang("zh");
 });
 
+test("what the picture of the week says", () => {
+  const days = [3, 0, 0, 2, 4, 1, 0].map((rests, i) => ({ date: `2026-12-${22 + i}`, use_s: i === 1 ? 0 : 7200, rests }));
+  const week = { days, use_s: 43200, rests: 10 };
+  const few = { week: { ...week, rests: 2 } };
+  const zh = weekWords({ week, recap_weekly: ["本周平均每次连续用眼比上周减少了 7 分钟（31 分 → 24 分）。"] });
+  assert.deepEqual([zh.dates, zh.title], ["12月22日 – 12月28日", "本周好好休息了 10 次"]);
+  assert.deepEqual(zh.bars.map((b) => b.label), ["3", "", "0", "2", "4", "1", "0"], "a day without the computer is not a day without breaks");
+  assert.deepEqual([weekWords(few).title, weekWords(few).bars[0].label], ["本周用眼 12 小时", "2.0"], "hardly any breaks: the hours instead");
+  setLang("en");
+  const en = weekWords({ week, recap_weekly: ["本周平均每次连续用眼比上周减少了 7 分钟（31 分 → 24 分）。"] });
+  assert.deepEqual([en.dates, en.title, en.bars[0].name], ["Dec 22 – Dec 28", "10 proper breaks this week", "Tue"]);
+  assert.ok(!HAN.test(JSON.stringify([en, weekWords(few)])));
+  setLang("zh");
+  const eight = (s) => wrapped(s, 8, (x) => x.length);
+  assert.deepEqual(eight("今天看了很多小字。休息吧"), ["今天看了很多小", "字。休息吧"], "no line starts with a full stop");
+  assert.deepEqual(eight("a break now and then"), ["a break", "now and", "then"]);
+});
+
 test("what the camera says", () => {
   setLang("en");
   const seen = { on: true, state: "on", hold: "", presence: "here", cm: 58, rate: 12, room: 0.9 };
@@ -201,6 +220,10 @@ test("pages in English", opts, async (t) => {
       await page.run(`document.querySelector('[data-nav="${view}"]').click()`);
       await sleep(200);
       assert.deepEqual(await page.run(LEFT), [], view);
+      if (view !== "analytics") continue;
+      await page.click("#view-analytics [data-week]");
+      assert.deepEqual(await page.run(LEFT), [], "the picture of the week");
+      await page.key("Escape", 27);
     }
     await page.run(`document.querySelector('[data-nav="main"]').click(); document.getElementById("btn-start-rest").click()`);
     await sleep(100);

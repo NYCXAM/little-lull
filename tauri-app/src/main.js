@@ -37,6 +37,7 @@ import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
 import { appsCard, calibrate, cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
+import { openWeek } from "./week.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
@@ -1277,7 +1278,8 @@ function recapCard(state) {
     <div class="desk-head"><h3>用眼小结</h3>${seg("recap", [["daily", "今日"], ["weekly", "本周"]], ui.recapMode)}</div>
     <ul class="recap-list" data-keep-scroll>
       ${items.length ? items.map((l) => `<li>${esc(l)}</li>`).join("") : "<li>记录积累后会在这里总结你的用眼变化。</li>"}
-    </ul>`;
+    </ul>
+    ${an.week?.use_s ? '<button class="btn-ghost recap-picture" data-week="open">做成本周小结图</button>' : ""}`;
 }
 
 const HOUR_VIEWS = {
@@ -1495,6 +1497,9 @@ async function onInsightClick(ev) {
   } else if (hit("apps")) {
     ui.allApps = hit("apps") === "all";
     renderInsights(ui.state);
+  } else if (hit("week")) {
+    playOpen(themeId(ui.state.desk.theme));
+    openWeek(ui.state);
   } else if (hit("cam")) {
     await cameraClick(ev, { dispatch }, () => {});
   }

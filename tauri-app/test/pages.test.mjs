@@ -514,6 +514,36 @@ test("pages", opts, async (t) => {
     assert.deepEqual(page.errors, []);
   });
 
+  await t.test("the picture of the week", async () => {
+    const page = await browser.page(1240, 760);
+    const ready = async () => { for (let i = 0; i < 100 && !(await page.run(`Boolean(document.querySelector(".week-do [data-save]:enabled"))`)); i++) await sleep(50); };
+    // Colours in the landscape, and ink in the bars, the sentences and the last line
+    const look = `(() => {
+      const c = document.querySelector(".week-view canvas"), pen = c.getContext("2d");
+      const colours = (...box) => { const d = pen.getImageData(...box).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return seen.size; };
+      return [c.width, c.height, colours(0, 0, 1080, 560), colours(72, 900, 936, 180), colours(72, 1170, 936, 180), colours(72, 1360, 936, 40), pen.getImageData(0, 0, 1080, 560).data.reduce((sum, v) => (sum * 31 + v) % 1000003, 7)];
+    })()`;
+    for (const theme of THEMES) {
+      await page.open(`index.html?theme=${theme}`);
+      await page.run(`document.querySelector('[data-nav="analytics"]').click()`);
+      await sleep(450); // the page slides in
+      await page.click("#view-analytics [data-week]");
+      await ready();
+      const [w, h, ...inks] = await page.run(look);
+      assert.deepEqual([w, h], [1080, 1440]);
+      assert.ok(inks[0] > 200 && inks.slice(1, 4).every((n) => n > 10), `${theme}: ${inks}`);
+      if (theme === 4) {
+        const before = inks.at(-1);
+        await page.click('.week-view [data-scene="su"]');
+        await ready();
+        assert.notEqual((await page.run(look)).at(-1), before, "another scene");
+        assert.equal(await page.run(`document.querySelectorAll(".week-view .on").length`), 2);
+      }
+      await healthy(page, `week ${theme}`);
+      await page.key("Escape", 27);
+      assert.equal(await page.run(`document.querySelectorAll(".week-view").length`), 0);
+    }
+  });
   await t.test("the parts of the settings", async () => {
     const page = await browser.page(1240, 800);
     await page.open("index.html?theme=4&view=settings");
