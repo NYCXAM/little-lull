@@ -26,7 +26,7 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
 - The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
 - While you type it waits for you to stop, for 3 minutes at most.
-- No reminders in meetings: while another app uses the microphone or camera, the card waits until it is done.
+- No reminders in meetings: while another app uses the microphone or camera, the card waits until it is done. Discord voice often runs for hours, so it does not count as one.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.

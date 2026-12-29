@@ -1770,7 +1770,7 @@ function renderSettingsView(state) {
           ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
           ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
           ${checkField("game_cue", "玩游戏时，等你停手再提醒", Boolean(c.game_cue), "到时间后，停手 10 秒就弹卡片，最多等 3 分钟；关掉就到点直接弹")}
-          ${checkField("meeting_quiet", "开会时不提醒", c.meeting_quiet !== false, "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒。只看有没有在用，不录音，也不看画面")}
+          ${checkField("meeting_quiet", "开会时不提醒", c.meeting_quiet !== false, "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒，Discord 除外。只看有没有在用，不录音，也不看画面")}
           ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
           ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
           ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}

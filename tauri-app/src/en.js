@@ -780,7 +780,7 @@ export const EN = {
   "玩游戏时，等你停手再提醒": "In games, wait for a lull",
   "到时间后，停手 10 秒就弹卡片，最多等 3 分钟；关掉就到点直接弹": "Once a break is due, the card comes after 10 s without input, or after 3 minutes at most. Off: it comes right on time",
   "开会时不提醒": "No reminders in meetings",
-  "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒。只看有没有在用，不录音，也不看画面": "While another app uses the microphone or camera, the card waits until it is done. It only checks whether they are in use, and never records or looks",
+  "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒，Discord 除外。只看有没有在用，不录音，也不看画面": "While another app uses the microphone or camera, the card waits until it is done, except for Discord. It only checks whether they are in use, and never records or looks",
   "在你最费眼的时段提前提醒": "Remind earlier in your hardest hours",
   "偶尔问一句「眼睛累吗」": "Ask “are your eyes tired?” now and then",
   "一天最多两次，用来检查负荷估得准不准": "At most twice a day, to check the estimate",

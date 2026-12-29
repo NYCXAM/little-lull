@@ -41,7 +41,7 @@ from eyecare.core.live import (
     upgrade,
     validate,
 )
-from eyecare.core.meeting import Meeting
+from eyecare.core.meeting import CASUAL, Meeting, in_call
 from eyecare.core.play import PlayOrWatch
 from eyecare.core.scenes import CHOICES, GameKind
 from eyecare.core.recap import daily_recap, week_picture, weekly_recap
@@ -282,7 +282,7 @@ class HeadlessController:
                 use = None  # the reminders go on as without it
             self.media = use if isinstance(use, MediaUse) else MediaUse()
         # Voice chat in a game is part of the game, which has reminders of its own.
-        return self.meeting.tick(self.media.microphone or self.media.camera, elapsed) and (ctx not in GAMES or self.guessing)
+        return self.meeting.tick(in_call(self.media), elapsed) and (ctx not in GAMES or self.guessing)
 
     def ambience(self, now):
         """Whether the theme's surroundings play in this rest. None: not a rest for it, so there is nothing to switch on either."""
@@ -1762,7 +1762,7 @@ class HeadlessController:
                     playing=self.playing,
                     rest=rest_info,
                     prompt=prompt_info,
-                    meeting=dict(apps=list(self.media.apps)) if m.meeting else None,
+                    meeting=dict(apps=[app for app in self.media.apps if app not in CASUAL]) if m.meeting else None,
                     pending_return=None if m.meeting else m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
                     checkin=m.checkin.pending is not None,
                     feeling=bool(m.feeling),

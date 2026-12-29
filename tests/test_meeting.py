@@ -117,11 +117,18 @@ class InMeeting(unittest.TestCase):
         self.assertTrue(self.use(120))
 
     def test_voice_chat_in_a_game(self):
-        self.b.media_use.return_value = MediaUse(True, False, ("discord.exe",))
+        self.b.media_use.return_value = MediaUse(True, False, ("zoom.exe",))
         self.use(5, "game.exe")
         self.assertFalse(self.c.live.meeting)
         self.use(5)
         self.assertTrue(self.c.live.meeting)
+
+    def test_a_voice_channel_is_no_meeting(self):
+        self.b.media_use.return_value = MediaUse(True, True, ("discord.exe",))
+        self.assertTrue(self.use(120))
+        self.b.media_use.return_value = MediaUse(True, False, ("discord.exe", "zoom.exe"))
+        self.assertFalse(self.use(4))
+        self.assertEqual(self.c.state_snapshot()["live"]["meeting"], dict(apps=["zoom.exe"]))
 
     def test_says_when_the_camera_may_be_our_own(self):
         def told():
