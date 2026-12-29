@@ -475,12 +475,13 @@ class MediaUseTests(unittest.TestCase):
             MediaUse(microphone=True, camera=False, apps=("com.apple.facetime",)),
         )
 
-        # Shared process alongside a named app keeps only the named app in apps.
-        both = _tick(devices={"mic_apps": ["com.apple.WebKit.GPU", "us.zoom.xos"], "mic_unnamed": 0, "camera": False})
-        self.assertEqual(
-            helper.parse_media(both),
-            MediaUse(microphone=True, camera=False, apps=("us.zoom.xos",)),
-        )
+    def test_names_are_left_out_when_one_is_missing(self):
+        # The shared code takes a lone Discord for company, not for a meeting. A call beside it must not be lost.
+        lone = _tick(devices={"mic_apps": ["com.hnc.Discord.helper"], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(helper.parse_media(lone), MediaUse(microphone=True, camera=False, apps=("discord.exe",)))
+        for devices in ({"mic_apps": ["com.apple.avconferenced", "com.hnc.Discord"], "mic_unnamed": 0},
+                        {"mic_apps": ["com.hnc.Discord"], "mic_unnamed": 1}):
+            self.assertEqual(helper.parse_media(_tick(devices=devices)), MediaUse(microphone=True, camera=None, apps=()))
 
     def test_helper_processes_mapped_to_parent_program(self):
         tick = _tick(

@@ -163,11 +163,14 @@ def parse_media(tick: dict[str, Any], own_camera: bool = False) -> MediaUse:
                 continue
             any_counted = True
             if bid in SHARED_MIC_BUNDLES:
+                unnamed += 1
                 continue
             cid = canonical_app_id(strip_helper_bundle(bid))
             if cid and cid != OWN_EXE:
                 counted_apps.add(cid)
-        microphone = True if (any_counted or unnamed > 0) else False
+        microphone = any_counted or unnamed > 0
+        if unnamed > 0:  # a name alone would say that it is all, and hide a call behind an open voice channel
+            counted_apps.clear()
     else:
         microphone = None
 
