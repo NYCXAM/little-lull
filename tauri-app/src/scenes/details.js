@@ -56,9 +56,6 @@ repeat(14,j=>grass(12+j*20,248+Math.cos(j)*12,1+j%3*.45,'#285745'))+
  repeat(12,j=>pines(j*22,207+12*Math.sin(j),.39+(j*7%5)*.07,true))+repeat(6,j=>pines(j*35,225+12*Math.sin(j),.68+(j*7%5)*.14,true))+'<path d="M0 216Q112 193 282 242L310 280H0Z" fill="#a0b3ca"/><path d="M0 216Q112 193 282 242Q178 222 125 233T0 248Z" fill="#cddbee"/><path d="M0 262Q100 235 180 253T310 280H0Z" fill="#879fbf"/>'+
  repeat(90,j=>dot(j*137%800,j*67%268,.6+j%3*.64,'white',.65))+steam(430,244)+steam(556,252)+light(719,159,56,'#ffaf54'),
  twig('#52342b',true)+line('M75 23V78','#69412b',2)+at(75,104,1,'<rect x="-12" y="-32" width="24" height="64" rx="3" fill="#4d3128"/><rect x="-22" y="-27" width="44" height="54" rx="17" fill="#c84a2d"/>'+repeat(7,j=>line(`M-20 ${j*7-21}h40`,'#8a3424',1,.75))+light(0,0,35,'#ffa74e'))+repeat(11,j=>maple(45+j*41,254+j*13%24,j*71,.45+j%3*.2,j%2?'#d0602e':'#a42d1f')),
- '<rect x="24" y="31" width="206" height="157" rx="17" fill="#515b73"/><rect x="31" y="38" width="192" height="143" rx="12" fill="#18243e"/>'+
- repeat(26,j=>star(42+j*71%166,47+j*31%124,.22+j%4*.12))+dot(126,110,37,'#cb805a')+dot(119,101,29,'#eaae75')+
- '<ellipse cx="126" cy="110" rx="78" ry="13" transform="rotate(-20 126 110)" fill="none" stroke="#f9dc9d" stroke-width="5"/>'+
- repeat(8,j=>dot(43+j*22,208,4,j%3?'#455975':'#85f7e7'))+star(620,53,1)+star(724,80,.75)
+ ''
 ]
 export const sceneDetails=theme=>overlay(ON_SCENE[theme])

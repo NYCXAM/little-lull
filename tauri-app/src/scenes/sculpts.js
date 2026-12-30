@@ -212,7 +212,12 @@ function spaceCraft(id, d) {
       <path d="M95 74Q110 36 150 26" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M160 16V6" stroke="#8b97ad" stroke-width="3"/><circle cx="160" cy="6" r="4" fill="#ff7a5a" class="winlight"/>
       <g transform="translate(16 12.8) scale(.9)"><circle cx="160" cy="128" r="92" fill="#8b97ad"/><circle cx="160" cy="128" r="82" fill="url(#${id}glass)"/>
       ${repeat(26, (i) => `<circle cx="${(160 + Math.cos(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" cy="${(128 + Math.sin(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" r="${0.8 + (i % 3) * 0.5}" fill="#fff" class="mote" style="animation-delay:-${(i * 0.7).toFixed(1)}s"/>`)}
-      <g transform="translate(206 86)"><circle r="13" fill="#e9b56a"/><path d="M-12 -4Q0 1 12 -4M-12 4Q0 9 12 3" stroke="#c98a45" stroke-width="2" fill="none"/><ellipse rx="22" ry="5" transform="rotate(-18)" fill="none" stroke="#f6dca8" stroke-width="2"/></g>
+      <g transform="translate(206 86) rotate(-20)" fill="none" stroke="#f6dca8" stroke-width="2">
+        <path d="M-22 0A22 5 0 0 1 22 0"/>
+        <circle r="13" fill="#e9b56a" stroke="none"/>
+        <path d="M-11 -4Q0 1 11 -4M-10 7Q0 11 10 7" stroke="#c98a45"/>
+        <path d="M-22 0A22 5 0 0 0 22 0"/>
+      </g>
       <path d="M90 170A82 82 0 0 0 230 170Q160 146 90 170Z" fill="#3d8fd6"/><path d="M104 172Q120 160 140 166Q138 180 118 186ZM168 164Q196 160 212 172Q198 188 178 182Z" fill="#62b07a"/>
       <circle cx="160" cy="128" r="87" fill="none" stroke="#2a3550" stroke-width="7"/><circle data-slot="ring" cx="160" cy="128" r="87" fill="none" stroke="url(#${id}ring)" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="${d.pct} 200" transform="rotate(-90 160 128)"/>
       </g>
