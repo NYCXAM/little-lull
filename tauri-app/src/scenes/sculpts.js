@@ -134,7 +134,8 @@ function rainWindow(id, d) {
       <g clip-path="url(#${id}in)">
         <rect x="56" y="30" width="208" height="180" fill="url(#${id}sky)"/>
         ${repeat(7, (i) => { const h = 34 + ((i * 29) % 40); return `<rect x="${58 + i * 30}" y="${210 - h}" width="26" height="${h}" fill="#2b3a4c"/>${repeat(4, (j) => `<rect x="${63 + i * 30 + (j % 2) * 10}" y="${216 - h + Math.floor(j / 2) * 13}" width="6" height="7" fill="#ffcf83" opacity="${(i + j) % 3 ? 0.75 : 0.15}"/>`)}`; })}
-        <g class="rainfall" opacity=".55">${repeat(44, (i) => `<path d="M${56 + ((i * 47) % 214)} ${-260 + ((i * 83) % 470)}l-2 13" stroke="#dcebf4" stroke-width="1.200"/>`)}</g>
+        <defs><path id="${id}shower" d="${repeat(96, i => { const y = -16 + Math.floor((i + i*i%29/29)*845/96); return `M${+(56 + (i*153+i*i%41)%248 - y*2/13).toFixed(1)} ${y}l-2 13`; })}" fill="none" stroke="#dcebf4" stroke-width="1.2"/></defs>
+        <g class="rainfall" style="--rain-x:-130px;--rain-y:845px;animation-duration:3.32s" opacity=".55"><use href="#${id}shower" x="130" y="-845"/><use href="#${id}shower"/></g>
         ${widgetGlass(makeKit(), id)}
       </g>
       <path d="M160 30V92M160 172V210M56 76H264" stroke="#a27b58" stroke-width="6"/>

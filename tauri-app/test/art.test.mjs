@@ -1,15 +1,25 @@
 // Everything that can be drawn, drawn once: no broken numbers, no missing or repeated ids.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { WORLDS, GALLERY, renderHeroWorld } from "../src/worlds.js";
 import { SCENES, PHASES, viewOf } from "../src/sky.js";
 import { renderSculpturalWidget } from "../src/widgets.js";
+
+const CSS = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+const MOVING = new Set([...CSS.matchAll(/^\.([\w-]+)[^{\n]*\{[^}]*\banimation(?:-name)?:/gm)].map((m) => m[1]));
 
 function check(svg, name) {
   assert.doesNotMatch(svg, /NaN|undefined|Infinity|\[object/, name);
   const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length, `${name}: repeated id`);
   for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(id), `${name}: ${id} is not defined`);
+  // What moves inside <defs> and is shown by <use> escapes the frame rate, the sleeping page and the switch for movement.
+  let depth = 0;
+  for (const [, shut, tag, attrs] of svg.matchAll(/<(\/?)(\w+)([^>]*)>/g)) {
+    if (tag === "defs") depth += shut ? -1 : 1;
+    else if (depth) for (const c of attrs.match(/class="([^"]*)"/)?.[1].split(" ") ?? []) assert.ok(!MOVING.has(c), `${name}: ${c} moves inside defs`);
+  }
 }
 
 test("12 themes, 21 scenes, every time of day", () => {
