@@ -13,8 +13,8 @@
   <link rel="canonical" href="https://little-lull.maxcai.dev/en/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-D-rn6xl7.js"></script>
-  <link rel="stylesheet" crossorigin href="../assets/page-DURkHBof.css">
+  <script type="module" crossorigin src="../assets/page-kO1i9rZJ.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-DAZ24Ohl.css">
 </head>
 <body>
   <nav>
@@ -48,11 +48,15 @@
     </div>
     <p class="lead">Pick one and this whole page changes with it. So does the app, where the light also follows sunrise and sunset where you are.</p>
     <div id="themes"></div>
+    <div class="listen-row">
+      <button id="listen" type="button" aria-pressed="false"><span></span><b></b></button>
+      <p>Hear the wheels of the night train or rain against the window. Pick a scene to listen. In the app, keep the sound on, play it only during breaks, or turn it off.</p>
+    </div>
   </section>
 
   <section id="how">
     <h2>It doesn’t just go off</h2>
-    <p class="lead">A break is due either way. What it does depends on whether you’re busy or have just stopped.</p>
+    <p class="lead">Still typing? The reminder waits up to three minutes for a pause. If Little Lull detects a meeting, it waits until the meeting ends.</p>
     <div id="stage" class="s0" aria-hidden="true">
       <div class="wall"></div>
       <div class="editor"><header><i></i><i></i><i></i><span>Weekly report.docx</span></header><p><span id="typed"></span><i class="caret"></i></p></div>
@@ -187,6 +191,8 @@
         <h2>See which hours wear you out</h2>
         <p class="lead">It counts how demanding your screen time was as well as how long. Stacked together, the hardest hour is easy to spot.</p>
         <p id="read" aria-live="polite"></p>
+        <p class="lead">Pair a week of screen time and breaks with your favorite view. Save the picture or copy it to share.</p>
+        <button type="button" id="weekly" aria-haspopup="dialog">Make a weekly picture (sample data)</button>
       </div>
       <div class="chart">
         <p class="key"><span><i></i>Screen time</span><span><i></i>Extra strain</span><small>Sample data</small></p>

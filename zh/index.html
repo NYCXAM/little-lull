@@ -13,8 +13,8 @@
   <link rel="canonical" href="https://little-lull.maxcai.dev/zh/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
   <link rel="alternate" hreflang="en" href="../en/" />
-  <script type="module" crossorigin src="../assets/page-D-rn6xl7.js"></script>
-  <link rel="stylesheet" crossorigin href="../assets/page-DURkHBof.css">
+  <script type="module" crossorigin src="../assets/page-kO1i9rZJ.js"></script>
+  <link rel="stylesheet" crossorigin href="../assets/page-DAZ24Ohl.css">
 </head>
 <body>
   <nav>
@@ -48,11 +48,15 @@
     </div>
     <p class="lead">点一张，整个网页跟着换。软件里也一样，天色还会跟着你那里的日出日落走。</p>
     <div id="themes"></div>
+    <div class="listen-row">
+      <button id="listen" type="button" aria-pressed="false"><span></span><b></b></button>
+      <p>夜行列车有车轮声，雨天窗边能听见雨。选一处，听听看。软件里可以一直播放、只在休息时播放，或关掉背景音。</p>
+    </div>
   </section>
 
   <section id="how">
     <h2>不是到点就响</h2>
-    <p class="lead">同样是该休息的时候，你在忙和你停下来，它的反应完全不同。</p>
+    <p class="lead">还在打字？提醒会等你停手，最多等 3 分钟。检测到你在开会，就等散会再提醒。</p>
     <div id="stage" class="s0" aria-hidden="true">
       <div class="wall"></div>
       <div class="editor"><header><i></i><i></i><i></i><span>周报.docx</span></header><p><span id="typed"></span><i class="caret"></i></p></div>
@@ -187,6 +191,8 @@
         <h2>看清一天里什么时候最累</h2>
         <p class="lead">不只记用了多久，也算多费眼。两段叠在一起，哪个钟头最累一眼就看得出。</p>
         <p id="read" aria-live="polite"></p>
+        <p class="lead">把一周的用眼和休息记录，配上喜欢的风景，存成图片或复制给朋友。</p>
+        <button type="button" id="weekly" aria-haspopup="dialog">试做本周小结图（示例数据）</button>
       </div>
       <div class="chart">
         <p class="key"><span><i></i>用眼时长</span><span><i></i>额外负担</span><small>示例数据</small></p>
