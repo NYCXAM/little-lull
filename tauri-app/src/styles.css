@@ -735,6 +735,8 @@ body[data-tone="dark"] .metric-box { border-color: var(--line); }
   opacity: 0.12;
   pointer-events: none;
 }
+/* Never higher than the footer: a wide window would leave only the foot of the drawing */
+.footer-ornament svg { width: 100%; max-height: 100%; }
 .proposal-left { display: flex; align-items: center; gap: 10px; }
 .proposal-name { font-size: 15px; font-weight: 700; }
 .footer-btns { display: flex; align-items: center; gap: 7px; }
@@ -1938,11 +1940,14 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 
 /* ---- Home layouts (设置 → 主页布局). "even" is the grid above. ---- */
 /* 赏景: the whole picture across the window, what matters most right under it, the rest further down */
-#view-main[data-layout="view"] { height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; grid-template-areas: "main main" "desk studio"; }
+#view-main[data-layout="view"] { height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "main main" "desk signals" "desk studio"; }
 #view-main[data-layout="view"] > .insight { display: none; }
 #view-main[data-layout="view"] #main-card { min-height: 460px; }
 #view-main[data-layout="view"] .hero-map { flex: none; aspect-ratio: 800 / 280; max-height: max(270px, 100vh - 316px); }
-#view-main[data-layout="view"] :is(.signals-grid, #cam-strip, .reason-box, .stats-strip, .load-legend, #btn-toggle-charts) { display: none; }
+#view-main[data-layout="view"] :is(#cam-strip, .reason-box, .stats-strip, .load-legend, #btn-toggle-charts) { display: none; }
+.signals-card { grid-area: signals; }
+#view-main:not([data-layout="view"]) .signals-card { display: none; }
+.signals-card .signals-grid { max-height: none; min-height: 116px; }
 #view-main[data-layout="view"] .card-body { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 6px 34px; align-items: center; }
 /* 均衡 fits the window. With the camera's readings or a banner there may be too much for a low one: the picture gives way
    first, then the readings scroll, and the buttons at the bottom stay in sight. */
@@ -1966,7 +1971,7 @@ body[data-shade=""][data-tone="light"][data-phase="night"]:not(.transparent-wind
 }
 @media (max-width: 1019px) {
   #view-main[data-layout] { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  #view-main[data-layout="view"] { grid-template-areas: "main" "desk" "studio"; }
+  #view-main[data-layout="view"] { grid-template-areas: "main" "desk" "signals" "studio"; }
   #view-main[data-layout="info"] { grid-template-areas: "main" "hours" "desk" "line" "studio"; }
 }
 /* 宽景: the landscape over the two wide columns, everything else still on one page. To-dos and the note share the room. */
