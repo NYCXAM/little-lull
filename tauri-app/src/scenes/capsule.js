@@ -6,13 +6,13 @@ function space(k, age = .5) {
   const { rnd, repeat, wrap } = k;
   const phase = Math.cos(age * Math.PI * 2);
   const moon = `<circle r="17" fill="#414464"/>
-    <path d="M0-17A17 17 0 0 ${+(age < .5)} 0 17A${Math.max(.1, Math.abs(17 * phase))} 17 0 0 ${+((phase > 0) === (age < .5))} 0-17Z" fill="#fff4d3"/>`;
+    <path d="M0-17A17 17 0 0 ${+(age < .5)} 0 17A${Math.max(.1, Math.abs(17 * phase))} 17 0 0 ${+((phase > 0) !== (age < .5))} 0-17Z" fill="#fff4d3"/>`;
   const cluster = (x, y, w, h, n) => repeat(n, (i) => {
     const dx = rnd(-w, w);
     return `<circle cx="${(x + dx).toFixed(1)}" cy="${(y - dx * .32 + rnd(-h, h)).toFixed(1)}" r="${i % 7 ? .45 : 1}" fill="#dce4ff" opacity="${rnd(.3, .9).toFixed(2)}"/>`;
   });
   return `<path fill="#0d142c" d="M0 0H800V280H0Z"/>
-    <path fill="#1b2141" d="M265 74Q366 72 445 32T607 0C565 45 521 39 455 72T265 118Z"/>
+    <path fill="#1b2141" d="M265 74Q366 72 445 32T607 0C565 45 521 39 455 72Q395 102 265 118Z"/>
     <path fill="#28294f" d="M265 98Q330 75 376 72T485 35L536 22Q488 51 433 65T358 87Z"/>
     <path fill="#34335a" d="M307 88Q350 73 376 76L412 66L371 82Z M443 57L477 41L501 36Z"/>
     ${cluster(409, 59, 119, 18, 75) + cluster(682, 89, 67, 17, 27) + cluster(393, 192, 65, 13, 19)}
