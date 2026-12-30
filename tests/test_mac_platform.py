@@ -508,6 +508,7 @@ class MediaUseTests(unittest.TestCase):
             apps.OWN_BUNDLE_ID,
             "com.adaptiveeyecare.EyeCareHelper",
             "com.adaptiveeyecare.other",
+            "com.apple.CoreSpeech",
             "com.apple.CoreSpeechD",
             *sorted(apps.SYSTEM_MIC_BUNDLES),
         ]

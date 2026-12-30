@@ -134,6 +134,7 @@ MAC_WORK_BUNDLES: frozenset[str] = frozenset({
 
 # System listeners for "Hey Siri", dictation and speech recognition; never count as a call.
 SYSTEM_MIC_BUNDLES: frozenset[str] = frozenset({
+    "com.apple.corespeech",
     "com.apple.corespeechd",
     "com.apple.siri",
     "com.apple.assistantd",

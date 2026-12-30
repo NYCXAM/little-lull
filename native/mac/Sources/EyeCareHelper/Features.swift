@@ -53,6 +53,130 @@ final class FeatureAnalyzer {
     static let patchH = 96
     static let centerSize = 64
 
+    // Precomputed 8-bit channel lookup tables for the SDR unrotated fast path (eliminates per-pixel float divides).
+    private static let rLumLUT: UnsafePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 256)
+        for i in 0..<256 { p[i] = (Float(i) / 255.0) * 0.2126 }
+        return UnsafePointer(p)
+    }()
+    private static let gLumLUT: UnsafePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 256)
+        for i in 0..<256 { p[i] = (Float(i) / 255.0) * 0.7152 }
+        return UnsafePointer(p)
+    }()
+    private static let bLumLUT: UnsafePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 256)
+        for i in 0..<256 { p[i] = (Float(i) / 255.0) * 0.0722 }
+        return UnsafePointer(p)
+    }()
+    private static let invByteLUT: UnsafePointer<Float> = {
+        let p = UnsafeMutablePointer<Float>.allocate(capacity: 256)
+        p[0] = 0.0
+        for i in 1..<256 { p[i] = 1.0 / Float(i) }
+        return UnsafePointer(p)
+    }()
+
+    private struct RowStats {
+        var sum: Float
+        var brightRow: Float
+        var satRow: Float
+        var tintRow: Float
+        var low: Float
+        var high: Float
+        var balance: Float
+        var wide: Float
+        var edges: Int32
+        var thin: Int32
+        var weak: Int32
+    }
+
+    @inline(__always)
+    private static func scanRowFast(
+        rowPtr: UnsafePointer<UInt8>,
+        rLum: UnsafePointer<Float>,
+        gLum: UnsafePointer<Float>,
+        bLum: UnsafePointer<Float>,
+        invByte: UnsafePointer<Float>,
+        inv255: Float
+    ) -> RowStats {
+        var p = rowPtr
+        let b0 = Int(p[0])
+        let g0 = Int(p[1])
+        let r0 = Int(p[2])
+        p = p.advanced(by: 4)
+        let v0 = rLum[r0] + gLum[g0] + bLum[b0]
+        let pk0 = r0 > g0 ? (r0 > b0 ? r0 : b0) : (g0 > b0 ? g0 : b0)
+        let mn0 = r0 < g0 ? (r0 < b0 ? r0 : b0) : (g0 < b0 ? g0 : b0)
+
+        var s0: Float = v0
+        var s1: Float = 0
+        var s2: Float = 0
+        var s3: Float = 0
+        var brightCount: Int32 = v0 >= 0.8 ? 1 : 0
+        var satRow: Float = Float(pk0 &- mn0) * invByte[pk0]
+        var tintInt: Int32 = Int32(r0 &- b0)
+        var low: Float = v0
+        var high: Float = v0
+        var prev: Float = v0
+        var edges: Int32 = 0
+        var thin: Int32 = 0
+        var lastEdge: Int32 = -10
+        var sign: Int32 = 0
+        var weak: Int32 = 0
+
+        var i = 1
+        while i < 128 {
+            let bU = Int(p[0])
+            let gU = Int(p[1])
+            let rU = Int(p[2])
+            p = p.advanced(by: 4)
+            let v = rLum[rU] + gLum[gU] + bLum[bU]
+            let pk = rU > gU ? (rU > bU ? rU : bU) : (gU > bU ? gU : bU)
+            let mn = rU < gU ? (rU < bU ? rU : bU) : (gU < bU ? gU : bU)
+            if i < 64 {
+                if i < 32 { s0 += v } else { s1 += v }
+            } else {
+                if i < 96 { s2 += v } else { s3 += v }
+            }
+            if v >= 0.8 { brightCount &+= 1 }
+            satRow += Float(pk &- mn) * invByte[pk]
+            tintInt &+= Int32(rU &- bU)
+            if v < low { low = v }
+            if v > high { high = v }
+            let diff = v - prev
+            let adiff = diff < 0 ? -diff : diff
+            if adiff > 0.045 {
+                if adiff > 0.16 {
+                    let dir: Int32 = diff > 0 ? 1 : -1
+                    if dir != sign && Int32(i) &- lastEdge <= 4 {
+                        thin &+= 1
+                    }
+                    lastEdge = Int32(i)
+                    sign = dir
+                    edges &+= 1
+                } else {
+                    weak &+= 1
+                }
+            }
+            prev = v
+            i &+= 1
+        }
+
+        return RowStats(
+            sum: (s0 + s1) + (s2 + s3),
+            brightRow: Float(brightCount),
+            satRow: satRow,
+            tintRow: Float(tintInt) * inv255,
+            low: low,
+            high: high,
+            balance: (s0 - s1) + (s2 - s3),
+            wide: (s0 + s1) - (s2 + s3),
+            edges: edges,
+            thin: thin,
+            weak: weak
+        )
+    }
+
     private static let machTimebase: mach_timebase_info_data_t = {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
@@ -180,6 +304,11 @@ final class FeatureAnalyzer {
         let spanW = Int(area.w) - cols
         let spanH = Int(area.h) - rows
 
+        let rLum = Self.rLumLUT
+        let gLum = Self.gLumLUT
+        let bLum = Self.bLumLUT
+        let invByte = Self.invByteLUT
+
         for x in 0..<nPatches {
             let px = x % Self.patchCols
             let py = x / Self.patchCols
@@ -223,40 +352,20 @@ final class FeatureAnalyzer {
 
                 if fastPath {
                     let rowPtr = base.advanced(by: (originY + y) * bytesPerRow + originX * 4)
-                    for i in 0..<cols {
-                        let off = i &* 4
-                        let b = Float(rowPtr[off]) * inv255
-                        let g = Float(rowPtr[off &+ 1]) * inv255
-                        let r = Float(rowPtr[off &+ 2]) * inv255
-
-                        let v = r * 0.2126 + g * 0.7152 + b * 0.0722
-                        let peak = r > g ? (r > b ? r : b) : (g > b ? g : b)
-                        let mn = r < g ? (r < b ? r : b) : (g < b ? g : b)
-                        sum += v
-                        if v >= 0.8 { brightRow += 1.0 }
-                        if ((i >> 5) & 1) == 0 { balance += v } else { balance -= v }
-                        if i < 64 { wide += v } else { wide -= v }
-                        satRow += (peak - mn) / (peak > 0.001 ? peak : 0.001)
-                        tintRow += r - b
-                        if v < low { low = v }
-                        if v > high { high = v }
-                        let diff = v - prev
-                        if i > 0 {
-                            let adiff = diff < 0 ? -diff : diff
-                            if adiff > 0.16 {
-                                let dir: Int32 = diff > 0 ? 1 : -1
-                                if dir != sign && Int32(i) - lastEdge <= 4 {
-                                    thin &+= 1
-                                }
-                                lastEdge = Int32(i)
-                                sign = dir
-                                edges &+= 1
-                            } else if adiff > 0.045 {
-                                weak &+= 1
-                            }
-                        }
-                        prev = v
-                    }
+                    let st = Self.scanRowFast(
+                        rowPtr: rowPtr, rLum: rLum, gLum: gLum, bLum: bLum, invByte: invByte, inv255: inv255
+                    )
+                    sum = st.sum
+                    brightRow = st.brightRow
+                    satRow = st.satRow
+                    tintRow = st.tintRow
+                    low = st.low
+                    high = st.high
+                    balance = st.balance
+                    wide = st.wide
+                    edges = st.edges
+                    thin = st.thin
+                    weak = st.weak
                 } else {
                     for i in 0..<cols {
                         let cx = originX + i
@@ -593,11 +702,14 @@ final class FeatureAnalyzer {
             var g: UInt32 = 0
             var r: UInt32 = 0
             for row in 0..<Self.patchH {
-                let p = base.advanced(by: (y + row) * bytesPerRow + x * 4)
-                for i in 0..<Self.patchW {
-                    b &+= UInt32(p[i &* 4])
-                    g &+= UInt32(p[i &* 4 &+ 1])
-                    r &+= UInt32(p[i &* 4 &+ 2])
+                var p = base.advanced(by: (y + row) * bytesPerRow + x * 4)
+                var i = 0
+                while i < Self.patchW {
+                    b &+= UInt32(p[0]) &+ UInt32(p[4]) &+ UInt32(p[8]) &+ UInt32(p[12])
+                    g &+= UInt32(p[1]) &+ UInt32(p[5]) &+ UInt32(p[9]) &+ UInt32(p[13])
+                    r &+= UInt32(p[2]) &+ UInt32(p[6]) &+ UInt32(p[10]) &+ UInt32(p[14])
+                    p = p.advanced(by: 16)
+                    i &+= 4
                 }
             }
             return (Double(r) * 0.2126 + Double(g) * 0.7152 + Double(b) * 0.0722) / pixels

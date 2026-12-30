@@ -17,8 +17,9 @@ final class DeviceProbe {
     private static let maxAgeSeconds: TimeInterval = 10.0
 
     private let ownPid: pid_t = getpid()
-    private let micQueue = DispatchQueue(label: "com.adaptiveeyecare.helper.mic", qos: .utility)
-    private let camQueue = DispatchQueue(label: "com.adaptiveeyecare.helper.camera", qos: .utility)
+    // Use .userInitiated so polling does not starve on saturated E-cores while remaining isolated from the 1 Hz main tick.
+    private let micQueue = DispatchQueue(label: "com.adaptiveeyecare.helper.mic", qos: .userInitiated)
+    private let camQueue = DispatchQueue(label: "com.adaptiveeyecare.helper.camera", qos: .userInitiated)
     private var micTimer: DispatchSourceTimer?
     private var camTimer: DispatchSourceTimer?
 
