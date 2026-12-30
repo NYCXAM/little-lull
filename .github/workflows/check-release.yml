@@ -1,0 +1,178 @@
+# Temporary: can main be released as 2.3? Not meant for main.
+name: Check the release
+on:
+  push:
+    branches: [claude/project-thread-18po4z]
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+jobs:
+  python:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: 01fd5ef298a70202d45d1b979b9400331ac20219}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: git log -1 --oneline
+      - run: cmd /c native\build.cmd
+      - run: npm ci
+        working-directory: tauri-app
+      - run: npm run build
+        working-directory: tauri-app
+      - run: python -m unittest discover -s tests -t .
+        if: always()
+
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: 01fd5ef298a70202d45d1b979b9400331ac20219}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: git log -1 --oneline
+      - run: cmd /c native\build.cmd
+      - run: npm ci
+        working-directory: tauri-app
+      - run: npm run build
+        working-directory: tauri-app
+      - name: Interface tests, with motion on
+        if: always()
+        working-directory: tauri-app
+        run: |
+          (Get-Content test/browser.mjs -Raw).Replace('"--headless=new",', '"--headless=new", "--force-prefers-no-reduced-motion",') | Set-Content test/browser.mjs -NoNewline
+          npm test
+
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: v2.2.0, path: old}
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: 01fd5ef298a70202d45d1b979b9400331ac20219, path: new}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - name: Build 2.2.0 and main with the same trial key
+        run: |
+          python old/tools/installer/build.py --test
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force new/local/installer/test | Out-Null
+          Copy-Item old/local/installer/test/update.key* new/local/installer/test/
+          python new/tools/installer/build.py --test
+          if ($LASTEXITCODE) { exit 1 }
+      - name: 2.2.0 updates itself to main
+        run: |
+          $out = "new/local/installer/test/out"
+          Remove-Item $out/*-setup.exe, $out/latest.json
+          Copy-Item old/local/installer/test/out/* $out/
+          Get-ChildItem $out, new/local/installer/test-next/out | Select-Object Name, Length
+          @'
+          import json, sys
+          for f in sys.argv[1:]:
+              d = json.load(open(f, encoding="utf-8")); w = d["platforms"]["windows-x86_64"]
+              d["platforms"]["darwin-aarch64"] = dict(url=w["url"].replace("_x64-setup.exe", "_arm64.app.tar.gz"), signature=w["signature"])
+              json.dump(d, open(f, "w", encoding="utf-8"), indent=2); print(f, list(d["platforms"]))
+          '@ | Set-Content mac.py
+          python mac.py $out/latest.json new/local/installer/test-next/out/latest.json
+          node new/tools/installer/check.mjs
+
+  fresh:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: 01fd5ef298a70202d45d1b979b9400331ac20219}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: python tools/installer/build.py --test
+      - run: node tools/installer/check.mjs
+
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false, ref: 01fd5ef298a70202d45d1b979b9400331ac20219}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - name: A release build called 2.3.0, signed with a throwaway key
+        run: |
+          npm ci --prefix tauri-app
+          node tauri-app/node_modules/@tauri-apps/cli/tauri.js signer generate --ci -w $env:RUNNER_TEMP/k.key
+          $env:LITTLE_LULL_KEY = "$env:RUNNER_TEMP/k.key"
+          python tools/installer/build.py
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content local/installer/release/out/latest.json
+      - name: The published 2.2.0, then the new one over it
+        run: |
+          $app = "$env:LOCALAPPDATA\歇一会"; $exe = "$app\adaptive-eye-care.exe"; $data = "$env:LOCALAPPDATA\AdaptiveEyeCare"
+          Invoke-WebRequest https://github.com/NYCXAM/little-lull/releases/download/v2.2.0/Little-Lull_2.2.0_x64-setup.exe -OutFile old.exe
+          Start-Process ./old.exe /S -Wait
+          "installed $((Get-Item $exe).VersionInfo.FileVersion)"
+          Start-Process $exe
+          foreach ($i in 1..90) { if (Test-Path $data\totals.json) { break }; Start-Sleep 1 }
+          Start-Sleep 3
+          Get-ChildItem $data | Select-Object Name, Length
+          Get-Process | Where-Object { $_.Path -like "$app\*" } | Select-Object Name, Id
+          Test-Path $data\preferences.json
+          $before = Get-FileHash $data\*.json | Select-Object Hash, Path
+          $before
+          $setup = (Get-ChildItem local/installer/release/out/*-setup.exe).FullName
+          $p = Start-Process $setup '/S /UPDATE /R /ARGS --updated' -PassThru; "installer ended $($p.WaitForExit(120000)) code $($p.ExitCode)"; Start-Sleep 15
+          "installed $((Get-Item $exe).VersionInfo.FileVersion)"
+          Get-Process | Where-Object { $_.Path -like "$app\*" } | Select-Object Name, Id
+          Get-FileHash $data\*.json | Select-Object Hash, Path
+          Get-Content $data\totals.json -Raw | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          Get-ChildItem $data | Select-Object Name, Length
+          Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\歇一会" | Select-Object DisplayVersion, InstallLocation
+      - name: The same files in the zip and in the installed folder, the camera's among them
+        run: |
+          @'
+          import hashlib, http.client, json, os, pathlib, subprocess, sys, zipfile
+          root = pathlib.Path.cwd()
+          z = zipfile.ZipFile(next((root / "local/installer/release/out").glob("*-portable.zip")))
+          zipped = {i.filename.split("/", 1)[1]: z.read(i) for i in z.infolist()}
+          app = pathlib.Path(os.environ["LOCALAPPDATA"]) / "歇一会"
+          there = {f.relative_to(app).as_posix(): f.read_bytes() for f in app.rglob("*") if f.is_file()}
+          print(len(zipped), "files in the zip,", len(there), "installed")
+          print("only in the zip", sorted(set(zipped) - set(there)))
+          print("only installed", sorted(set(there) - set(zipped)))
+          for n in sorted(set(zipped) & set(there)):
+              a, b = zipped[n], there[n]
+              if a != b: print("differs", n, len(a), len(b), sum(x != y for x, y in zip(a, b)), "bytes")
+          for where, files in (("zip", zipped), ("installed", there)):
+              exe = files["adaptive-eye-care.exe"]
+              for name in ("/eye.html", "/eye-worker.js", "/assets/eye-core-", "/assets/eye-", "/assets/vision_bundle-", "/face/face_landmarker.task", "/face/efficientdet_lite0.tflite", "/face/wasm/vision_wasm_internal.wasm", "/face/wasm/vision_wasm_internal.js", "/sounds/", "/assets/rain-", "/assets/zither-"):
+                  print(where, name, name.encode() in exe)
+              print(where, "bridge.py as in the repository", files["eyecare/bridge.py"] == (root / "eyecare/bridge.py").read_bytes(), b"HTTP/1.1" in files["eyecare/bridge.py"])
+          missing = [f.as_posix() for f in pathlib.Path("eyecare").rglob("*.py") if f.as_posix() not in zipped]
+          print("backend files missing from the zip", missing)
+          '@ | Set-Content look.py
+          python look.py
+      - name: The Mac entry goes into latest.json on Windows too (a made-up package)
+        run: |
+          @'
+          import io, plistlib, tarfile
+          data = plistlib.dumps(dict(CFBundleShortVersionString="2.3.0", CFBundleIdentifier="com.adaptiveeyecare.assistant"))
+          with tarfile.open("Little-Lull_2.3.0_arm64.app.tar.gz", "w:gz") as t:
+              i = tarfile.TarInfo("歇一会.app/Contents/Info.plist"); i.size = len(data); t.addfile(i, io.BytesIO(data))
+          '@ | Set-Content made-up.py
+          python made-up.py
+          $env:LITTLE_LULL_KEY = "$env:RUNNER_TEMP/k.key"
+          python tools/mac/add_to_release.py Little-Lull_2.3.0_arm64.app.tar.gz local/installer/release/out/latest.json
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content local/installer/release/out/latest.json
