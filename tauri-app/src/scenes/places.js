@@ -1,39 +1,10 @@
 /** Rainy window, snowy hot spring, Kyoto garden and space capsule. */
 
+import { rain } from "./rainy.js";
 import { capsule } from "./capsule.js";
 import { sceneDetails } from "./details.js";
 import { garden } from "./studio.js";
 import { detailedTrees } from "./trees.js";
-
-function rain(k) {
-  const { path, line, repeat, rnd, rect, circle, oval, wrap } = k;
-  // Outside: a street seen through wet glass
-  const [top, low] = { dawn: ["#7f93a8", "#d8c3bb"], day: ["#8fa3ae", "#c7d2d2"], dusk: ["#4b4f73", "#c78a78"], night: ["#121b31", "#37475f"] }[k.phase];
-  const on = Math.max(0.35, k.lamp);
-  let a = `<rect width="800" height="280" fill="${k.grad([top, low], { lit: true })}"/>`;
-  a += repeat(16, (i) => { const x = 250 + i * 36, h = rnd(50, 128); return rect(x, 206 - h, rnd(28, 46), h, i % 2 ? "#5e7082" : "#71828f", 'opacity=".55"'); });
-  a += repeat(12, (i) => { const x = 262 + i * 47, h = rnd(40, 92), w = rnd(38, 54); return rect(x, 212 - h, w, h, i % 2 ? "#4a5a6a" : "#586875", 'opacity=".85"') + repeat(Math.floor(h / 15), (r) => repeat(3, (c) => (rnd() < 0.55 ? `<rect x="${(x + 6 + c * (w / 3.2)).toFixed(1)}" y="${(218 - h + r * 14).toFixed(1)}" width="7" height="8" rx="1" fill="#ffcf83" opacity="${(on * rnd(0.4, 0.9)).toFixed(2)}" ${rnd() < 0.12 ? 'class="winlight"' : ""}/>` : ""))); });
-  a += path("M240 212H800V250H240Z", "#3f4b55") + repeat(9, (i) => k.glitter(290 + i * 60, 214, 9, ["#ffc56e", "#ff8f6b", "#8fd0ff"][i % 3], 7, 0.45 * on + 0.1));
-  // Street lamps, a tram, umbrellas
-  a += [340, 500, 690].map((x) => line(`M${x} 214V148q0 -9 11 -9`, "#2d3740", 2.4) + k.lit(x + 12, 142, 30, "#ffd58c", on * 0.8) + `<circle cx="${x + 12}" cy="142" r="3.400" fill="#ffe7b3"/>`).join("");
-  a += `<g class="tram">${wrap(0, 214, rect(0, -31, 92, 25, "#b5493c", 'rx="6"') + rect(0, -14, 92, 4, "#e9dcc4") + repeat(5, (i) => `<rect x="${6 + i * 17}" y="-27" width="13" height="11" rx="2" fill="#ffe0a0" opacity="${0.55 + on * 0.45}"/>`) + circle(18, -4, 5, "#262d33") + circle(74, -4, 5, "#262d33") + line("M46 -31L38 -46H54Z", "#2d3740", 1.2))}</g>`;
-  a += [[424, "#d9a441"], [448, "#5f8fc0"], [596, "#c9566a"], [742, "#6aa483"]].map(([x, c], i) => k.person(x, 224, 1.1, "#38444e") + wrap(x, 201, path("M-14 4Q-9 -9 0 -9T14 4Q7 1 0 2T-14 4Z", c), 1 + (i % 2) * 0.12)).join("");
-  a += `<g class="rainfall" opacity=".5">${repeat(2, (j) => repeat(56, () => { const x = rnd(230, 830), y = rnd(-280, 0) + j * 280; return `<path d="M${x.toFixed(0)} ${y.toFixed(0)}l-3 ${rnd(9, 17).toFixed(0)}" stroke="#e6f1f7" stroke-width="1"/>`; }))}</g>`;
-  // Drops on the pane; a few run down
-  a += repeat(70, () => { const x = rnd(262, 790), y = rnd(8, 214), r = rnd(0.9, 3.4); return `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${r.toFixed(1)}" ry="${(r * 1.2).toFixed(1)}" fill="#dfeef5" opacity=".34"/><circle cx="${(x - r * 0.3).toFixed(1)}" cy="${(y - r * 0.4).toFixed(1)}" r="${(r * 0.32).toFixed(1)}" fill="#fff" opacity=".85"/>`; });
-  a += repeat(9, (i) => `<g transform="translate(${290 + i * 58} 0)"><g class="trickle" style="animation-delay:-${(i * 1.9).toFixed(1)}s;animation-duration:${8 + (i % 4) * 2.500}s"><path d="M0 0V-44" stroke="#eaf5fa" stroke-width="1.400" opacity=".35"/><ellipse rx="2.600" ry="3.600" fill="#eef8fc" opacity=".8"/></g></g>`);
-  // Room: frame, curtain, sill
-  const wood = "#5d4534", edge = "#7c5f48";
-  a += rect(0, 0, 262, 280, "#3a332f") + rect(0, 0, 800, 9, wood) + rect(254, 0, 11, 226, wood) + rect(263, 0, 2, 222, edge) + rect(524, 0, 9, 222, wood) + rect(533, 0, 2, 222, edge) + rect(254, 88, 546, 6, wood) + rect(254, 94, 546, 1.500, edge);
-  a += path("M170 0H262Q246 60 254 130T246 224H150Z", "#8d9a94") + repeat(4, (i) => line(`M${184 + i * 20} 0Q${170 + i * 20} 110 ${168 + i * 21} 222`, "#76837d", 2.4)) + path("M800 0H748Q768 60 760 120T772 224H800Z", "#8d9a94") + line("M778 0Q790 110 784 222", "#76837d", 2.4);
-  a += rect(0, 220, 800, 60, "#6e523d") + rect(0, 220, 800, 5, "#a07d5e") + line("M0 250H800", "#5d4433", 1);
-  // On the sill: books, plant, mug, candle
-  a += wrap(302, 222, rect(-34, -9, 68, 9, "#3f6474") + rect(-30, -18, 62, 9, "#b96a4b") + rect(-32, -26, 58, 8, "#d8c393") + rect(-34, -7, 68, 1.500, "#e8dcc4") + rect(-30, -16, 62, 1.500, "#f0e2c8"));
-  a += wrap(536, 222, path("M-19 -27H19L14 2H-14Z", "#d8d2c4") + rect(-21, -31, 42, 6, "#ebe6da") + repeat(9, (i) => { const t = -66 + i * 16.500; return `<g transform="rotate(${t} 0 -28)">${path(`M0 -28Q-9 -50 0 ${-68 - (i % 3) * 10}Q9 -50 0 -28Z`, i % 2 ? "#4f7a5c" : "#6a9670")}${line(`M0 -30V${-60 - (i % 3) * 9}`, "#8fb58c", 0.8)}</g>`; }));
-  a += (k.dark ? k.lit(444, 196, 74, "#ffb45e", 0.55 * on) : "") + wrap(444, 222, rect(-9, -19, 18, 19, "#efe6d2", 'rx="2"') + line("M0 -19V-23", "#3a332f", 1.2) + `<g class="flame"><path d="M0 -36Q-5 -27 0 -23Q5 -27 0 -36Z" fill="#ffd27a"/></g>`);
-  a += wrap(612, 222, circle(20, -13, 8, "none", `stroke="${k.tone("#d9e0dd")}" stroke-width="4"`) + path("M-16 -28H18Q18 0 8 0H-6Q-16 0 -16 -28Z", "#d9e0dd") + oval(1, -28, 17, 4, "#c2cbc7") + oval(1, -27.500, 14, 2.800, "#6b4630") + path("M-10 -16q5 -6 10 0q5 6 10 0", "none", `stroke="${k.tone("#6f8f9a")}" stroke-width="2"`) + `<g class="puffs"><path class="steam" d="M-4 -33q-6 -7 0 -14t0 -12M7 -33q-5 -6 0 -12" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" opacity=".7"/></g>`);
-  return a;
-}
 
 function onsen(k, { x }) {
   const { path, line, repeat, rnd, rect, circle, oval, wrap } = k;
@@ -89,7 +60,7 @@ const wooded = (draw) => (k, env) => {
 };
 
 export const PLACES = [
-  { id: "rain", name: "雨天窗边", at: "dusk", draw: (k) => rain(k) + sceneDetails(6) },
+  { id: "rain", name: "雨天窗边", at: "dusk", draw: rain },
   { id: "onsen", name: "雪山温泉", at: "night", draw: wooded((k, env) => onsen(k, env) + sceneDetails(7)) },
   { id: "kyoto", name: "京都庭院", at: "day", season: "autumn", draw: wooded((k, env) => kyoto(k, env) + sceneDetails(8) + garden(k)) },
   { id: "capsule", name: "太空舱", at: "day", draw: capsule },
