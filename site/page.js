@@ -12,7 +12,7 @@ import { mountPet } from "../tauri-app/src/pet.js";
 import { pairColors } from "../tauri-app/src/palette.js";
 import { PHASES, SCENES } from "../tauri-app/src/sky.js";
 import { limitFrames } from "../tauri-app/src/frames.js";
-import { playCueMelody, playNav, playOpen, playThemeWarp, wireTouch } from "../tauri-app/src/audio.js";
+import { playAmbience, stopAmbience, playCueMelody, playNav, playOpen, playThemeWarp, wireTouch } from "../tauri-app/src/audio.js";
 import { startStory } from "./story.js";
 import { VOICE, startPlay } from "./play.js";
 import { startInside } from "./inside.js";
@@ -82,6 +82,39 @@ function draw() {
   followers.forEach((f) => f(now.theme));
 }
 
+// Only a deliberate click starts sound. Changing scenery or leaving the tab ends it.
+let previewTimer;
+const listen = $("listen");
+function previewLabel(active) {
+  listen.setAttribute("aria-pressed", String(active));
+  listen.querySelector("b").textContent = (active ? words.stop : words.listen) + " · " + t(WORLDS[now.theme].name);
+}
+function quiet() {
+  if (previewTimer) stopAmbience();
+  clearTimeout(previewTimer);
+  previewTimer = null;
+  previewLabel(false);
+}
+listen.addEventListener("click", () => {
+  if (previewTimer) return quiet();
+  playAmbience(now.theme, { volume: 70 }, 15, { night: now.phase === "night", force: true });
+  previewLabel(true);
+  previewTimer = setTimeout(quiet, 15000);
+});
+previewLabel(false);
+document.addEventListener("visibilitychange", () => { if (document.hidden) quiet(); });
+window.addEventListener("pagehide", quiet);
+$("weekly").addEventListener("click", async () => {
+  quiet();
+  const [{ openWeek }, { fetchState }] = await Promise.all([import("../tauri-app/src/week.js"), import("../tauri-app/src/api.js")]);
+  const demo = await fetchState();
+  openWeek({ ...demo, desk: { ...demo.desk, theme: now.theme, vista: SCENES[now.theme][now.scene].id, vista_phase: now.phase } });
+  const dialog = document.querySelector(".week-view");
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-label", words.picture);
+  dialog.querySelector("h3").textContent = words.picture;
+});
+
 let turn = 0;
 let rolled = -Infinity; // when the page last moved
 const settled = async (mine) => {
@@ -97,6 +130,7 @@ const settled = async (mine) => {
 async function change(what, ev) {
   const mine = ++turn;
   Object.assign(now, what);
+  quiet();
   draw();
   if (calm) return clear(live());
   const from = ev.target.closest("button").getBoundingClientRect();
@@ -139,7 +173,7 @@ $("places").addEventListener("click", (ev) => {
     playNav(now.theme, hours.indexOf(b.dataset.hour) - hours.indexOf(now.phase) || 1);
     change({ phase: b.dataset.hour }, ev);
   } else if (b.dataset.world) go(b, ev);
-  else {
+  else if (b.id === "next") {
     playOpen(now.theme);
     change({ scene: (now.scene + 1) % SCENES[now.theme].length }, ev);
   }

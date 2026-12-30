@@ -74,6 +74,10 @@ export function page(lang) {
     </div>
     <p class="lead">${w.themesLead}</p>
     <div id="themes"></div>
+    <div class="listen-row">
+      <button id="listen" type="button" aria-pressed="false"><span></span><b></b></button>
+      <p>${w.surround}</p>
+    </div>
   </section>
 
   <section id="how">
@@ -173,6 +177,8 @@ export function page(lang) {
         <h2>${w.dayTitle}</h2>
         <p class="lead">${w.dayLead}</p>
         <p id="read" aria-live="polite"></p>
+        <p class="lead">${w.weekNote}</p>
+        <button type="button" id="weekly" aria-haspopup="dialog">${w.picture}</button>
       </div>
       <div class="chart">
         <p class="key"><span><i></i>${w.use}</span><span><i></i>${w.extra}</span><small>${w.sample}</small></p>

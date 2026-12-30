@@ -69,8 +69,21 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 #next { text-decoration: underline; text-underline-offset: 4px; }
 #themes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-top: 30px; }
 #themes button { position: relative; aspect-ratio: 5 / 4; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: #c9d6d6; cursor: pointer; box-shadow: 0 10px 24px -10px rgb(60 40 30 / 0.45); transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.35s; }
-#themes button:nth-child(1) { grid-column: span 2; aspect-ratio: auto; }
+
 #themes i { position: absolute; inset: 0; background-size: cover; transition: transform 0.7s; }
+.listen-row { display: flex; align-items: center; gap: 16px 26px; flex-wrap: wrap; margin-top: 28px; }
+.listen-row p { flex: 1 1 390px; color: var(--soft); font-size: 16px; }
+#listen, #weekly { border: 0; border-radius: 28px; padding: 13px 21px; font-weight: 700; cursor: pointer; }
+#listen { display: inline-flex; align-items: center; gap: 12px; background: var(--deep); color: white; }
+#listen span { width: 12px; height: 14px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#listen[aria-pressed=true] span { clip-path: inset(1px 0); }
+#weekly { margin-top: 18px; background: #dbf1dc; color: #143937; }
+#weekly:hover, #listen:hover { filter: brightness(1.1); }
+@media (max-width: 760px) {
+  body .week-view { flex-direction: column; gap: 16px; padding: 46px 14px 18px; overflow-y: auto; justify-content: flex-start; }
+  body .week-view canvas { flex: none; height: min(50dvh, 100vw); }
+  body .week-side { max-width: 100%; width: 340px; }
+}
 #themes button:hover { transform: translateY(-6px); }
 #themes button:hover i { transform: scale(1.09); }
 #themes b { position: absolute; inset: auto 0 0; padding: 28px 12px 9px; text-align: left; font-size: 15px; line-height: 1.3; color: #fff; background: linear-gradient(transparent, rgb(8 14 20 / 0.78)); }
@@ -347,9 +360,9 @@ h1 { font-size: clamp(46px, 7.4vw, 108px); line-height: 1.08; font-weight: 800; 
 #sat { flex: 0 1 380px; height: 44px; accent-color: var(--light); cursor: pointer; }
 #nap { min-height: 44px; padding: 8px 22px; border: 0; border-radius: 99px; background: var(--light); color: #14202a; font-weight: 700; cursor: pointer; }
 #mood { font-size: 19px; }
-#hill { position: relative; display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 4px; margin-top: 30px; padding: 90px 0 76px; }
+#hill { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; margin-top: 30px; padding: 90px 0 76px; }
 #hill::before { content: ""; position: absolute; z-index: 0; left: 50%; bottom: -1100px; width: 2600px; height: 1310px; margin-left: -1300px; border-radius: 50%; background: linear-gradient(#3f6b57, #1e3a43 9%, #10182f 15.5%); }
-#hill button { display: block; min-width: 0; white-space: normal; --d: calc((var(--i) - 5) * (var(--i) - 5)); position: relative; z-index: 1; padding: 0; border: 0; background: none; cursor: pointer; text-align: center; transform: translateY(calc(var(--d) * 2.5px - 28px)); transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.5); }
+#hill button { display: block; min-width: 0; white-space: normal; --d: calc((var(--i) - 5.5) * (var(--i) - 5.5)); position: relative; z-index: 1; padding: 0; border: 0; background: none; cursor: pointer; text-align: center; transform: translateY(calc(var(--d) * 2.5px - 28px)); transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.5); }
 #hill button:hover { transform: translateY(calc(var(--d) * 2.5px - 38px)); }
 #hill span { position: relative; display: block; aspect-ratio: 110 / 96; margin-inline: 2px; filter: drop-shadow(0 6px 6px rgb(0 0 0 / 0.35)); }
 #hill b { display: block; margin-top: 12px; font-size: 14.5px; line-height: 1.3; }
@@ -483,7 +496,7 @@ footer .nap { width: 150px; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.5)); }
   .words p { font-size: 17px; }
   #themes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   #stage { aspect-ratio: 1 / 1.14; border-radius: 18px; }
-  #themes button:nth-child(1) { aspect-ratio: 5 / 2; }
+
   .editor { width: 90%; height: 27%; top: 30.5%; }
   .pulse { left: 5%; right: 5%; top: 4%; width: auto; padding: 8px 14px; }
   #beats { height: 34px; }

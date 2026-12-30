@@ -166,6 +166,25 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     assert.equal(most, 1);
   });
 
+  await t.test("the twelfth theme has a sound preview and a shareable week on mobile", async () => {
+    const page = await browser.page(390, 850);
+    await page.open("en/?theme=11");
+    await sleep(450);
+    assert.deepEqual(await page.run('["themes", "hill"].map(id => document.getElementById(id).children.length)'), [12, 12]);
+    const pressed = 'document.getElementById("listen").getAttribute("aria-pressed")';
+    assert.equal(await page.run(pressed), "false");
+    await page.run('document.getElementById("listen").click()');
+    assert.equal(await page.run(pressed), "true");
+    await page.run(`document.querySelector('#themes [data-world="6"]').click()`);
+    assert.equal(await page.run(pressed), "false");
+    await sleep(750);
+    await page.run('document.getElementById("weekly").click()');
+    const ready = '!!document.querySelector(".week-view [data-save]:enabled")';
+    for (let i = 0; i < 40 && !await page.run(ready); i++) await sleep(150);
+    assert.equal(await page.run(ready), true);
+    assert.deepEqual(page.errors, []);
+  });
+
   await t.test("the first screen leads to the newest release, in both languages", async () => {
     for (const [lang, width, height] of [["zh", 1440, 860], ["en", 1440, 860], ["zh", 390, 660], ["en", 390, 660]]) {
       const page = await browser.page(width, height);
