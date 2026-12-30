@@ -52,6 +52,8 @@ const POM_REMIND_HELP = {
   never: "只在番茄钟休息时提醒",
 };
 
+const AMBIENCE = [["always", "一直"], ["rest", "休息时"], ["off", "不播放"]];
+
 const PLAIN_DOM = {
   near: "小字阅读",
   glare: "画面偏亮",
@@ -743,8 +745,6 @@ function wireStaticEvents() {
       dispatch("complete_rest");
     } else if (ev.target.closest("[data-ract='interrupt']")) {
       dispatch("interrupt_rest");
-    } else if (ev.target.closest("[data-ract='sound']")) {
-      dispatch("save_config", { config: { rest_sound: !ui.state?.live.rest?.ambience } });
     } else if (ev.target.closest("[data-ract='stop']")) {
       playSnap(ui.state?.desk?.theme || 0);
       dispatch("desk_pom_reset");
@@ -960,7 +960,6 @@ function updateMainBody(state) {
     // The buttons stay the same ones from second to second, or a click between two of them would be lost
     const { milestone } = live.rest;
     const { minutes } = state.desk;
-    const ambience = state.desk.sound === false || !left || !SCAPES[theme] ? null : live.rest.ambience;
     const [go, stop] = pom ? [[milestone ? "开始专注" : "跳过休息，开始专注", "complete"], ["结束番茄钟", "stop"]] : [[milestone ? "结束休息" : "提前结束", "complete"], ["中断", "interrupt"]];
     setHTML(document.getElementById("rest-body"), `
       ${petOn ? "" : `<div class="rest-orb"><span style="font-size:32px;">${activityIcon(live.rest.activity)}</span></div>`}
@@ -968,12 +967,11 @@ function updateMainBody(state) {
       <div class="rest-clock"></div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
-      ${ambience ? `<div style="font-size:12px;opacity:0.84;">不用看着倒计时，结束时会响一声</div>` : ""}
+      ${live.ambience && left && state.desk.sound !== false ? `<div style="font-size:12px;opacity:0.84;">不用看着倒计时，结束时会响一声</div>` : ""}
       <div class="rest-note" style="font-size:12px;opacity:0.7;"></div>
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="${go[1]}">${go[0]}</button>
         <button class="btn-ghost" data-ract="${stop[1]}">${stop[0]}</button>
-        ${ambience == null ? "" : `<button class="btn-ghost" data-ract="sound">${ambience ? "关掉背景音" : "放背景音"}</button>`}
       </div>`);
     setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
     setText(document.querySelector("#rest-body .rest-note"), pom
@@ -1751,10 +1749,12 @@ function renderSettingsView(state) {
             </div>
           </div>
           <div class="form-row" data-needs="sound">
-            <div><div>休息时放背景音</div><div class="scene-sub">${SCAPES[curTheme] ? `当前是「${SCAPES[curTheme].name}」。关掉后，提示音和按键音照常` : "当前主题还没有背景音"}</div></div>
+            <div><div>背景音</div><div class="scene-sub">当前是「${SCAPES[curTheme].name}」。选「一直」时，锁屏、开会和 10 分钟没操作时会停。提示音和按键音不受影响</div></div>
             <div style="display:flex;gap:10px;align-items:center;">
               <button type="button" class="btn-ghost" id="btn-test-scape" style="padding:5px 9px;font-size:12px;">试听</button>
-              <input type="checkbox" id="cfg-rest_sound" aria-label="休息时放背景音" ${c.rest_sound !== false ? "checked" : ""} />
+              <select id="cfg-rest_sound" aria-label="背景音">
+                ${AMBIENCE.map(([v, name]) => `<option value="${v}" ${c.rest_sound === v ? "selected" : ""}>${name}</option>`).join("")}
+              </select>
             </div>
           </div>
           <div data-needs="sound">
@@ -2127,14 +2127,14 @@ function settingsOnPage() {
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
   const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "meeting_quiet", "hourly_adapt",
-    "ml_assist", "sound", "rest_sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
+    "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const out = {};
   for (const k of checks) {
     if (k === "startup" && isMac(ui.state)) continue;
     const f = el(k);
     if (f) out[k] = f.checked;
   }
-  for (const k of ["strategy", "pom_remind", "zone", "backlight", "dim_by", "widget_fullscreen"]) {
+  for (const k of ["strategy", "pom_remind", "rest_sound", "zone", "backlight", "dim_by", "widget_fullscreen"]) {
     const f = el(k);
     if (f) out[k] = f.value;
   }
@@ -2301,10 +2301,11 @@ function applyState(state) {
     if (state.last_toast.sound && state.config?.sound !== false) playCueMelody(state.config, state.last_toast.sound);
   }
 
-  const { rest } = state.live;
-  if (rest?.ambience && rest.left > 0 && soundOn) {
+  // Without an end in sight it is asked for a little at a time, so that it still stops when the background process does.
+  const playFor = state.config.rest_sound === "always" ? 30 : state.live.rest?.left || 0;
+  if (state.live.ambience && playFor > 0 && soundOn) {
     ui.ambience = true;
-    playAmbience(theme, state.config, rest.left, { night: viewOf(state).phase === "night" });
+    playAmbience(theme, state.config, playFor, { night: viewOf(state).phase === "night" });
   } else if (ui.ambience) {
     ui.ambience = false;
     stopAmbience();

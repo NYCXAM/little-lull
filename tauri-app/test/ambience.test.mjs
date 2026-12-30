@@ -155,3 +155,16 @@ test("another theme takes over, and muting ends it", async () => {
   playAmbience(6, config, 26);
   assert.deepEqual(ac.playing(now + 1), []);
 });
+
+test("without an end in sight it plays on, still as one sound, and stops when nobody asks any more", async () => {
+  const from = ac.currentTime;
+  await rest(1, 30);
+  const beds = ac.sources.filter((s) => s.loop).length;
+  for (let i = 0; i < 300; i++, ac.currentTime++) {
+    playAmbience(0, config, 30);
+    await turn();
+    assert.ok(ac.playing(ac.currentTime + 9).filter((s) => s.loop).length === beds, `${i}`);
+  }
+  assert.equal(ac.sources.filter((s) => s.loop).length, beds);
+  assert.deepEqual(ac.playing(from + 301 + 33), []);
+});

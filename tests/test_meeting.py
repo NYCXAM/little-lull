@@ -112,6 +112,15 @@ class InMeeting(unittest.TestCase):
             self.assertTrue(self.use(120), use)
             self.assertEqual(self.b.media_use.called, not off)
 
+    def test_the_background_sound_stops_even_if_the_reminders_go_on(self):
+        self.c.live.c.update(meeting_quiet=False, rest_sound="always")
+        self.use(5)
+        self.assertTrue(self.c.ambience(self.now))
+        self.b.media_use.return_value = MediaUse(True, None, ("zoom.exe",))
+        self.assertTrue(self.use(120))
+        self.assertFalse(self.c.ambience(self.now))
+        self.assertIsNone(self.c.state_snapshot()["live"]["meeting"])
+
     def test_a_failure_leaves_the_reminders(self):
         self.b.media_use.side_effect = OSError
         self.assertTrue(self.use(120))

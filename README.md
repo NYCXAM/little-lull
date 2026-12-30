@@ -41,7 +41,7 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 
 **Themes and desktop companions**
 - Twelve themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
-- During a break you can close your eyes and listen: rain on the window, waves, a stream, each theme has its own, and you can turn it off without losing the other sounds. A sound tells you when the break is over. Some of it is made by code while it plays, the rest was made with OpenAI Sound.
+- During a break you can close your eyes and listen: rain on the window, waves, a stream, each theme has its own, and you can also let it play all the time, or turn it off without losing the other sounds. A sound tells you when the break is over. Some of it is made by code while it plays, the rest was made with OpenAI Sound.
 - The desktop widget shows the time left. Hang other cards below it: focus timer, to-do list, notes, live readings, today's totals.
 - Five layouts for the home page, from a full-window landscape to all the numbers at once.
 
