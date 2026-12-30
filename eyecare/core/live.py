@@ -379,7 +379,7 @@ class Live:
             return False
         threshold=self.c["away_reset_s"]
         long_gap=elapsed>3 and threshold and elapsed>=threshold
-        self.t+=elapsed
+        if not self.paused or self.rest:self.t+=elapsed  # paused, what is left of a card put off or of the time between two cards stays as it is
         if elapsed>1:
             if not long_gap:
                 self.u.missing+=elapsed-1
@@ -552,7 +552,7 @@ class Live:
             # typing itself has held it back counts, not a meeting or a pause before.
             typed=self.keys_s<TYPED_S
             if p.due is None:self.typed[i]=0
-            elif typed and not (self.meeting or self.pom_hold or self.quiet_app or self.sealed) and self.t>=max(p.until,p.snoozed_until):self.typed[i]+=elapsed
+            elif typed and not (self.paused or self.meeting or self.pom_hold or self.quiet_app or self.sealed) and self.t>=max(p.until,p.snoozed_until):self.typed[i]+=elapsed
             if typed and self.typed[i]>=config["max_defer_s"]:
                 typed=False
                 config=config | {"defer_high":False}

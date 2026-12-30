@@ -195,9 +195,10 @@ class HeadlessController:
         self.started_mono = None
         self.deadline_mono = None
         self.end_pending = False
-        self.last_save = 0
+        self.last_save = now
         self.pom_card, self.pom_card_s = "", 0  # "break" when it has come, "back" when it is over and the next round waits; seconds left to show it
         self.pom_rested = False  # in this break of the pomodoro
+        self.pom_held = False  # it ran when everything was paused, and goes on with the rest
         self.cleared = []  # last batch of deleted to-dos, for undo
         self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
         self.last_values = [None, None, None, None, 0]
@@ -244,7 +245,7 @@ class HeadlessController:
         mode = self.live.c["pom_remind"]
         if self.desk.on_break or self.desk.waiting:
             return True
-        if self.desk.deadline is None or mode == "always":
+        if self.desk.deadline is None and not self.pom_held or mode == "always":
             return False
         if mode == "never":
             return True
@@ -291,7 +292,7 @@ class HeadlessController:
     def ambience(self, now):
         """Whether the surroundings of the theme play now: in a rest, or all the time the computer is in use."""
         m = self.live
-        if m.c["rest_sound"] == "off" or self.talking or m.ctx in ("locked", "sleep") or not audible(m.c, now):
+        if m.paused or m.c["rest_sound"] == "off" or self.talking or m.ctx in ("locked", "sleep") or not audible(m.c, now):
             return False
         # One that began by itself may have nobody there to hear it, and after a rest the reminder sound has the word.
         if m.rest and m.pom_rest != "quiet" and not m.milestone:
@@ -306,6 +307,21 @@ class HeadlessController:
                 self.signals.round.clear()
             self.return_active = 0
             self.persist()
+
+    def _hold_pomodoro(self, hold):
+        """Pausing stops the pomodoro too, as its own button does, and going on starts it again."""
+        d = self.desk
+        if hold:
+            self.pom_held = d.deadline is not None or d.auto_paused
+            if d.deadline is not None:
+                self._end_pom_rest()
+                d.toggle()
+            d.auto_paused = False
+            self.pom_card = ""
+        elif self.pom_held:
+            self.pom_held = False
+            if d.deadline is None:
+                d.toggle()
 
     def _leave_break(self, outcome):
         """Out of the break by hand. What there was of a rest counts."""
@@ -344,7 +360,7 @@ class HeadlessController:
                 self._pom_rest("quiet")
             elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"} and not m.meeting:  # a film is no rest, and listening to others neither
                 self._pom_rest("quiet", since=min(quiet, spent))
-        elif d.waiting and not m.rest and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
+        elif d.waiting and not m.rest and not m.paused and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
             d.toggle()
 
     def _show_pomodoro(self, ctx, exe):
@@ -743,7 +759,7 @@ class HeadlessController:
             return "app"
         wanted = {app for app, what in off.items() if "camera_open" in what}
         if wanted:
-            if self.backend and (m.t % 2 == 0 or self.camera_hold != "app"):
+            if self.backend and (m.u.now.second % 2 == 0 or self.camera_hold != "app"):
                 self.camera_running = wanted & self.backend.running_apps()
             if getattr(self, "camera_running", None):
                 return "app"
@@ -853,7 +869,7 @@ class HeadlessController:
                 }
                 | ({"app_eyes": self.app_eyes.rows} if self.live.c["camera_apps"] else {}),
             )
-            self.last_save = self.live.t
+            self.last_save = self.live.u.now
         except OSError:
             pass
 
@@ -1243,7 +1259,7 @@ class HeadlessController:
         if delivery and m.prompt:
             a = m.choice()
             self._emit_event("prompt", f"{a['name']} · {a['seconds']} 秒", self.reason(), sound="start" if audible(m.c, now) else None)
-        if delivery or m.t - self.last_save >= 30:
+        if delivery or abs((m.u.now - self.last_save).total_seconds()) >= 30:  # the clock may be put back
             self.persist()
 
     def _scene_card(self, ctx, frame, dpi):
@@ -1342,6 +1358,8 @@ class HeadlessController:
         p = payload or {}
         with self.lock:
             m = self.live
+            if action.startswith("desk_pom_"):
+                self.pom_held = False  # what is said to the pomodoro itself counts
             if action == "start_rest" and self.desk.phase == "break":
                 if not self.desk.on_break:
                     self.desk.toggle()
@@ -1410,6 +1428,7 @@ class HeadlessController:
                 m.paused = not m.paused  # stops the clock as well as the reminders
                 if m.paused:
                     m.cancel()
+                self._hold_pomodoro(m.paused)
                 return dict(ok=True, paused=m.paused)
             elif action == "set_focus":
                 mins = max(0, int(p.get("minutes", m.c["focus_minutes"])))
@@ -1849,6 +1868,7 @@ class HeadlessController:
                     left=d_left,
                     running=self.desk.deadline is not None,
                     waiting=self.desk.waiting,
+                    held=self.pom_held,
                     fresh=self.desk.fresh,
                     card=self.pom_card,
                     holding=m.pom_hold,

@@ -37,6 +37,42 @@ class PauseTests(unittest.TestCase):
         self.assertEqual(m.u.streak, before[0] + 10)
         self.assertIsNone(m.pending_return)
 
+    def test_a_card_put_off_and_the_time_between_two_cards_wait_too(self):
+        def due(m):
+            while not m.prompt:
+                run(m, 1)
+
+        def rest(m, seconds):
+            m.action("start")
+            run(m, seconds)
+            m.action("complete", elapsed=seconds)
+
+        for name, then in dict(put_off=lambda m: m.action("snooze"), untouched=lambda m: m.fade(), on_the_screen=lambda m: None,
+                               rested=lambda m: rest(m, 60), broken_off=lambda m: rest(m, 5)).items():
+            with self.subTest(name):
+                m = Live(defaults(), NOW)
+                due(m)
+                then(m)
+                if not m.prompt:
+                    run(m, 20)
+                m.paused = True
+                m.cancel()
+                left = m.estimate()
+                self.assertGreater(left, 0)
+                run(m, 900, "code")
+                self.assertEqual(m.estimate(), left)
+                m.paused = False
+                run(m, 10)
+                self.assertEqual(m.estimate(), left - 10)
+
+    def test_a_rest_during_the_pause_still_ends(self):
+        m = Live(defaults(), NOW)
+        run(m, 600)
+        m.paused = True
+        m.action("start")
+        run(m, 60)
+        self.assertEqual(m.t - m.rest[1], 60)
+
     def test_a_long_lock_still_counts_as_a_rest_while_paused(self):
         m = Live(defaults(), NOW)
         run(m, 120)

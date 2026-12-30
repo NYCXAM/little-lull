@@ -49,6 +49,17 @@ class AmbienceTests(unittest.TestCase):
                 self.assertIs(self.app.ambience(self.app.live.u.now), plays, (when, ctx, meeting))
             self.app.live.ctx, self.app.talking = "code", False
 
+    def test_not_while_everything_is_paused(self):
+        for when in ("always", "rest"):
+            self.choose(when)
+            self.app.perform("start_rest")
+            self.assertIs(self.heard(), True)
+            self.app.perform("toggle_pause")
+            self.assertIs(self.heard(), False)
+            self.app.perform("toggle_pause")
+            self.assertIs(self.heard(), True)
+            self.assertEqual(self.app.live.c["rest_sound"], when)
+
     def test_the_switch_it_used_to_be(self):
         for old, new in ((True, "rest"), (False, "off"), ("always", "always")):
             self.assertEqual(upgrade(defaults() | {"rest_sound": old})["rest_sound"], new)

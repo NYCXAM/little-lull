@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 import { HAN, own, say, setLang, t } from "../src/i18n.js";
 import { EN } from "../src/en.js";
-import { dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
+import { bigClock, dimEach, dimGuess, dimLine, paceLevel, paceLines, paceMark, setText } from "../src/format.js";
 import { PICTURE, TIP, cameraCells, cameraLine, cameraPicture } from "../src/camera-ui.js";
 import { updateLine } from "../src/update.js";
 import { weekWords, wrapped } from "../src/week.js";
@@ -113,6 +113,15 @@ test("how hard the eyes work and what it does to the round", () => {
     ...[0.88, 1, 1.3].flatMap((speed) => [0, -200].map((shift_s) => ({ pace: { speed, shift_s, set_s: 1800, why: "" } })))].flatMap((o) => Object.values(paceLines({ ...live, ...o })))];
   assert.deepEqual(lines.filter((s) => HAN.test(t(String(s)))), []);
   setLang("zh");
+});
+
+test("the big clock stands at what it showed when everything is paused", () => {
+  const live = { paused: false, estimate: 900, rest: null };
+  const running = { phase: "focus", left: 600, running: true, holding: true, waiting: false, held: false };
+  const stopped = { ...running, running: false, held: true };
+  for (const more of [{}, { phase: "break" }, { holding: false }, { holding: false, left: 1200 }])
+    assert.deepEqual(bigClock({ live: { ...live, paused: true }, desk: { ...stopped, ...more } }), bigClock({ live, desk: { ...running, ...more } }));
+  assert.deepEqual(bigClock({ live: { ...live, paused: true }, desk: { ...running, running: false } }), { half: "", left: 900 });
 });
 
 test("what the dimmed screen is said to do", () => {
