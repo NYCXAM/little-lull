@@ -374,6 +374,11 @@ function buildShell() {
             </section>
           </div>
 
+          <!-- 赏景 only: the curves of the screen analysis, brought here by arrange() -->
+          <section class="desk-card signals-card" id="signals-card">
+            <div class="desk-head"><h3>屏幕分析</h3></div>
+          </section>
+
           <!-- Desktop widget: contents, order and size -->
           <section class="desk-card widget-studio-card">
             <div class="desk-head" style="margin-bottom:8px;">
@@ -887,6 +892,10 @@ function arrange(state = ui.state) {
   const main = document.getElementById("view-main");
   if (main.dataset.layout === layout) return;
   main.dataset.layout = layout;
+  // 赏景 has the curves in a card of their own above the widget's, the others under the scene
+  const grid = document.getElementById("signals-grid");
+  if (layout === "view") document.getElementById("signals-card").append(grid);
+  else document.getElementById("cam-strip").before(grid);
   renderInsights(state);
   fitNote();
 }
@@ -934,8 +943,28 @@ const LAYOUTS = [
   ["info", "信息", "景色收成一条，多看数据和统计"],
 ];
 
+/** The curves of the screen analysis. Their card in 赏景 is always there, also during a break. */
+function updateCharts(state, theme) {
+  const show = state.desk.show_charts !== false || document.getElementById("view-main").dataset.layout === "view";
+  document.getElementById("signals-grid").classList.toggle("hidden", !show);
+  if (!show) return;
+  const { live, signals: sig } = state;
+  const vals = sig.values || [null, null, null, null];
+  const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  setText(document.getElementById("m-val-0"), live.level_label || "适中");
+  setText(document.getElementById("m-val-1"), pctStr(vals[1]));
+  setText(document.getElementById("m-val-2"), pctStr(vals[2]));
+  setText(document.getElementById("m-val-3"), pctStr(vals[3]));
+  setText(document.getElementById("m-val-4"), dimCell(state.dim));
+  const colors = sparkColors(theme);
+  for (let i = 0; i < 5; i++) {
+    setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
+  }
+}
+
 function updateMainBody(state) {
   const theme = themeId(state.desk.theme);
+  updateCharts(state, theme);
   const live = state.live;
   const sig = state.signals;
   const st = live.stamina;
@@ -1012,8 +1041,6 @@ function updateMainBody(state) {
   capBtn.classList.remove("hidden");
   const showCharts = state.desk.show_charts !== false;
   setText(document.getElementById("btn-toggle-charts"), showCharts ? "收起曲线" : "显示曲线");
-  const grid = document.getElementById("signals-grid");
-  grid.classList.toggle("hidden", !showCharts);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
@@ -1030,20 +1057,6 @@ function updateMainBody(state) {
   setText(capBtn, capLabel);
 
   setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
-
-  if (showCharts) {
-    const vals = sig.values || [null, null, null, null];
-    const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-    setText(document.getElementById("m-val-0"), live.level_label || "适中");
-    setText(document.getElementById("m-val-1"), pctStr(vals[1]));
-    setText(document.getElementById("m-val-2"), pctStr(vals[2]));
-    setText(document.getElementById("m-val-3"), pctStr(vals[3]));
-    setText(document.getElementById("m-val-4"), dimCell(state.dim));
-    const colors = sparkColors(theme);
-    for (let i = 0; i < 5; i++) {
-      setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
-    }
-  }
 
   const pace = paceLines(live);
   for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", { focus: live.stamina.overtime ? pace.when : "番茄钟到点再休息", break: "现在就可以休息" }[bigClock(state).half] ?? pace.when], ["brief-pace", pace.name]])
