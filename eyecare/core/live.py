@@ -46,7 +46,7 @@ def defaults():
     c.update(startup=False,focus_minutes=30,volume=65,sound_preset="bell",quiet_night=False,audio_guide=False,dim_rest=True,
              pre_due=True,auto_end_rest=True,return_prompt_s=300,hourly_adapt=False,ml_assist=False,pom_remind="smart",
              post_game=True,post_game_s=1200,post_game_settle_s=8,visual_percent=100,preferences_version=4,
-             presence="tray",sound=True,rest_sound=True,all_apps=True,app_off={},auto_dim=False,dim_by="picture",dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
+             presence="tray",sound=True,rest_sound="rest",all_apps=True,app_off={},auto_dim=False,dim_by="picture",dim_max=30,dim_games=False,strategy="adaptive",idle_pause_s=120,away_reset_s=300,min_break_s=15,
              capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False,enabled=True,game_cue=True,meeting_quiet=True,sticky_s=90,max_defer_s=180,long_breaks=False,visual_trial=True,
              camera=False,camera_auto=True,camera_tips=True,near_cm=45,camera_scene=True,camera_apps=False,camera_cal={},camera_cals={},camera_edges=[],
              checkin=True,backlight="auto",game_kind=True,sky=True,pet=True,zone="",ui_sky=True,home_layout="even",app_kinds={},fps=60,widget_fullscreen="show",
@@ -98,6 +98,7 @@ def upgrade(saved):
     if saved.get("capture_scope")!="foreground":
         c.update(capture_games=False,capture_scope="foreground",capture_authorized=False,capture_start=False)
     if not c["capture_authorized"]:c["capture_start"]=False
+    if type(c["rest_sound"]) is bool:c["rest_sound"]="rest" if c["rest_sound"] else "off"  # it used to be a switch
     if c["ceiling"]=="passive":c["ceiling"]="card"
     # A one-title opt-in does not authorize overlays on other games.
     c.pop("sf6_cue",None)
@@ -378,7 +379,7 @@ class Live:
             return False
         threshold=self.c["away_reset_s"]
         long_gap=elapsed>3 and threshold and elapsed>=threshold
-        self.t+=elapsed
+        if not self.paused or self.rest:self.t+=elapsed  # paused, what is left of a card put off or of the time between two cards stays as it is
         if elapsed>1:
             if not long_gap:
                 self.u.missing+=elapsed-1
@@ -551,7 +552,7 @@ class Live:
             # typing itself has held it back counts, not a meeting or a pause before.
             typed=self.keys_s<TYPED_S
             if p.due is None:self.typed[i]=0
-            elif typed and not (self.meeting or self.pom_hold or self.quiet_app or self.sealed) and self.t>=max(p.until,p.snoozed_until):self.typed[i]+=elapsed
+            elif typed and not (self.paused or self.meeting or self.pom_hold or self.quiet_app or self.sealed) and self.t>=max(p.until,p.snoozed_until):self.typed[i]+=elapsed
             if typed and self.typed[i]>=config["max_defer_s"]:
                 typed=False
                 config=config | {"defer_high":False}

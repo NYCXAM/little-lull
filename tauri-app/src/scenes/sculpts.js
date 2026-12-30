@@ -3,6 +3,7 @@
  * (time, meta, rest, bar, tide, picon), so patchSculpt() keeps every one of them up to date.
  */
 import { t } from "../i18n.js";
+import { widgetGlass } from "./rainy.js";
 import { trainCar } from "./train.js";
 import { widgetDetails } from "./details.js";
 import { makeKit } from "./kit.js";
@@ -133,9 +134,9 @@ function rainWindow(id, d) {
       <g clip-path="url(#${id}in)">
         <rect x="56" y="30" width="208" height="180" fill="url(#${id}sky)"/>
         ${repeat(7, (i) => { const h = 34 + ((i * 29) % 40); return `<rect x="${58 + i * 30}" y="${210 - h}" width="26" height="${h}" fill="#2b3a4c"/>${repeat(4, (j) => `<rect x="${63 + i * 30 + (j % 2) * 10}" y="${216 - h + Math.floor(j / 2) * 13}" width="6" height="7" fill="#ffcf83" opacity="${(i + j) % 3 ? 0.75 : 0.15}"/>`)}`; })}
-        <g class="rainfall" opacity=".55">${repeat(44, (i) => `<path d="M${56 + ((i * 47) % 214)} ${-260 + ((i * 83) % 470)}l-2 13" stroke="#dcebf4" stroke-width="1.200"/>`)}</g>
-        ${repeat(24, (i) => `<ellipse cx="${62 + ((i * 53) % 198)}" cy="${36 + ((i * 37) % 166)}" rx="${1.400 + (i % 3) * 0.7}" ry="${1.800 + (i % 3) * 0.9}" fill="#e8f4fa" opacity=".5"/>`)}
-        ${repeat(5, (i) => `<g transform="translate(${76 + i * 42} 26)"><g class="trickle" style="animation-delay:-${i * 2.300}s"><path d="M0 0V-34" stroke="#eaf5fa" stroke-width="1.400" opacity=".4"/><ellipse rx="2.600" ry="3.600" fill="#eef8fc" opacity=".85"/></g></g>`)}
+        <defs><path id="${id}shower" d="${repeat(96, i => { const y = -16 + Math.floor((i + i*i%29/29)*845/96); return `M${+(56 + (i*153+i*i%41)%248 - y*2/13).toFixed(1)} ${y}l-2 13`; })}" fill="none" stroke="#dcebf4" stroke-width="1.2"/></defs>
+        <g class="rainfall" style="--rain-x:-130px;--rain-y:845px;animation-duration:3.32s" opacity=".55"><use href="#${id}shower" x="130" y="-845"/><use href="#${id}shower"/></g>
+        ${widgetGlass(makeKit(), id)}
       </g>
       <path d="M160 30V92M160 172V210M56 76H264" stroke="#a27b58" stroke-width="6"/>
       <rect x="82" y="92" width="156" height="82" rx="14" fill="#152433" opacity=".72"/>
@@ -212,7 +213,12 @@ function spaceCraft(id, d) {
       <path d="M95 74Q110 36 150 26" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M160 16V6" stroke="#8b97ad" stroke-width="3"/><circle cx="160" cy="6" r="4" fill="#ff7a5a" class="winlight"/>
       <g transform="translate(16 12.8) scale(.9)"><circle cx="160" cy="128" r="92" fill="#8b97ad"/><circle cx="160" cy="128" r="82" fill="url(#${id}glass)"/>
       ${repeat(26, (i) => `<circle cx="${(160 + Math.cos(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" cy="${(128 + Math.sin(i * 2.399) * (14 + ((i * 17) % 62))).toFixed(1)}" r="${0.8 + (i % 3) * 0.5}" fill="#fff" class="mote" style="animation-delay:-${(i * 0.7).toFixed(1)}s"/>`)}
-      <g transform="translate(206 86)"><circle r="13" fill="#e9b56a"/><path d="M-12 -4Q0 1 12 -4M-12 4Q0 9 12 3" stroke="#c98a45" stroke-width="2" fill="none"/><ellipse rx="22" ry="5" transform="rotate(-18)" fill="none" stroke="#f6dca8" stroke-width="2"/></g>
+      <g transform="translate(206 86) rotate(-20)" fill="none" stroke="#f6dca8" stroke-width="2">
+        <path d="M-22 0A22 5 0 0 1 22 0"/>
+        <circle r="13" fill="#e9b56a" stroke="none"/>
+        <path d="M-11 -4Q0 1 11 -4M-10 7Q0 11 10 7" stroke="#c98a45"/>
+        <path d="M-22 0A22 5 0 0 0 22 0"/>
+      </g>
       <path d="M90 170A82 82 0 0 0 230 170Q160 146 90 170Z" fill="#3d8fd6"/><path d="M104 172Q120 160 140 166Q138 180 118 186ZM168 164Q196 160 212 172Q198 188 178 182Z" fill="#62b07a"/>
       <circle cx="160" cy="128" r="87" fill="none" stroke="#2a3550" stroke-width="7"/><circle data-slot="ring" cx="160" cy="128" r="87" fill="none" stroke="url(#${id}ring)" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="${d.pct} 200" transform="rotate(-90 160 128)"/>
       </g>

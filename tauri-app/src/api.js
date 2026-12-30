@@ -317,6 +317,7 @@ function buildDemoState() {
       left: 1500,
       running: false,
       waiting: false,
+      held: false,
       fresh: true,
       card: "",
       rounds: 2,
@@ -410,7 +411,7 @@ function buildDemoState() {
       lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 300, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
-      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, rest_sound: true, enabled: true,
+      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, rest_sound: "rest", enabled: true,
       pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, meeting_quiet: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
@@ -484,7 +485,13 @@ function getDemoState() {
   const seconds = Math.floor((Date.now() - _demoAt) / 1000);
   _demoAt += seconds * 1000;
   for (let i = 0; i < Math.min(seconds, 3600); i++) demoSecond(_demoState);
-  return _demoState;
+  return demoAmbience(_demoState);
+}
+
+function demoAmbience(s) {
+  const { rest_sound: when } = s.config;
+  s.live.ambience = !s.live.paused && (when === "always" || (when === "rest" && Boolean(s.live.rest && !s.live.rest.milestone)));
+  return s;
 }
 
 /** The sample round runs like a real one: every second of use adds to the load. */
@@ -527,7 +534,7 @@ function demoTurn(desk, phase, running = true) {
 }
 function demoRest(live, desk) {
   const { name: activity, guide } = live.choice;
-  live.rest = { activity, guide, target: desk.total, elapsed: 0, left: desk.left, milestone: false, dim_rest: false, pomodoro: true, ambience: true };
+  live.rest = { activity, guide, target: desk.total, elapsed: 0, left: desk.left, milestone: false, dim_rest: false, pomodoro: true };
 }
 function endDemoRest(live) {
   live.rest = null;
@@ -561,6 +568,7 @@ const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "ic
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();
   let extra = {};
+  if (action.startsWith("desk_pom_")) s.desk.held = false;
   if (action === "desk_set_theme") {
     if (themeId(p.theme) !== s.desk.theme) s.desk.vista = s.desk.vista_phase = "";
     s.desk.theme = themeId(p.theme);
@@ -618,6 +626,10 @@ function applyDemoAction(action, p = {}) {
     s.signals.capture_requested = !s.signals.capture_requested;
   } else if (action === "toggle_pause") {
     s.live.paused = !s.live.paused;
+    if (s.live.paused && s.desk.running) {
+      if (s.live.rest?.pomodoro) endDemoRest(s.live);
+      Object.assign(s.desk, { running: false, held: true });
+    } else if (!s.live.paused && s.desk.held) Object.assign(s.desk, { running: true, held: false });
   } else if (action === "set_focus") {
     s.live.focus_left = Number(p.minutes || 30) * 60;
   } else if (action === "start_rest" && s.desk.phase === "break") {
@@ -633,7 +645,6 @@ function applyDemoAction(action, p = {}) {
       left: s.live.choice.seconds,
       milestone: false,
       dim_rest: false,
-      ambience: s.config.rest_sound,
     };
   } else if (action === "complete_rest" || action === "interrupt_rest") {
     s.live.rest = null;
@@ -672,7 +683,6 @@ function applyDemoAction(action, p = {}) {
   } else if (action === "save_config" && p.config) {
     Object.assign(s.config, p.config);
     demoSounds[s.desk.theme] = s.config.sound_preset;
-    if (s.live.rest) s.live.rest.ambience = s.config.rest_sound;
   }
-  return { ok: true, ...extra, state: s };
+  return { ok: true, ...extra, state: demoAmbience(s) };
 }

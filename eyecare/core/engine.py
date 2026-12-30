@@ -37,6 +37,7 @@ def validate(c):
     if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
+    if c.get("rest_sound","rest") not in ("always","rest","off"):raise ValueError("rest_sound")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
     if c.get("widget_fullscreen","show") not in ("show","hide"):raise ValueError("widget_fullscreen")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")

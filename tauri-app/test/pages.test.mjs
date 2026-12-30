@@ -350,7 +350,11 @@ test("pages", opts, async (t) => {
       return { map: [Math.round(map.width), Math.round(map.height)], covered, spilt, gap: art.left > map.left + 1 || art.right < map.right - 1,
         heart: (art.left + art.width * focus - map.left) / map.width, pet: pet.left >= map.left && pet.right <= map.right && pet.bottom <= box(".hero-rail-wrap").top + 2, note: document.getElementById("quick-note").offsetHeight, whole: Math.abs(art.width - map.width) < 2 && Math.abs(art.height - map.height) < 2 };
     })()`;
-    for (const [w, h] of [[1240, 760], [1600, 960], [1970, 1060], [980, 700]]) {
+    const curves = `(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), card = box("#signals-card"), studio = box(".widget-studio-card");
+      return { card: card.height > 0, grid: box("#signals-grid").height, above: card.bottom < studio.top, spare: studio.bottom - box(".widget-studio-row").bottom, ornament: [box(".footer-ornament svg").height, box(".footer-ornament").height] };
+    })()`;
+    for (const [w, h] of [[1240, 760], [1600, 960], [1970, 1060], [980, 700], [2293, 960]]) {
       await size(w, h);
       const tall = {};
       for (const layout of ["info", "even", "wide", "view", "immerse"]) {
@@ -362,6 +366,10 @@ test("pages", opts, async (t) => {
         if (layout === "immerse") assert.deepEqual(s.map, [w, h], "the landscape is the window");
         if (layout === "wide" && w >= 1480) assert.ok(s.note > 200, `the note has room: ${s.note}`);
         if (layout === "view") assert.ok(s.map[0] > w * 0.9, "the landscape spans the window");
+        const c = await page.run(curves);
+        assert.ok(c.ornament[0] <= c.ornament[1] + 1, `${layout} at ${w}x${h}: the drawing in the footer is whole: ${c.ornament}`);
+        assert.equal(c.card, layout === "view", `${layout} at ${w}x${h}: the curves have a card only in 赏景`);
+        if (layout === "view") assert.ok(c.grid > 100 && c.above && c.spare < 30, `the curves stand above the widget's card, which has no empty room: ${JSON.stringify(c)}`);
       }
       assert.ok(tall.info < tall.even && tall.even < tall.view, `${w}x${h}: ${JSON.stringify(tall)}`);
     }
