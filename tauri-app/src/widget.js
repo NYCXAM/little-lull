@@ -218,9 +218,10 @@ const TIES = {
   "attach-ice": `stroke="#d5e6f4" stroke-width="3" stroke-linecap="round"`,
   "attach-noren": `stroke="#5a3d29" stroke-width="3"`,
   "attach-cables": `stroke="#6fdcff" stroke-width="2.5" stroke-linecap="round"`,
+  "attach-couplers": `stroke="#8d9a92" stroke-width="4" stroke-dasharray="9 2.5"`,
 };
-const TIE_BASE = [110, 46, 60, 0, 104, 108, 0, 92, 116, 44, 104]; // half width of each sculpture's foot
-const PROP_SOUNDS = ["lantern", "burner", "lighthouse", "tonearm", "stone", "tea", "lantern", "stone", "stone", "lighthouse", "stone"];
+const TIE_BASE = [110, 46, 60, 0, 104, 108, 0, 92, 116, 44, 104, 112]; // half width of each sculpture's foot
+const PROP_SOUNDS = ["lantern", "burner", "lighthouse", "tonearm", "stone", "tea", "lantern", "stone", "stone", "lighthouse", "stone", "lantern"];
 
 /** Hang every card from whatever is above it: the sculpture's base, or one or two cards. */
 function drawTies() {

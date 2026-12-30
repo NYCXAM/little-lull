@@ -11,15 +11,17 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from eyecare.core.daylight import NEAR, ZONES
 from eyecare.core.inputs import Summary
 from eyecare.core.live import defaults
 from eyecare.core.vision import REASONS
 from eyecare.bridge import OWN_EXE, HeadlessController
-from eyecare.platforms import Availability, WindowInfo
+from eyecare.platforms import Availability, MediaUse, WindowInfo
 from eyecare.platforms.mac import apps, capture, helper, services, timezones
+
+_UNSET = object()
 
 
 def _tick(
@@ -43,6 +45,7 @@ def _tick(
     on_console=True,
     open_apps=None,
     inp=None,
+    devices=_UNSET,
 ):
     base_inp = {
         "releases": 3,
@@ -65,7 +68,7 @@ def _tick(
     }
     if inp:
         base_inp.update(inp)
-    return {
+    out = {
         "ts_mono_ms": 1000,
         "front_bundle_before": front if before is None else before,
         "input": base_inp,
@@ -95,6 +98,9 @@ def _tick(
             ],
         },
     }
+    if devices is not _UNSET:
+        out["devices"] = devices
+    return out
 
 
 class _QueueStream:
@@ -438,6 +444,233 @@ class TimezoneMappingTests(unittest.TestCase):
         self.assertEqual(timezones.map_iana_zone("Europe/London"), "GMT Standard Time")
         self.assertEqual(timezones.map_iana_zone("Mars/Olympus_Mons"), "")
         self.assertEqual(timezones.map_iana_zone(""), "")
+
+
+class MediaUseTests(unittest.TestCase):
+    def test_older_helper_tick_omits_devices_key(self):
+        tick = _tick()
+        self.assertNotIn("devices", tick)
+        self.assertEqual(helper.parse_media(tick), MediaUse())
+
+    def test_zoom_on_microphone_named_in_apps(self):
+        tick = _tick(devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(
+            helper.parse_media(tick),
+            MediaUse(microphone=True, camera=False, apps=("us.zoom.xos",)),
+        )
+
+    def test_shared_processes_for_facetime_and_safari_counted_but_unnamed(self):
+        for shared in ("com.apple.avconferenced", "com.apple.WebKit.GPU"):
+            tick = _tick(devices={"mic_apps": [shared], "mic_unnamed": 0, "camera": False})
+            self.assertEqual(
+                helper.parse_media(tick),
+                MediaUse(microphone=True, camera=False, apps=()),
+                shared,
+            )
+
+        # FaceTime itself is never treated as a system listener.
+        ft = _tick(devices={"mic_apps": ["com.apple.FaceTime"], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(
+            helper.parse_media(ft),
+            MediaUse(microphone=True, camera=False, apps=("com.apple.facetime",)),
+        )
+
+    def test_names_are_left_out_when_one_is_missing(self):
+        # The shared code takes a lone Discord for company, not for a meeting. A call beside it must not be lost.
+        lone = _tick(devices={"mic_apps": ["com.hnc.Discord.helper"], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(helper.parse_media(lone), MediaUse(microphone=True, camera=False, apps=("discord.exe",)))
+        for devices in ({"mic_apps": ["com.apple.avconferenced", "com.hnc.Discord"], "mic_unnamed": 0},
+                        {"mic_apps": ["com.hnc.Discord"], "mic_unnamed": 1}):
+            self.assertEqual(helper.parse_media(_tick(devices=devices)), MediaUse(microphone=True, camera=None, apps=()))
+
+    def test_helper_processes_mapped_to_parent_program(self):
+        tick = _tick(
+            devices={
+                "mic_apps": [
+                    "com.tinyspeck.slackmacgap.helper",
+                    "com.google.Chrome.helper",
+                    "com.google.Chrome.helper.renderer",
+                    "com.microsoft.edgemac.helper",
+                ],
+                "mic_unnamed": 0,
+                "camera": False,
+            }
+        )
+        self.assertEqual(
+            helper.parse_media(tick),
+            MediaUse(microphone=True, camera=False, apps=("chrome.exe", "msedge.exe", "slack.exe")),
+        )
+        self.assertEqual(apps.strip_helper_bundle("com.example.helperapp"), "com.example.helperapp")
+        self.assertEqual(apps.strip_helper_bundle("com.helper.app"), "com.helper.app")
+
+    def test_own_app_and_system_listeners_alone_are_false_with_empty_apps(self):
+        ignored = [
+            apps.OWN_BUNDLE_ID,
+            "com.adaptiveeyecare.EyeCareHelper",
+            "com.adaptiveeyecare.other",
+            "com.apple.CoreSpeech",
+            "com.apple.CoreSpeechD",
+            *sorted(apps.SYSTEM_MIC_BUNDLES),
+        ]
+        tick = _tick(devices={"mic_apps": ignored, "mic_unnamed": 0, "camera": False})
+        self.assertEqual(
+            helper.parse_media(tick),
+            MediaUse(microphone=False, camera=False, apps=()),
+        )
+        # System listeners match exact IDs only, not prefixes.
+        non_exact = _tick(devices={"mic_apps": ["com.apple.corespeechd.custom"], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(
+            helper.parse_media(non_exact),
+            MediaUse(microphone=True, camera=False, apps=("com.apple.corespeechd.custom",)),
+        )
+
+    def test_unnamed_microphone_process_counts(self):
+        tick = _tick(devices={"mic_apps": [], "mic_unnamed": 1, "camera": False})
+        self.assertEqual(
+            helper.parse_media(tick),
+            MediaUse(microphone=True, camera=False, apps=()),
+        )
+        with_ignored = _tick(devices={"mic_apps": ["com.apple.corespeechd"], "mic_unnamed": 2, "camera": False})
+        self.assertEqual(
+            helper.parse_media(with_ignored),
+            MediaUse(microphone=True, camera=False, apps=()),
+        )
+
+    def test_camera_alone_and_own_camera_handling(self):
+        cam_only = _tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True})
+        self.assertEqual(
+            helper.parse_media(cam_only),
+            MediaUse(microphone=False, camera=True, apps=()),
+        )
+        # With own_camera=True, a running camera becomes None while the microphone still counts.
+        zoom_and_cam = _tick(devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": True})
+        self.assertEqual(
+            helper.parse_media(zoom_and_cam, own_camera=True),
+            MediaUse(microphone=True, camera=None, apps=("us.zoom.xos",)),
+        )
+        # False with own_camera stays False.
+        cam_off = _tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": False})
+        self.assertEqual(
+            helper.parse_media(cam_off, own_camera=True),
+            MediaUse(microphone=False, camera=False, apps=()),
+        )
+
+    def test_unknown_missing_and_malformed_devices_never_raise(self):
+        self.assertEqual(helper.parse_media(None), MediaUse())  # type: ignore[arg-type]
+        self.assertEqual(helper.parse_media("bad"), MediaUse())  # type: ignore[arg-type]
+        self.assertEqual(helper.parse_media(_tick(devices=None)), MediaUse())
+        self.assertEqual(helper.parse_media(_tick(devices="bad")), MediaUse())
+        self.assertEqual(helper.parse_media(_tick(devices=[])), MediaUse())
+        self.assertEqual(helper.parse_media(_tick(devices={})), MediaUse())
+        self.assertEqual(
+            helper.parse_media(_tick(devices={"mic_apps": None, "mic_unnamed": 0, "camera": None})),
+            MediaUse(),
+        )
+        self.assertEqual(
+            helper.parse_media(_tick(devices={"mic_apps": None, "mic_unnamed": 1, "camera": True})),
+            MediaUse(microphone=None, camera=True, apps=()),
+        )
+        self.assertEqual(
+            helper.parse_media(_tick(devices={"mic_apps": "us.zoom.xos", "mic_unnamed": "1", "camera": 1})),
+            MediaUse(microphone=None, camera=None, apps=()),
+        )
+        # Bool mic_unnamed must not count as int 1; int camera 0 must not count as bool False.
+        self.assertEqual(
+            helper.parse_media(_tick(devices={"mic_apps": [], "mic_unnamed": True, "camera": 0})),
+            MediaUse(microphone=False, camera=None, apps=()),
+        )
+        # Non-string entries in mic_apps are skipped while valid ones still parse.
+        self.assertEqual(
+            helper.parse_media(
+                _tick(devices={"mic_apps": [123, None, {}, "", "us.zoom.xos"], "mic_unnamed": "bad", "camera": "true"})
+            ),
+            MediaUse(microphone=True, camera=None, apps=("us.zoom.xos",)),
+        )
+
+    def test_client_grace_stale_locked_and_services_delegation(self):
+        now = [100.0]
+        client = helper.HelperClient(clock=lambda: now[0], stale_s=3.0)
+
+        # Missing tick -> unknown.
+        self.assertEqual(client.media_use(False), MediaUse())
+
+        # Active own_camera suppresses camera while microphone still counts.
+        client._ingest(_tick(devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(
+            client.media_use(True),
+            MediaUse(microphone=True, camera=None, apps=("us.zoom.xos",)),
+        )
+
+        # For 5 seconds after own_camera was last true, a running camera stays None.
+        now[0] = 102.0
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=None, apps=()))
+
+        now[0] = 104.9
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=None, apps=()))
+
+        # False camera stays False even during grace.
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": False}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=False, apps=()))
+
+        # Past the 5-second grace window, a running camera reports True.
+        now[0] = 105.1
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=True, apps=()))
+
+        # Stale tick returns MediaUse(), and own_camera=True is still remembered across staleness.
+        now[0] = 110.0
+        self.assertEqual(client.media_use(False), MediaUse())
+        self.assertEqual(client.media_use(True), MediaUse())
+
+        now[0] = 112.0
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=None, apps=()))
+
+        now[0] = 115.5
+        client._ingest(_tick(devices={"mic_apps": [], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse(microphone=False, camera=True, apps=()))
+
+        # Locked screen returns MediaUse() regardless of device activity.
+        client._ingest(_tick(locked=True, devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": True}), 0)
+        self.assertEqual(client.media_use(False), MediaUse())
+
+        client._ingest(
+            _tick(
+                front="com.apple.loginwindow",
+                name="loginwindow",
+                locked=False,
+                locked_documented=False,
+                locked_supplemental=False,
+                devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": True},
+            ),
+            0,
+        )
+        self.assertEqual(client.media_use(False), MediaUse())
+
+        # services.media_use delegates to _client.
+        client._ingest(_tick(devices={"mic_apps": ["us.zoom.xos"], "mic_unnamed": 0, "camera": False}), 0)
+        with patch.object(services, "_client", client):
+            self.assertEqual(
+                services.media_use(False),
+                MediaUse(microphone=True, camera=False, apps=("us.zoom.xos",)),
+            )
+
+    def test_typing_for_several_seconds_and_locked_screen_in_parse_sample(self):
+        for count in (4, 6, 5, 3, 7):
+            _, _, s, _, _ = helper.parse_sample(_tick(inp=dict(releases=count, valid=1, session=1)))
+            self.assertEqual(s.valid, 1)
+            self.assertEqual(s.session, 1)
+            self.assertEqual(s.releases, count)
+
+        # Pause in typing still produces valid=1 with zero releases.
+        _, _, paused, _, _ = helper.parse_sample(_tick(inp=dict(releases=0, valid=1, session=1)))
+        self.assertEqual((paused.valid, paused.session, paused.releases), (1, 1, 0))
+
+        # Locked screen gives valid=0 and zero releases even if raw releases was non-zero.
+        _, _, locked, _, _ = helper.parse_sample(_tick(locked=True, inp=dict(releases=5, valid=1, session=1)))
+        self.assertEqual((locked.valid, locked.session, locked.releases), (0, 0, 0))
 
 
 class HoldDataTests(unittest.TestCase):

@@ -172,6 +172,70 @@ class RestTest(unittest.TestCase):
         self.assertIsNone(m.pending_return)
         self.assertEqual(m.timing.buckets["pomodoro_end"]["accept"], 1)
 
+    def test_pausing_everything_stops_the_pomodoro_as_well(self):
+        c = self.c
+        c.perform("desk_pom_toggle")
+        self.work(600)
+        c.perform("toggle_pause")
+        self.work(FOCUS)
+        self.assertEqual((self.desk()["left"], self.desk()["running"], self.desk()["held"]), (FOCUS - 600, False, True))
+        self.assertEqual(self.sounds, [])
+        c.perform("toggle_pause")
+        self.work(10)
+        self.assertEqual((self.desk()["left"], self.desk()["running"], self.desk()["held"]), (FOCUS - 610, True, False))
+
+    def test_a_pomodoro_stopped_or_changed_by_hand_is_left_alone(self):
+        c = self.c
+        c.perform("desk_pom_toggle")
+        self.work(600)
+        c.perform("desk_pom_toggle")
+        c.perform("toggle_pause")
+        c.perform("toggle_pause")
+        self.assertFalse(self.desk()["running"])  # it stood still already
+        c.perform("desk_pom_toggle")
+        c.perform("toggle_pause")
+        c.perform("desk_pom_reset")
+        c.perform("toggle_pause")
+        self.assertTrue(self.desk()["fresh"])
+        c.perform("toggle_pause")
+        c.perform("desk_pom_toggle")  # started during the pause, so it runs
+        self.work(10)
+        self.assertEqual((self.desk()["running"], self.desk()["left"]), (True, FOCUS - 10))
+
+    def test_the_break_of_the_pomodoro_and_the_next_round_wait_for_the_pause_to_end(self):
+        c, m = self.c, self.c.live
+        self.to_break()
+        self.tick(30)
+        self.assertTrue(m.rest)
+        left = self.desk()["left"]
+        c.perform("toggle_pause")
+        self.tick(BREAK)
+        self.assertEqual((self.desk()["phase"], self.desk()["left"], m.rest), ("break", left, None))
+        c.perform("toggle_pause")
+        self.tick(left)
+        self.assertTrue(c.desk.waiting)
+        c.perform("toggle_pause")
+        self.work(20)
+        self.assertTrue(c.desk.waiting)
+        c.perform("toggle_pause")
+        self.work(7)
+        self.assertEqual((self.desk()["phase"], self.desk()["running"]), ("focus", True))
+
+    def test_a_focus_round_that_a_rest_had_stopped_does_not_go_on_during_the_pause(self):
+        c = self.c
+        c.perform("desk_pom_toggle")
+        self.work(600)
+        c.perform("start_rest")
+        self.tick(5)
+        c.perform("toggle_pause")
+        c.perform("complete_rest", dict(elapsed=60))
+        left = self.desk()["left"]
+        self.work(100)
+        self.assertEqual((self.desk()["left"], self.desk()["running"]), (left, False))
+        c.perform("toggle_pause")
+        self.work(10)
+        self.assertEqual((self.desk()["left"], self.desk()["running"]), (left - 10, True))
+
     def test_working_through_the_break_is_no_rest_and_brings_no_second_reminder(self):
         c, m = self.c, self.c.live
         c.can_deliver = lambda exe: True

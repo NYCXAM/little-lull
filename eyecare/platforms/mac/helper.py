@@ -10,10 +10,20 @@ from typing import Any, Callable
 
 from eyecare.core.config import ROOT
 from eyecare.core.inputs import Summary
-from eyecare.platforms import Availability, WindowInfo
-from .apps import DEFAULT_DISPLAY_NAMES, OWN_EXE, canonical_app_id, suppress_fullscreen
+from eyecare.platforms import Availability, MediaUse, WindowInfo
+from .apps import (
+    DEFAULT_DISPLAY_NAMES,
+    OWN_BUNDLE_ID,
+    OWN_EXE,
+    SHARED_MIC_BUNDLES,
+    SYSTEM_MIC_BUNDLES,
+    canonical_app_id,
+    strip_helper_bundle,
+    suppress_fullscreen,
+)
 
 STALE_AFTER_S = 3.0
+OWN_CAMERA_GRACE_S = 5.0  # our own camera takes a moment to close, and the helper looks only every two seconds
 LOGIN_WINDOW_BUNDLE = "com.apple.loginwindow"
 
 
@@ -126,6 +136,53 @@ def parse_window_info(tick: dict[str, Any]) -> WindowInfo | None:
     )
 
 
+def parse_media(tick: dict[str, Any], own_camera: bool = False) -> MediaUse:
+    """Translate one helper tick's devices block into MediaUse without raising on bad data."""
+    if not isinstance(tick, dict):
+        return MediaUse()
+    devices = tick.get("devices")
+    if not isinstance(devices, dict):
+        return MediaUse()
+
+    raw_apps = devices.get("mic_apps")
+    raw_unnamed = devices.get("mic_unnamed", 0)
+    unnamed = raw_unnamed if (isinstance(raw_unnamed, int) and not isinstance(raw_unnamed, bool)) else 0
+
+    microphone: bool | None
+    counted_apps: set[str] = set()
+    if isinstance(raw_apps, list):
+        any_counted = False
+        own_id = OWN_BUNDLE_ID.casefold()
+        for entry in raw_apps:
+            if not isinstance(entry, str):
+                continue
+            bid = entry.strip().casefold()
+            if not bid or bid == own_id or bid.startswith("com.adaptiveeyecare."):
+                continue
+            if bid in SYSTEM_MIC_BUNDLES:
+                continue
+            any_counted = True
+            if bid in SHARED_MIC_BUNDLES:
+                unnamed += 1
+                continue
+            cid = canonical_app_id(strip_helper_bundle(bid))
+            if cid and cid != OWN_EXE:
+                counted_apps.add(cid)
+        microphone = any_counted or unnamed > 0
+        if unnamed > 0:  # a name alone would say that it is all, and hide a call behind an open voice channel
+            counted_apps.clear()
+    else:
+        microphone = None
+
+    raw_cam = devices.get("camera")
+    if isinstance(raw_cam, bool):
+        camera: bool | None = None if (raw_cam and own_camera) else raw_cam
+    else:
+        camera = None
+
+    return MediaUse(microphone=microphone, camera=camera, apps=tuple(sorted(counted_apps)))
+
+
 def find_helper_binary() -> Path:
     env = os.environ.get("EYECARE_HELPER")
     if env:
@@ -191,6 +248,7 @@ class HelperClient:
         self._app_names: dict[str, str] = dict(DEFAULT_DISPLAY_NAMES)
         self._game_apps: set[str] = set()
         self._game_bundles: set[str] = set()
+        self._own_camera_mono: float | None = None
 
     def start(self) -> None:
         with self._cond:
@@ -359,6 +417,24 @@ class HelperClient:
         if is_locked(win):
             return Availability.BLOCKED
         return Availability.AVAILABLE
+
+    def media_use(self, own_camera: bool) -> MediaUse:
+        """Who else uses the microphone or a camera. macOS names no program for a camera, so ours hides the others."""
+        with self._cond:
+            now = self._clock()
+            if own_camera:
+                self._own_camera_mono = now
+            own_or_grace = bool(own_camera) or (
+                self._own_camera_mono is not None and (now - self._own_camera_mono) < OWN_CAMERA_GRACE_S
+            )
+            tick = self._latest
+            stale = tick is None or (now - self._last_mono) > self._stale_s
+        if stale or tick is None:
+            return MediaUse()
+        win = tick.get("window")
+        if isinstance(win, dict) and is_locked(win):
+            return MediaUse()
+        return parse_media(tick, own_camera=own_or_grace)
 
     def foreground_id(self) -> int | None:
         tick, stale = self.latest()

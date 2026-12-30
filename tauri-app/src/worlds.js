@@ -92,9 +92,13 @@ export const WORLDS = [
     id: 10, badge: "❁", tone: "light", name: "西湖泛舟", desc: "三潭印月、雷峰夕照、湖畔长椅", mode: "浅色",
     swatch: "#a8476a", swatch2: "#8dbb7c", heroBg: "#1f4540", attachClass: "attach-stems", attachName: "三潭印月",
   },
+  {
+    id: 11, badge: "▤", tone: "dark", name: "夜行列车", desc: "卧铺小桌、台灯和退后的灯火", mode: "深色",
+    swatch: "#e9b65a", swatch2: "#24433a", heroBg: "#10201b", attachClass: "attach-couplers", attachName: "小车厢",
+  },
 ];
 /** Order in the gallery: the ones from Hangzhou come first. */
-export const GALLERY = [4, 10, 5, 6, 7, 8, 9, 0, 1, 2, 3].map((i) => WORLDS[i]);
+export const GALLERY = [4, 10, 5, 6, 11, 7, 8, 9, 0, 1, 2, 3].map((i) => WORLDS[i]);
 
 export const VINYL_DISCS = {
   "编程编辑": { label: "#2b8a6b", ring: "#b7f0d6", rim: "#171c1a", tag: "编程" },
@@ -293,6 +297,8 @@ export function renderOrnament(theme) {
     '<circle cx="66" cy="44" r="24"/><path fill="none" stroke="currentColor" stroke-width="4" d="M28 56Q66 62 104 30"/><path d="M150 24Q172 24 172 44T150 64T128 44T150 24ZM108 38H124V50H108ZM176 38H192V50H176Z" opacity=".85"/><circle cx="210" cy="16" r="2.5"/><circle cx="122" cy="12" r="2"/><circle cx="206" cy="66" r="2"/>',
     // bench under a willow
     '<path d="M36 44H150V50H36ZM36 54H150V60H36ZM30 64H156V69H30ZM40 69H46V79H40ZM140 69H146V79H140ZM44 40H49V64H44ZM137 40H142V64H137Z"/><path d="M186 79Q182 46 188 22H196Q194 50 200 79Z"/><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M190 22Q166 10 160 52M190 20Q176 14 174 60M194 20Q206 12 208 62M194 22Q220 10 222 50"/>',
+    // a carriage on its rails
+    '<path fill-rule="evenodd" d="M24 18Q24 8 36 8H194Q206 8 206 18V56H24ZM36 20V36H62V20ZM74 20V36H100V20ZM112 20V36H138V20ZM150 20V36H176V20Z"/><path d="M0 66H230V69H0ZM8 72H22V76H8ZM48 72H62V76H48ZM88 72H102V76H88ZM128 72H142V76H128ZM168 72H182V76H168ZM208 72H222V76H208Z" opacity=".6"/><circle cx="56" cy="59" r="7"/><circle cx="76" cy="59" r="7"/><circle cx="154" cy="59" r="7"/><circle cx="174" cy="59" r="7"/>',
   ];
   return `<svg viewBox="0 0 230 80" fill="currentColor" aria-hidden="true">${drawings[theme]}</svg>`;
 }

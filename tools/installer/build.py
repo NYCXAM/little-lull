@@ -104,7 +104,7 @@ def make_stage(stage):
     make_runtime(stage / "runtime")
     make_backend(stage)
     (stage / "native").mkdir()
-    for name in ("capture.exe", "input.dll"):
+    for name in ("capture.exe", "input.dll", "media.dll"):
         shutil.copy2(ROOT / "native" / name, stage / "native")
     for name in ("LICENSE", "LICENSE-EXCEPTION.md"):
         shutil.copy2(ROOT / name, stage)

@@ -3,6 +3,8 @@
  * Zero external audio files, ultra-low latency (<5ms), gentle attack/release envelopes.
  */
 
+import { SCAPES, startScape } from "./soundscape.js";
+
 let ctx = null;
 let enabled = true;
 let macMode = false;
@@ -175,7 +177,7 @@ function noiseBurst(ac, { start = 0, dur = 0.045, gain = 0.035, bandHz = 1800, q
   idleSuspender.hold(ac, t0 + dur + 0.05);
 }
 
-const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23]; // one per theme
+const ROOTS = [349.23, 293.66, 392.0, 220.0, 329.63, 293.66, 261.63, 349.23, 293.66, 392.0, 349.23, 261.63]; // one per theme
 
 /**
  * What a press feels like in each theme: pitch, wave, length, lowpass, bend, and a breath of noise (level, band).
@@ -193,6 +195,7 @@ const TOUCH = [
   { hz: 392, wave: "triangle", dur: 0.08, cut: 1500, bend: -0.12, noise: [0.018, 900] }, // bamboo
   { hz: 880, wave: "sine", dur: 0.06, cut: 3200, bend: -0.2 },                         // cabin switch
   { hz: 440, wave: "sine", dur: 0.1, cut: 1700, bend: 0.06, noise: [0.02, 700] },      // oar in water
+  { hz: 330, wave: "triangle", dur: 0.07, cut: 1400, bend: -0.05, noise: [0.02, 1500] }, // a brass latch
 ];
 let lastSound = -1000;
 
@@ -236,7 +239,7 @@ const playSlide = (theme, at) => {
  * On each quarter of an hour the same climb is heard in a fuller voice, with its octave below, to confirm the place.
  * From 5 to 60 minutes it goes from a fourth below the theme's note to the octave above it.
  */
-const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25]; // what gives each theme its mood
+const HALF_HOUR = [1.25, 1.25, 1.2, 1.25, 1.25, 1.25, 1.2, 1.25, 1.333, 1.25, 1.25, 1.25]; // what gives each theme its mood
 const DIAL_GAP_MS = 40; // a fast turn ticks no quicker than this, or the ticks run together into a whirr
 let dialAt = -Infinity;
 
@@ -367,6 +370,7 @@ export function playThemeWarp(theme) {
     [1, 1.067, 1.333, 1.5, 2],     // Kyoto: miyako-bushi scale
     [1, 1.5, 2.25, 3],             // Capsule: stacked fifths
     [1, 1.125, 1.5, 2],           // Lakeside bench
+    [1, 1.2, 1.5, 1.667],         // Night train: the sixth chord of an old whistle
   ][theme] ?? [1, 1.5, 2];
   if (theme === 3) noiseBurst(ac, { dur: 0.07, gain: 0.02, bandHz: 2200, q: 1.6 });
   chords.forEach((mult, idx) => {
@@ -430,6 +434,8 @@ const VOICES = {
     beats: [[0, 0.8, 0.8], [0.42, 0.8, 0.9], [0.84, 1.1, 1]] },
   flute: { root: 440, attack: 0.09, bend: -0.03, fade: 0.9, sway: [5.4, 0.006], partials: [[2, 0.16, 0.8], [3, 0.05, 1.5]], start: [0, 2, 4, 9, 7], finish: [9, 7, 4, 2, 0],
     beats: [[0, 0.34, 0.8], [0.27, 0.2, 0.6], [0.4, 0.5, 0.9], [0.8, 0.3, 0.8], [1.04, 0.9, 1]] },
+  platform: { root: 349.23, attack: 0.012, bend: 0, fade: 2.2, partials: [[2, 0.34, 3], [3.01, 0.12, 6], [4.2, 0.05, 11]], start: [7, 4, 0], finish: [12, 7, 9, 4, 0],
+    beats: [[0, 0.7, 0.9], [0.36, 0.7, 0.85], [0.72, 1.2, 1]] },
 };
 const RHYTHMS = {
   start: [[0, 0.43, 0.84], [0.225, 0.39, 0.76], [0.43, 0.46, 1], [0.725, 0.62, 0.86]],
@@ -487,6 +493,63 @@ export function playCueMelody(config, kind = "start", { force = false } = {}) {
   const startAt = soon(ac);
   src.start(startAt);
   idleSuspender.hold(ac, startAt + buf.duration + 0.05);
+}
+
+/*
+ * The sound of a break (soundscape.js). The page asks for it again every second, for as long as the break has left, so
+ * it always knows its own end: should the page or the background process stall, it still fades out in time.
+ */
+const AHEAD_S = 4; // planned this far ahead, so that a late second leaves no gap
+const RISE_S = 1.2; // comes up slowly, from under the reminder melody
+const FADE_S = 2.4;
+let scape = null; // { key, sound, amp, fader, volume, endsAt }
+
+const scapeGain = (config) => 0.4 * (Math.max(0, Math.min(100, Number(config?.volume ?? 80))) / 100);
+
+function fadeScape(from, seconds) {
+  const { sound, fader } = scape;
+  fader.gain.cancelScheduledValues(ctx.currentTime); // it stands at 1 until then
+  fader.gain.setValueAtTime(1, from);
+  fader.gain.linearRampToValueAtTime(0, from + seconds);
+  sound.stop(from + seconds);
+  scape.endsAt = from;
+}
+
+/**
+ * Plays the surroundings of a theme for the `left` seconds to come; asked again, it goes on. A preview is asked for
+ * once, so all of it is planned at the start, and `force` lets it sound while interface sounds are muted.
+ */
+export function playAmbience(theme, config, left, { night = false, force = false } = {}) {
+  if ((!enabled && !force) || !SCAPES[theme]) return stopAmbience(); // a theme may have no sound yet
+  const ac = openCtx();
+  if (!ac) return;
+  const key = `${theme}|${night}`;
+  const now = ac.currentTime;
+  if (scape && (scape.key !== key || force || scape.endsAt <= now)) stopAmbience();
+  if (!scape) {
+    heard("ambience", force);
+    lastSound = performance.now();
+    const amp = ac.createGain();
+    const fader = ac.createGain();
+    amp.gain.setValueAtTime(0, now);
+    amp.connect(fader);
+    fader.connect(ac.destination);
+    scape = { key, amp, fader, volume: -1, endsAt: Infinity, sound: startScape(ac, amp, theme, { night }) };
+  }
+  const volume = scapeGain(config);
+  if (volume !== scape.volume) {
+    scape.amp.gain.setTargetAtTime(volume, now, scape.volume < 0 ? RISE_S : 0.2);
+    scape.volume = volume;
+  }
+  if (Math.abs(now + left - scape.endsAt) > 1.5) fadeScape(now + left, FADE_S); // else it is only the clocks that differ
+  scape.sound.fill(Math.min(scape.endsAt, now + (force ? left : AHEAD_S)));
+  idleSuspender.hold(ac, Math.min(scape.endsAt, now + AHEAD_S) + FADE_S); // on a Mac the device is let go after that
+}
+
+/** Ends it early. One that is fading out, or about to, is left to it. */
+export function stopAmbience() {
+  if (scape && scape.endsAt > ctx.currentTime + 1.5) fadeScape(ctx.currentTime, 0.8);
+  scape = null;
 }
 
 /** Something falls into place */

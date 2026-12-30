@@ -1,3 +1,4 @@
+mod picture;
 mod update;
 
 use serde::{Deserialize, Serialize};
@@ -321,6 +322,7 @@ struct AppState {
     widget_hides: AtomicBool,            // the choice to hide it over full-screen programs
     widget_tucked: Mutex<Option<isize>>, // hidden for this full-screen window, not by the user
     widget_size: Mutex<Option<PhysicalSize<u32>>>, // what its page asked for last
+    picture: Mutex<Option<PathBuf>>, // saved last
     #[cfg(target_os = "macos")]
     widget_pointer: Mutex<MacPointerState>,
     #[cfg(target_os = "macos")]
@@ -940,10 +942,44 @@ fn fit_main(app: tauri::AppHandle, ratio: f64) {
     }
 }
 
+/// Let the window follow the pointer until the button is let go.
+///
+/// Not with the toolkit's own `start_dragging`: on Windows it notes that a drag is on and forgets that only when one
+/// ends. After a quick click the button is up again before the request arrives, so no drag begins, none ends, and
+/// every later request is ignored until the window is resized or the app started again.
+#[cfg(target_os = "windows")]
+fn drag_window(win: &WebviewWindow) {
+    use std::ffi::c_void;
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(key: i32) -> i16;
+        fn GetCursorPos(point: *mut [i32; 2]) -> i32;
+        fn ReleaseCapture() -> i32;
+        fn PostMessageW(hwnd: *mut c_void, message: u32, w: usize, l: isize) -> i32;
+    }
+    const NCLBUTTONDOWN: u32 = 0xA1;
+    const CAPTION: usize = 2;
+    let Ok(hwnd) = win.hwnd().map(|h| h.0 as isize) else { return };
+    // Only the thread the window belongs to can let go of the mouse.
+    let _ = win.run_on_main_thread(move || unsafe {
+        let mut p = [0; 2];
+        let held = [1, 2].iter().any(|&b| GetAsyncKeyState(b) < 0); // either one, as left and right may be swapped
+        if held && GetCursorPos(&mut p) != 0 {
+            ReleaseCapture();
+            PostMessageW(hwnd as *mut c_void, NCLBUTTONDOWN, CAPTION, ((p[1] as u32) << 16 | p[0] as u32 & 0xFFFF) as i32 as isize);
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn drag_window(win: &WebviewWindow) {
+    let _ = win.start_dragging();
+}
+
 #[tauri::command]
 fn widget_start_drag(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("widget") {
-        let _ = win.start_dragging();
+        drag_window(&win);
     }
 }
 
@@ -1414,7 +1450,7 @@ fn widget_full_screen(app: tauri::AppHandle, state: State<AppState>, hide: bool)
 #[tauri::command]
 fn win_start_drag(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.start_dragging();
+        drag_window(&win);
     }
 }
 
@@ -1911,6 +1947,7 @@ pub fn run() {
             widget_hides: AtomicBool::new(false),
             widget_tucked: Mutex::new(None),
             widget_size: Mutex::new(None),
+            picture: Mutex::new(None),
             #[cfg(target_os = "macos")]
             widget_pointer: Mutex::new(MacPointerState::default()),
             #[cfg(target_os = "macos")]
@@ -1950,6 +1987,8 @@ pub fn run() {
             open_link,
             cover_screens,
             quit_app,
+            picture::save_picture,
+            picture::show_picture,
             update::update_info,
             update::check_update,
             update::install_update,

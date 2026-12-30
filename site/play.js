@@ -10,9 +10,9 @@ import { fill } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 /** The reminder sound of each theme: the voice in audio.js and its name. */
-const SOUNDS = [["drop", "溪水微澜"], ["wood", "暖木琴"], ["bell", "晨雾轻铃"], ["bowl", "暮色颂钵"], ["zheng", "湖上古筝"], ["cup", "茶盏清响"], ["eaves", "檐下雨滴"], ["icicle", "雪檐冰铃"], ["suikin", "庭院水琴"], ["orbit", "轨道微光"], ["flute", "泛舟竹笛"]];
+const SOUNDS = [["drop", "溪水微澜"], ["wood", "暖木琴"], ["bell", "晨雾轻铃"], ["bowl", "暮色颂钵"], ["zheng", "湖上古筝"], ["cup", "茶盏清响"], ["eaves", "檐下雨滴"], ["icicle", "雪檐冰铃"], ["suikin", "庭院水琴"], ["orbit", "轨道微光"], ["flute", "泛舟竹笛"], ["platform", "站台晚钟"]];
 export const VOICE = SOUNDS.map(([voice]) => voice);
-const ANIMALS = ["小狐狸", "耳廓狐", "小海獭", "黑猫", "白鹭", "橘猫", "灰猫", "水豚", "柴犬", "宇航猫", "小松鼠"];
+const ANIMALS = ["小狐狸", "耳廓狐", "小海獭", "黑猫", "白鹭", "橘猫", "灰猫", "水豚", "柴犬", "宇航猫", "小松鼠", "小浣熊"];
 
 export function startPlay({ words, lang, calm }) {
   let theme = 4;
@@ -100,7 +100,7 @@ export function startPlay({ words, lang, calm }) {
     hang();
   }, { rootMargin: "500px" }).observe($("real"));
 
-  // ---- Eleven animals on a hill ----
+  // ---- Twelve animals on a hill ----
   $("hill").innerHTML = GALLERY.map((w, i) => `<button type="button" data-pet="${w.id}" style="--i:${i}"><span></span><b>${t(ANIMALS[w.id])}</b><small>♪ ${t(SOUNDS[w.id][1])}</small></button>`).join("");
   let napping = false;
   const settle = () => {

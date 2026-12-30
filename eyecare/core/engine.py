@@ -15,6 +15,7 @@ SAFE = {"desktop", "pdf", "code", "other"}
 # ordinary use lasts as long as the user has set, easier use lasts longer and harder use ends sooner.
 ORDINARY = dict(input=.1, visual=.1)
 PACE_S = 20  # seconds that count for how hard the use is right now
+SHORT_REST = math.log2(5)  # half of a full rest takes off four fifths. Chosen so that a short break is worth taking, not measured
 SHORTEST, LONGEST = 2/3, 7/6  # of the time set, whatever happens. Not everything that tires shows, so it gives less than it takes
 
 
@@ -36,6 +37,7 @@ def validate(c):
     if not 0<=c.get("visual_percent",100)<=150:raise ValueError("视觉灵敏度超出范围")
     if c.get("pom_remind","smart") not in ("smart","always","never"):raise ValueError("pom_remind")
     if c.get("min_break_s",1)>c["max_break_s"]:raise ValueError("最短建议不能超过最长建议")
+    if c.get("rest_sound","rest") not in ("always","rest","off"):raise ValueError("rest_sound")
     if c.get("home_layout","even") not in ("even","view","info","wide","immerse"):raise ValueError("home_layout")
     if c.get("widget_fullscreen","show") not in ("show","hide"):raise ValueError("widget_fullscreen")
     if c.get("backlight","auto") not in ("auto","low","mid","high"):raise ValueError("backlight")
@@ -71,6 +73,8 @@ def timing_reason(ctx, intensity, adaptive, c):
                   else "游戏静默 · 无法确认回合结束")
     elif ctx not in SAFE:
         return "场景未确认"
+    elif c.get("meeting_wait"):
+        return "可能在开会"
     elif c.get("pom_wait"):
         return "番茄钟进行中"
     elif c.get("typing_wait"):
@@ -112,19 +116,26 @@ class Usage:
     away_reset: int = 0
     debt: float = 0.0
     debt_reason: str = ""
-    relief_s: float = 0.0
     pace: float = 1.0  # how fast the load grows at the moment; 1 is ordinary use
 
     def reset_round(self):
         self.pace = 1.0
         self.streak = self.high = self.late = 0
         self.input_s = self.camera_s = self.ease_s = 0
-        self.relief_s = 0.0
         self.visual.clear()
         self.gap = self.idle_paused = False
 
+    def ease(self, share):
+        """A short rest takes this share off the round: the time as well as everything that was added to it."""
+        keep = 1 - share
+        self.streak, self.high, self.late = (round(v * keep) for v in (self.streak, self.high, self.late))
+        self.input_s *= keep
+        self.camera_s *= keep
+        self.ease_s *= keep
+        self.visual = {k: v * keep for k, v in self.visual.items()}
+
     def raw(self):
-        """The load before any limit and before what a short rest gave back."""
+        """The load before any limit."""
         return self.streak + self.input_s + sum(self.visual.values()) + self.camera_s - self.ease_s
 
     def contributions(self):
@@ -213,18 +224,23 @@ def limits(set_s):
     return round(set_s * SHORTEST), round(set_s * LONGEST)
 
 
-def strained_seconds(u,c,*,inputs=True,visual_seconds=None):
-    """Load so far, before what a short rest gave back. With "span" in c (see Live.policy_config) it reaches the target within that many seconds of use."""
+def load_seconds(u,c,*,inputs=True,visual_seconds=None):
+    """Load so far. With "span" in c (see Live.policy_config) it reaches the target within that many seconds of use."""
     visual = sum(u.visual.values()) if visual_seconds is None else visual_seconds
     raw = u.streak + (u.input_s if inputs else 0) + visual + u.camera_s - u.ease_s
     if "span" in c:
         shortest, longest = c["span"]
         raw = max(u.streak * c["adaptive_s"] / longest, min(u.streak * c["adaptive_s"] / shortest, raw))
-    return raw
+    return max(0.0, raw)
 
 
-def load_seconds(u,c,**how):
-    return max(0.0, strained_seconds(u,c,**how) - u.relief_s)
+def duration(v):
+    v = max(0, int(v))
+    if v >= 3600:
+        return f"{v // 3600} 小时 {(v % 3600) // 60} 分"
+    if v < 60:
+        return f"{v} 秒"
+    return f"{v // 60} 分 {v % 60} 秒" if v % 60 else f"{v // 60} 分钟"
 
 
 def _activity_match_mult(activity_name, dominant_dim):
@@ -240,10 +256,12 @@ def _activity_match_mult(activity_name, dominant_dim):
 
 
 def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_reset=False):
-    """Continuous dual-reservoir recovery for both micro-breaks and full breaks."""
+    """A rest of effective_break_s starts the round over. A shorter one takes off part of it, most of that
+    for its first seconds. What a longer one gives on top is Live.rest_bonus."""
     seconds = max(0, int(seconds))
     mult = _activity_match_mult(activity_name, dominant_dim)
     eff_s = seconds * mult
+    used = u.streak
     if full_reset or seconds >= c["effective_break_s"]:
         u.reset_round()
         if u.debt > 0:
@@ -251,19 +269,16 @@ def apply_recovery(u, c, seconds, *, activity_name="", dominant_dim=None, full_r
             if u.debt < 45.0:
                 u.debt = 0.0
                 u.debt_reason = ""
-        return dict(effective=True, remaining_debt=u.debt, relieved_s=0.0, matched=mult > 1.0)
+        return dict(effective=True, remaining_debt=u.debt, relieved_s=used, matched=mult > 1.0)
     if seconds >= 15:
-        frac = 1.0 - math.exp(-eff_s / 75.0)
-        current = load_seconds(u, c)
-        credit = min(current * 0.65, c["adaptive_s"] * 0.55 * frac)
-        u.relief_s = round(u.relief_s + credit, 1)
+        u.ease(1 - (1 - seconds / c["effective_break_s"]) ** SHORT_REST)
         if u.debt > 0:
             u.debt = round(u.debt * math.exp(-eff_s / 240.0), 1)
             if u.debt < 45.0:
                 u.debt = 0.0
                 u.debt_reason = ""
-        return dict(effective=False, remaining_debt=u.debt, relieved_s=round(credit, 1), matched=mult > 1.0)
-    return dict(effective=False, remaining_debt=u.debt, relieved_s=0.0, matched=False)
+        return dict(effective=False, remaining_debt=u.debt, relieved_s=used - u.streak, matched=mult > 1.0)
+    return dict(effective=False, remaining_debt=u.debt, relieved_s=0, matched=False)
 
 
 def suggested_seconds(u,c,wait=0):

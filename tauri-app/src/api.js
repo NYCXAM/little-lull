@@ -32,11 +32,11 @@ export async function isTauri() {
   return Boolean(await getTauriInvoke());
 }
 
-export async function tauriCall(cmd, args = {}) {
+export async function tauriCall(cmd, args = {}, options) {
   const invoke = await getTauriInvoke();
   if (!invoke) return null;
   try {
-    return await invoke(cmd, args);
+    return await invoke(cmd, args, options);
   } catch (err) {
     console.warn("tauriCall failed:", cmd, err);
     return null;
@@ -219,7 +219,6 @@ function buildDemoState() {
         effective_target: 1800,
         debt_penalty: 0,
         debt: 0,
-        relief_s: 0,
         load: 985,
         remaining: 815,
         overtime: 0,
@@ -228,7 +227,6 @@ function buildDemoState() {
         stamina_pct: 45,
         dominant_dim: "near",
         dominant_label: "看小字",
-        micro_break_s: 35,
         debt_note: "",
         dimensions: { near: 98, glare: 56, dynamic: 14, interaction: 112, cumulative: 835 },
       },
@@ -259,6 +257,7 @@ function buildDemoState() {
       rest: null,
       prompt: null,
       pending_return: null,
+      meeting: null,
       feeling: false,
       feedback: false,
       choice: { name: "室内远眺", seconds: 70, guide: "看向房间里最远的东西，让眼睛放松。" },
@@ -318,6 +317,7 @@ function buildDemoState() {
       left: 1500,
       running: false,
       waiting: false,
+      held: false,
       fresh: true,
       card: "",
       rounds: 2,
@@ -367,6 +367,7 @@ function buildDemoState() {
         "「游戏结束后」提醒你最容易接受（82%），「到时间直接提醒」最不容易（31%）。",
         "本周开始的休息里，有 94% 休息够了时间（上周 86%）。",
       ],
+      week: demoWeek(),
       timeline_round: [
         {
           kind: "segment", id: 1, round_id: 1, start_label: "21:00", duration_s: 1080, task: "阅读", original_task: "阅读",
@@ -410,8 +411,8 @@ function buildDemoState() {
       lang: getLang(), toured: true, adaptive_s: 1800, fixed_s: 1800, minimum_s: 600, snooze_s: 300, cooldown_s: 900,
       max_break_s: 120, min_break_s: 15, effective_break_s: 60, idle_pause_s: 120,
       away_reset_s: 300, return_prompt_s: 300, post_game_s: 1200, post_game_settle_s: 8,
-      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, enabled: true,
-      pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, long_breaks: true,
+      visual_percent: 100, volume: 80, sound_preset: "drop", sound: true, rest_sound: "rest", enabled: true,
+      pre_due: true, auto_end_rest: true, post_game: true, game_cue: true, meeting_quiet: true, long_breaks: true,
       visual_trial: true, capture_games: true, hourly_adapt: false, ml_assist: false, quiet_night: false,
       dim_rest: true, audio_guide: true, strategy: "adaptive", ceiling: "card", pom_remind: "smart",
       auto_dim: false, dim_by: "picture", dim_max: 30, dim_games: false,
@@ -428,9 +429,19 @@ function buildDemoState() {
       { code: "suikin", label: "庭院水琴" },
       { code: "orbit", label: "轨道微光" },
       { code: "flute", label: "泛舟竹笛" },
+      { code: "platform", label: "站台晚钟" },
     ],
     last_toast: null,
   };
+}
+
+/** Seven days up to today that fit the sums above. */
+function demoWeek() {
+  const days = [[14400, 3], [16200, 4], [12900, 2], [0, 0], [0, 0], [9600, 2], [4820, 4]].map(([use_s, rests], i) => {
+    const d = new Date(Date.now() - (6 - i) * 86400000);
+    return { date: [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"), use_s, rests };
+  });
+  return { days, use_s: days.reduce((sum, d) => sum + d.use_s, 0), rests: days.reduce((sum, d) => sum + d.rests, 0) };
 }
 
 /** Made-up sums per app: minutes, blinks a minute, centimetres. `?apps=1` shows only so many. */
@@ -474,7 +485,13 @@ function getDemoState() {
   const seconds = Math.floor((Date.now() - _demoAt) / 1000);
   _demoAt += seconds * 1000;
   for (let i = 0; i < Math.min(seconds, 3600); i++) demoSecond(_demoState);
-  return _demoState;
+  return demoAmbience(_demoState);
+}
+
+function demoAmbience(s) {
+  const { rest_sound: when } = s.config;
+  s.live.ambience = !s.live.paused && (when === "always" || (when === "rest" && Boolean(s.live.rest && !s.live.rest.milestone)));
+  return s;
 }
 
 /** The sample round runs like a real one: every second of use adds to the load. */
@@ -494,7 +511,10 @@ function demoSecond({ live, desk, signals }) {
   if (rest) {
     rest.elapsed += 1;
     rest.left = Math.max(0, rest.target - rest.elapsed);
-    rest.milestone ||= rest.left === 0;
+    if (!rest.left && !rest.milestone) {
+      rest.milestone = true;
+      _demoState.last_toast = { id: (_demoState.last_toast?.id ?? 0) + 1, sound: "finish" };
+    }
     return;
   }
   if (live.paused) return;
@@ -534,19 +554,21 @@ function setDemoLoad(live, load) {
 }
 
 /** After a break the round starts over. */
-function demoRested(live) {
-  live.streak = 0;
-  live.contributions = Object.fromEntries(Object.keys(live.contributions).map((k) => [k, 0]));
-  setDemoLoad(live, 0);
+function demoRested(live, seconds = 60) {
+  const keep = Math.max(0, 1 - seconds / 60) ** Math.log2(5); // as in engine.py
+  live.streak = Math.round(live.streak * keep);
+  live.contributions = Object.fromEntries(Object.entries(live.contributions).map(([k, v]) => [k, v * keep]));
+  setDemoLoad(live, Math.round(live.load * keep));
 }
 
 let _demoAt = Date.now();
 let _demoCleared = null;
-const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute"];
+const demoSounds = ["drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute", "platform"];
 
 function applyDemoAction(action, p = {}) {
   const s = getDemoState();
   let extra = {};
+  if (action.startsWith("desk_pom_")) s.desk.held = false;
   if (action === "desk_set_theme") {
     if (themeId(p.theme) !== s.desk.theme) s.desk.vista = s.desk.vista_phase = "";
     s.desk.theme = themeId(p.theme);
@@ -604,6 +626,10 @@ function applyDemoAction(action, p = {}) {
     s.signals.capture_requested = !s.signals.capture_requested;
   } else if (action === "toggle_pause") {
     s.live.paused = !s.live.paused;
+    if (s.live.paused && s.desk.running) {
+      if (s.live.rest?.pomodoro) endDemoRest(s.live);
+      Object.assign(s.desk, { running: false, held: true });
+    } else if (!s.live.paused && s.desk.held) Object.assign(s.desk, { running: true, held: false });
   } else if (action === "set_focus") {
     s.live.focus_left = Number(p.minutes || 30) * 60;
   } else if (action === "start_rest" && s.desk.phase === "break") {
@@ -630,8 +656,10 @@ function applyDemoAction(action, p = {}) {
     const idx = (list.indexOf(s.live.choice.name) + 1) % list.length;
     s.live.choice = { ...s.live.choice, name: list[idx] };
   } else if (action === "mark_rested") {
-    demoRested(s.live);
-    extra.note = `已记下你休息了 ${p.seconds || 120} 秒，用眼时间重新开始计算。`;
+    const { seconds = 120 } = p;
+    const before = s.live.streak;
+    demoRested(s.live, seconds);
+    extra.note = seconds < 60 ? `已记下你歇了 ${seconds} 秒，用眼时间减少了 ${fmtDur(before - s.live.streak)}。` : `已记下你休息了 ${seconds} 秒，用眼时间重新开始计算。`;
   } else if (action === "correct_scene") {
     s.live.scene = p.label;
     Object.assign(s.signals.scene, { title: p.label, evidence: "你告诉我的，下次会记得", unsure: false, pin: "claude.exe" });
@@ -656,5 +684,5 @@ function applyDemoAction(action, p = {}) {
     Object.assign(s.config, p.config);
     demoSounds[s.desk.theme] = s.config.sound_preset;
   }
-  return { ok: true, ...extra, state: s };
+  return { ok: true, ...extra, state: demoAmbience(s) };
 }

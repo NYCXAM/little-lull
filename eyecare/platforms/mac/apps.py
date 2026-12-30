@@ -132,6 +132,23 @@ MAC_WORK_BUNDLES: frozenset[str] = frozenset({
     "com.apple.ibooksx",
 })
 
+# System listeners for "Hey Siri", dictation and speech recognition; never count as a call.
+SYSTEM_MIC_BUNDLES: frozenset[str] = frozenset({
+    "com.apple.corespeech",
+    "com.apple.corespeechd",
+    "com.apple.siri",
+    "com.apple.assistantd",
+    "com.apple.siri.embeddedspeech",
+    "com.apple.localspeechrecognition",
+    "com.apple.speech.speechrecognitionserver",
+})
+
+# Shared macOS media daemons serve many apps, so they count for the mic but stay unnamed in apps.
+SHARED_MIC_BUNDLES: frozenset[str] = frozenset({
+    "com.apple.webkit.gpu",
+    "com.apple.avconferenced",
+})
+
 # Friendly names shown in the macOS UI when an app is not currently open.
 DEFAULT_DISPLAY_NAMES: dict[str, str] = {
     "explorer.exe": "Finder",
@@ -220,6 +237,18 @@ DEFAULT_DISPLAY_NAMES: dict[str, str] = {
     "com.apple.preview": "Preview",
     "com.apple.ibooksx": "Books",
 }
+
+
+def strip_helper_bundle(bundle_id: str) -> str:
+    """Drop a trailing '.helper' and anything after it so helper processes map to their app."""
+    key = str(bundle_id or "").strip().casefold()
+    if not key:
+        return ""
+    parts = key.split(".")
+    for i in range(2, len(parts)):
+        if parts[i] == "helper":
+            return ".".join(parts[:i])
+    return key
 
 
 def canonical_app_id(bundle_id: str) -> str:

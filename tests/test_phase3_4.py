@@ -13,7 +13,7 @@ from eyecare.core.ml import (
     extract_accept_features,
     extract_threshold_features,
 )
-from eyecare.core.recap import daily_recap, weekly_recap
+from eyecare.core.recap import daily_recap, week_picture, weekly_recap
 from eyecare.core.timeline import Timeline, segment_summary
 from eyecare.core.timing import TimingStats
 from eyecare.core.vision import Frame
@@ -87,12 +87,12 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         now = datetime(2026, 12, 22, 15, 0, 0)
         m = Live(defaults() | dict(adaptive_s=5, minimum_s=5, max_defer_s=180), now)
         delivered_at = None
-        for i in range(25):
+        for i in range(300):
             if m.step(m.u.now + timedelta(seconds=1), "code", "normal", lambda: True, typing=True):
                 delivered_at = i + 1
                 break
         self.assertIsNotNone(delivered_at)
-        self.assertLessEqual(delivered_at, 16)
+        self.assertTrue(180 <= delivered_at <= 190, delivered_at)  # three minutes, and no longer
         self.assertTrue(m.prompt)
 
     def test_optional_hourly_adaptation_toggle(self):
@@ -155,6 +155,11 @@ class Phase3TimelineRecapTimingTests(unittest.TestCase):
         self.assertIn("减少", joined)
         self.assertIn("晚上看偏亮画面", joined)
         self.assertIn("游戏结束后", joined)
+        a.days[str(now.date() - timedelta(days=5))] = dict(use_s=299, effective=1)  # too little to count, here as there
+        week = week_picture(a)
+        self.assertEqual([d["date"] for d in week["days"]], [f"2026-12-{d}" for d in range(16, 23)])
+        self.assertEqual([d["rests"] for d in week["days"]], [0, 0, 5, 5, 5, 5, 5])
+        self.assertEqual((week["use_s"], week["rests"]), (5 * 7200, 25))
         d_lines = daily_recap(a, ts)
         self.assertTrue(1 <= len(d_lines) <= 4)
 

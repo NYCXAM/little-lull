@@ -25,6 +25,8 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 **Reminders that fit in**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
 - The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
+- While you type it waits for you to stop, for 3 minutes at most.
+- No reminders in meetings: while another app uses the microphone or camera, the card waits until it is done. Discord voice often runs for hours, so it does not count as one.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
@@ -38,7 +40,8 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 ![The screen dims gradually on a white webpage and brightens again in the dark editor.](docs/images/en/dimming.webp)
 
 **Themes and desktop companions**
-- Eleven themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
+- Twelve themes, each with its own landscape, animal, sounds and desktop widget. The light follows sunrise and sunset where you are.
+- During a break you can close your eyes and listen: rain on the window, waves, a stream, each theme has its own, and you can also let it play all the time, or turn it off without losing the other sounds. A sound tells you when the break is over. Some of it is made by code while it plays, the rest was made with OpenAI Sound.
 - The desktop widget shows the time left. Hang other cards below it: focus timer, to-do list, notes, live readings, today's totals.
 - Five layouts for the home page, from a full-window landscape to all the numbers at once.
 
@@ -47,6 +50,7 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 **Tools and statistics**
 - A focus timer that switches between focus and breaks by itself (25 and 5 minutes to start with, both can be changed), a to-do list and quick notes.
 - Screen time by the hour, a timeline of the day, and which kind of reminder you tend to accept.
+- A picture of your week with the landscape of your theme, to save or copy and share yourself. It is drawn on your computer and not uploaded.
 - English and Chinese. Switching takes effect at once.
 
 [![The focus timer and to-do list sit side by side on the home page.](docs/images/en/focus.webp)](docs/images/en/main.webp)
@@ -68,7 +72,7 @@ Everything is on the page of the [latest release](https://github.com/NYCXAM/litt
 
 ### Windows
 
-1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 20 MB.
+1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 28 MB.
 2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
 3. Follow the installer. It installs for your user account only, needs no administrator rights, and needs no Python or other tools.
 
@@ -125,7 +129,7 @@ A tour of about a minute opens the first time. Every choice takes effect at once
 
 After that:
 - Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit. On a Mac it stays in the menu bar, and a click on the icon shows all of these.
-- Rested already? Click **Just rested** and the time starts over.
+- Rested already? Click **Just rested**. After 60 seconds or more the time starts over, and 30 seconds take about 80% off. That is to make a quick break worth taking, not a medical rule.
 - It got wrong what you are doing? Pick the right one under **Wrong?**.
 - Reminders are unwelcome in one app? Go to **Settings → Apps**.
 - The tour can be opened again from **Settings → Take the tour**.
@@ -199,6 +203,7 @@ These are the main ones. The full list with the licence texts is in `THIRD-PARTY
 - **Screen analysis is off by default.** When on, pictures of the screen are turned into numbers in memory, such as brightness and amount of text, and dropped at once. No screenshots are saved, no text is recognised and no window titles are read.
 - **The camera is off by default.** Pictures are analysed in memory and dropped. Distance and blinks are not recorded. Only the calibration is saved. If you separately turn on "Which app is hardest on your eyes", totals for each app are saved too, and you can clear them at any time.
 - **Keyboard and mouse:** it counts how often they are used and which kind of key, never which key.
+- **The microphone** is never opened. To stay quiet in meetings, the app asks the system whether another app is using the microphone or camera, and does not save the answer. You can turn this off in the settings.
 - **What is saved** stays in `%LOCALAPPDATA%\AdaptiveEyeCare` (on a Mac `~/Library/Application Support/AdaptiveEyeCare`): your settings, to-do list, notes and usage totals.
 
 For those who want to check: [MediaPipe](#how-it-works), which the camera uses, would normally send usage statistics, without pictures, to Google. The camera window may only reach your own computer, so they never leave, and [a test](tauri-app/test/offline.test.mjs) watches for this. WebView2 is held to your own computer in the same way, in [`tauri.conf.json`](tauri-app/src-tauri/tauri.conf.json). The code that looks for updates is in [`update.rs`](tauri-app/src-tauri/src/update.rs).
@@ -260,7 +265,7 @@ py -3.13 tools/installer/build.py
 | `eyecare/platforms/windows` | Foreground window, input, screen, brightness, dimming, start with Windows |
 | `eyecare/platforms/mac` | The same for the Mac |
 | `eyecare/bridge.py` | The background process. Serves the interface on 127.0.0.1 only |
-| `native` | Two C++ helpers: `capture.exe` turns the screen into numbers, `input.dll` counts input |
+| `native` | Three C++ helpers: `capture.exe` turns the screen into numbers, `input.dll` counts input, `media.dll` asks Windows who uses the microphone and camera |
 | `native/mac` | The Swift program that reads the screen, counts input and dims on a Mac |
 | `tauri-app/src` | Interface, desktop widget and reminder card. Landscapes and animals are in `scenes` |
 | `tauri-app/src/en.js` | The English texts. The code is written with Chinese texts, which are replaced when shown; `test/words.test.mjs` finds missing ones |

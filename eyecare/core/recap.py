@@ -51,6 +51,19 @@ def _window_stats(archive, start_ago, length):
     )
 
 
+def week_picture(archive):
+    """The numbers behind the picture of the week: the days weekly_recap() counts, oldest first."""
+    cur = _window_stats(archive, 0, 7)
+    days = []
+    for ago in range(6, -1, -1):
+        date = archive.date - timedelta(days=ago)
+        row = archive.days.get(str(date)) or {}
+        counted = row.get("use_s", 0) >= 300  # as in _window_stats
+        days.append(dict(date=str(date), use_s=row["use_s"] if counted else 0,
+                         rests=row.get("effective", 0) if counted else 0))
+    return dict(days=days, use_s=cur["use_s"], rests=cur["effective"])
+
+
 def daily_recap(archive, timing=None, timeline=None):
     """Generate 2-4 concise, factual insights for today."""
     row = archive.today

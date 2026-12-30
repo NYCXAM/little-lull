@@ -8,8 +8,8 @@ export const esc = (s) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-/** Themes are numbered 0-9; anything else falls back to the first. */
-export const THEMES = 11;
+/** Themes are numbered from 0; anything else falls back to the first. */
+export const THEMES = 12;
 export const themeId = (t) => (Number.isInteger(Number(t)) && t >= 0 && t < THEMES ? Number(t) : 0);
 export const isMac = (state) => state?.platform === "macos";
 export const appLabel = (app, names) => (names && names[app]) || app;
@@ -66,13 +66,14 @@ export function setText(el, text, values) {
 
 /**
  * What the big clock counts down to. During a pomodoro that is its own break, unless one for the eyes comes sooner.
+ * Paused, it stands at what it showed; `held` is a pomodoro that was stopped with everything else.
  * `half`: "focus", "break", "back" while the next round waits for the user, or "" outside a pomodoro.
  */
 export function bigClock({ live, desk }) {
   const now = (half, left = desk.left) => ({ half, left });
-  if (live.paused) return now("", live.estimate);
+  if (live.paused && !desk.held) return now("", live.estimate);
   if (desk.waiting) return now("back");
-  if (live.rest && !live.rest.pomodoro || !desk.running) return now("", live.estimate);
+  if (live.rest && !live.rest.pomodoro || !(desk.running || desk.held)) return now("", live.estimate);
   if (desk.phase === "break") return now("break");
   return desk.holding || desk.left <= live.estimate ? now("focus") : now("", live.estimate);
 }

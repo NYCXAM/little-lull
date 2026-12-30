@@ -46,6 +46,9 @@ body[data-theme="9"][data-shade="dusk"] { --bg: #13141e; --paper: #1c1f31; --mut
 body[data-theme="10"][data-shade="dawn"] { --bg: #eeece1; --paper: #fbfaf7; --muted: #546b62; --line: #dce0d1; --wash: #eaebde; }
 body[data-theme="10"][data-shade="dusk"] { --bg: #dfd9c4; --paper: #f4f0e9; --muted: #486058; --line: #cecfb7; --wash: #dcdac5; }
 body[data-theme="10"][data-shade="night"] { --bg: #10191a; --paper: #182527; --ink: #ebf3ec; --muted: #a0b5ac; --line: #2a3d3b; --wash: #213433; --accent: #f0a0bd; --accent-ink: #2f0e1c; }
+body[data-theme="11"][data-shade="dawn"] { --bg: #1b211e; --paper: #242c28; --muted: #b4c3ba; --line: #38463f; --wash: #2d3732; }
+body[data-theme="11"][data-shade="day"] { --bg: #1c2823; --paper: #25332d; --muted: #b4c3ba; --line: #3a4c44; --wash: #2e3f37; }
+body[data-theme="11"][data-shade="dusk"] { --bg: #171d18; --paper: #20271f; --muted: #b0beb2; --line: #35402f; --wash: #2a3328; }
 body[data-shade="night"]:is([data-theme="0"], [data-theme="1"], [data-theme="4"], [data-theme="5"], [data-theme="7"], [data-theme="8"], [data-theme="10"]) {
   --card-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 13%, transparent), 0 16px 38px rgba(3, 7, 10, 0.5);
 }

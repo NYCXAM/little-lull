@@ -14,6 +14,8 @@ import {
   playTodoCheck,
   playApproachingEnd,
   playCueMelody,
+  playAmbience,
+  stopAmbience,
   playSnap,
   playNav,
   playOpen,
@@ -27,6 +29,7 @@ import { loadColor, pairColors, sparkColors, taskColor } from "./palette.js";
 import { LANGS, appName, followLang, getLang, own, say, startLang, switchLang, t } from "./i18n.js";
 import { appLabel, esc, fmtClock, fmtDur, fmtMins, isMac, loadName, macText, setHTML, setText, themeId, bigClock, dimCell, dimLine, dimEach, dimGuess, PACE_NAMES, paceLines, paceMark } from "./format.js";
 import { SCENES, viewOf } from "./sky.js";
+import { SCAPES } from "./soundscape.js";
 import { mountPet, strokePet } from "./pet.js";
 import { seatInScene, seatOnWidget } from "./seat.js";
 import { keepLegible } from "./legible.js";
@@ -34,6 +37,7 @@ import { shadeLike } from "./shade.js";
 import { openTour } from "./tour.js";
 import { appsCard, calibrate, cameraCard, cameraClick, cameraStrip, followCamera, patchCamera } from "./camera-ui.js";
 import { openVista } from "./vista.js";
+import { openWeek } from "./week.js";
 import { MODULES, attachedModules } from "./modules.js";
 import { makeSortable } from "./sortable.js";
 import { mountAmbient } from "./ambient.js";
@@ -47,6 +51,8 @@ const POM_REMIND_HELP = {
   always: "到时间就提醒",
   never: "只在番茄钟休息时提醒",
 };
+
+const AMBIENCE = [["always", "一直"], ["rest", "休息时"], ["off", "不播放"]];
 
 const PLAIN_DOM = {
   near: "小字阅读",
@@ -369,6 +375,11 @@ function buildShell() {
               </div></div>
             </section>
           </div>
+
+          <!-- 赏景 only: the curves of the screen analysis, brought here by arrange() -->
+          <section class="desk-card signals-card" id="signals-card">
+            <div class="desk-head"><h3>屏幕分析</h3></div>
+          </section>
 
           <!-- Desktop widget: contents, order and size -->
           <section class="desk-card widget-studio-card">
@@ -823,9 +834,13 @@ function updateHero(state) {
     ? { focus: "专注中 · 距离番茄钟休息", break: "番茄钟休息时间", back: "休息好了 · 回来就开始专注" }[clock.half]
     : live.focus_left > 0
     ? `免打扰还剩 ${fmtClock(live.focus_left)}`
+    : live.meeting
+    ? "可能在开会，先不提醒"
     : live.idle_paused
     ? "你没有在操作，计时已暂停"
     : "距离下次休息");
+  const users = (live.meeting?.apps || []).map((app) => appLabel(app, knownAppNames(state)));
+  document.getElementById("hero-kicker").title = !live.meeting ? "" : users.length ? t("{a} 正在用麦克风或摄像头", { a: users.join(", ") }) : t("别的软件正在用麦克风或摄像头");
   document.getElementById("hero-map").dataset.half = clock.half;
   setText(document.getElementById("hero-digits"), fmtClock(clock.left));
   setText(document.getElementById("hero-mode-tag"), clock.half ? `专注 ${state.desk.minutes} 分钟，休息 ${state.desk.break_minutes} 分钟` : state.config.strategy === "fixed" ? "固定时间提醒" : "按用眼负荷计时");
@@ -877,6 +892,10 @@ function arrange(state = ui.state) {
   const main = document.getElementById("view-main");
   if (main.dataset.layout === layout) return;
   main.dataset.layout = layout;
+  // 赏景 has the curves in a card of their own above the widget's, the others under the scene
+  const grid = document.getElementById("signals-grid");
+  if (layout === "view") document.getElementById("signals-card").append(grid);
+  else document.getElementById("cam-strip").before(grid);
   renderInsights(state);
   fitNote();
 }
@@ -924,8 +943,28 @@ const LAYOUTS = [
   ["info", "信息", "景色收成一条，多看数据和统计"],
 ];
 
+/** The curves of the screen analysis. Their card in 赏景 is always there, also during a break. */
+function updateCharts(state, theme) {
+  const show = state.desk.show_charts !== false || document.getElementById("view-main").dataset.layout === "view";
+  document.getElementById("signals-grid").classList.toggle("hidden", !show);
+  if (!show) return;
+  const { live, signals: sig } = state;
+  const vals = sig.values || [null, null, null, null];
+  const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+  setText(document.getElementById("m-val-0"), live.level_label || "适中");
+  setText(document.getElementById("m-val-1"), pctStr(vals[1]));
+  setText(document.getElementById("m-val-2"), pctStr(vals[2]));
+  setText(document.getElementById("m-val-3"), pctStr(vals[3]));
+  setText(document.getElementById("m-val-4"), dimCell(state.dim));
+  const colors = sparkColors(theme);
+  for (let i = 0; i < 5; i++) {
+    setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
+  }
+}
+
 function updateMainBody(state) {
   const theme = themeId(state.desk.theme);
+  updateCharts(state, theme);
   const live = state.live;
   const sig = state.signals;
   const st = live.stamina;
@@ -957,6 +996,7 @@ function updateMainBody(state) {
       <div class="rest-clock"></div>
       <div style="font-size:19px;font-weight:700;">${esc(live.rest.activity)}</div>
       <div style="max-width:420px;opacity:0.84;font-size:13.5px;">${esc(live.rest.guide)}</div>
+      ${live.ambience && left && state.desk.sound !== false ? `<div style="font-size:12px;opacity:0.84;">不用看着倒计时，结束时会响一声</div>` : ""}
       <div class="rest-note" style="font-size:12px;opacity:0.7;"></div>
       <div style="display:flex;gap:10px;margin-top:8px;">
         <button class="btn-primary" data-ract="${go[1]}">${go[0]}</button>
@@ -965,7 +1005,7 @@ function updateMainBody(state) {
     setText(document.querySelector("#rest-body .rest-clock"), fmtClock(left));
     setText(document.querySelector("#rest-body .rest-note"), pom
       ? (milestone ? `回来操作电脑，就开始 ${minutes} 分钟专注` : `你回来后，自动开始 ${minutes} 分钟专注`)
-      : milestone ? "休息够了，回来操作就会自动结束" : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`);
+      : milestone ? (live.rest.elapsed < state.config.effective_break_s ? `歇满 ${state.config.effective_break_s} 秒，用眼时间就重新计算` : "休息够了，回来操作就会自动结束") : `已休息 ${live.rest.elapsed} 秒，共 ${live.rest.target} 秒`);
     return;
   }
   restBox.classList.add("hidden");
@@ -999,8 +1039,6 @@ function updateMainBody(state) {
   capBtn.classList.remove("hidden");
   const showCharts = state.desk.show_charts !== false;
   setText(document.getElementById("btn-toggle-charts"), showCharts ? "收起曲线" : "显示曲线");
-  const grid = document.getElementById("signals-grid");
-  grid.classList.toggle("hidden", !showCharts);
   const permDenied = mac && Boolean(sig.permission_denied);
   const blind = document.getElementById("blind-note"); // why three of the four numbers are missing
   blind.classList.toggle("hidden", !permDenied && !sig.paused);
@@ -1017,20 +1055,6 @@ function updateMainBody(state) {
   setText(capBtn, capLabel);
 
   setHTML(document.getElementById("cam-strip"), showCharts ? cameraStrip(state.camera, mac) : "");
-
-  if (showCharts) {
-    const vals = sig.values || [null, null, null, null];
-    const pctStr = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
-    setText(document.getElementById("m-val-0"), live.level_label || "适中");
-    setText(document.getElementById("m-val-1"), pctStr(vals[1]));
-    setText(document.getElementById("m-val-2"), pctStr(vals[2]));
-    setText(document.getElementById("m-val-3"), pctStr(vals[3]));
-    setText(document.getElementById("m-val-4"), dimCell(state.dim));
-    const colors = sparkColors(theme);
-    for (let i = 0; i < 5; i++) {
-      setHTML(document.getElementById(`m-spark-${i}`), renderSparkSVG(sig.history, i, colors[i], theme));
-    }
-  }
 
   const pace = paceLines(live);
   for (const [id, text] of [["pace-pill", pace.name], ["pace-speed", pace.speed], ["pace-when", { focus: live.stamina.overtime ? pace.when : "番茄钟到点再休息", break: "现在就可以休息" }[bigClock(state).half] ?? pace.when], ["brief-pace", pace.name]])
@@ -1269,7 +1293,8 @@ function recapCard(state) {
     <div class="desk-head"><h3>用眼小结</h3>${seg("recap", [["daily", "今日"], ["weekly", "本周"]], ui.recapMode)}</div>
     <ul class="recap-list" data-keep-scroll>
       ${items.length ? items.map((l) => `<li>${esc(l)}</li>`).join("") : "<li>记录积累后会在这里总结你的用眼变化。</li>"}
-    </ul>`;
+    </ul>
+    ${an.week?.use_s ? '<button class="btn-ghost recap-picture" data-week="open">做成本周小结图</button>' : ""}`;
 }
 
 const HOUR_VIEWS = {
@@ -1487,6 +1512,9 @@ async function onInsightClick(ev) {
   } else if (hit("apps")) {
     ui.allApps = hit("apps") === "all";
     renderInsights(ui.state);
+  } else if (hit("week")) {
+    playOpen(themeId(ui.state.desk.theme));
+    openWeek(ui.state);
   } else if (hit("cam")) {
     await cameraClick(ev, { dispatch }, () => {});
   }
@@ -1712,7 +1740,7 @@ function renderSettingsView(state) {
           </div>
           ${stepField("adaptive_min", "连续用眼多久提醒", Math.round((c[c.strategy === "fixed" ? "fixed_s" : "adaptive_s"] || 1800) / 60), 10, 90, 5, "分", "按用眼负荷调整时，轻松的话最多晚六分之一，费眼的话最多早三分之一")}
           ${stepField("max_break_s", "每次最多休息", c.max_break_s ?? 120, 45, 300, 15, "秒", "当天用眼越久，建议的休息越长，但不超过这里")}
-          ${stepField("effective_break_s", "休息多久才算数", c.effective_break_s ?? 60, 20, 180, 10, "秒")}
+          ${stepField("effective_break_s", "休息多久重新计时", c.effective_break_s ?? 60, 20, 180, 10, "秒", "歇到一半，用眼时间就减少约八成，这样抽空歇一下也划算。这是为了方便坚持，不是医学标准。歇得更久，下一轮会长一些")}
           ${stepField("return_prompt_min", "离开多久后，回来时询问是否休息过", Math.round((c.return_prompt_s || 300) / 60), 2, 20, 1, "分")}
           <div class="form-row">
             <div><div>番茄钟专注时的休息提醒</div><div class="scene-sub">智能：先不打扰，负荷超过平时两倍才提醒。到了番茄钟自己的休息，不会再另外提醒</div></div>
@@ -1733,6 +1761,15 @@ function renderSettingsView(state) {
               <button type="button" class="btn-ghost" id="btn-test-sound" style="padding:5px 9px;font-size:12px;">试听</button>
             </div>
           </div>
+          <div class="form-row" data-needs="sound">
+            <div><div>背景音</div><div class="scene-sub">当前是「${SCAPES[curTheme].name}」。选「一直」时，锁屏、开会和 10 分钟没操作时会停。提示音和按键音不受影响</div></div>
+            <div style="display:flex;gap:10px;align-items:center;">
+              <button type="button" class="btn-ghost" id="btn-test-scape" style="padding:5px 9px;font-size:12px;">试听</button>
+              <select id="cfg-rest_sound" aria-label="背景音">
+                ${AMBIENCE.map(([v, name]) => `<option value="${v}" ${c.rest_sound === v ? "selected" : ""}>${name}</option>`).join("")}
+              </select>
+            </div>
+          </div>
           <div data-needs="sound">
             ${stepField("volume", "音量", c.volume ?? 80, 10, 100, 10, "%")}
           </div>
@@ -1741,11 +1778,12 @@ function renderSettingsView(state) {
       <div class="set-col">
         <section class="desk-card">
           <div class="desk-head"><h3>什么时候提醒</h3><small>习惯数据只存在这台电脑上</small></div>
-          <div class="scene-sub">看视频、玩游戏和全屏时也会提醒，卡片在主屏右下角，不抢键盘。有些游戏独占全屏，卡片显示不出来，会先响一声，退出后再弹。想让某个应用不提醒，到「单独设置应用」里加上它。</div>
+          <div class="scene-sub">看视频、玩游戏和全屏时也会提醒，卡片在主屏右下角，不抢键盘。你在打字时，它会等你停手，最多等 3 分钟。有些游戏独占全屏，卡片显示不出来，会先响一声，退出后再弹。想让某个应用不提醒，到「单独设置应用」里加上它。</div>
           ${checkField("pre_due", "快到时间时，趁你停手提醒", c.pre_due !== false, "比如刚切换窗口、停下打字或暂停视频")}
           ${checkField("auto_end_rest", "休息够了，回来操作就自动结束", c.auto_end_rest !== false)}
           ${checkField("post_game", "游戏结束后建议休息", c.post_game !== false)}
           ${checkField("game_cue", "玩游戏时，等你停手再提醒", Boolean(c.game_cue), "到时间后，停手 10 秒就弹卡片，最多等 3 分钟；关掉就到点直接弹")}
+          ${checkField("meeting_quiet", "开会时不提醒", c.meeting_quiet !== false, "别的软件在用麦克风或摄像头时先不弹卡片，用完再提醒，Discord 除外。只看有没有在用，不录音，也不看画面")}
           ${checkField("hourly_adapt", "在你最费眼的时段提前提醒", Boolean(c.hourly_adapt))}
           ${checkField("checkin", "偶尔问一句「眼睛累吗」", c.checkin !== false, "一天最多两次，用来检查负荷估得准不准")}
           ${checkField("ml_assist", "根据过往习惯调整提醒", Boolean(c.ml_assist), "关闭时只学习，不改变提醒")}
@@ -2004,6 +2042,10 @@ function renderSettingsView(state) {
     if (ev.target.closest("#btn-open-login-items")) return void tauriCall("open_login_items_settings");
     if (ev.target.closest("#btn-widget-reset")) return void tauriCall("reset_widget");
     if (ev.target.closest("#btn-dim-try")) return void dispatch("preview_dim");
+    if (ev.target.closest("#btn-test-scape")) {
+      if (!ui.ambience) playAmbience(curTheme, { volume: Number(document.getElementById("cfg-volume").value) }, 10, { night: viewOf(ui.state).phase === "night", force: true });
+      return;
+    }
     if (ev.target.closest("#btn-test-sound")) {
       previewSound();
       return;
@@ -2097,7 +2139,7 @@ function settingsOnPage() {
     const v = Math.round(Number(f.value)) || Number(f.min);
     return Number((f.value = String(Math.max(Number(f.min), Math.min(Number(f.max), v)))));
   };
-  const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt",
+  const checks = ["startup", "sky", "ui_sky", "pet", "checkin", "game_kind", "pre_due", "auto_end_rest", "post_game", "game_cue", "meeting_quiet", "hourly_adapt",
     "ml_assist", "sound", "dim_rest", "motion", "visual_trial", "capture_games", "auto_dim", "dim_games", "camera_auto", "camera_tips", "camera_scene", "camera_apps", "update_check"];
   const out = {};
   for (const k of checks) {
@@ -2105,7 +2147,7 @@ function settingsOnPage() {
     const f = el(k);
     if (f) out[k] = f.checked;
   }
-  for (const k of ["strategy", "pom_remind", "zone", "backlight", "dim_by", "widget_fullscreen"]) {
+  for (const k of ["strategy", "pom_remind", "rest_sound", "zone", "backlight", "dim_by", "widget_fullscreen"]) {
     const f = el(k);
     if (f) out[k] = f.value;
   }
@@ -2270,6 +2312,16 @@ function applyState(state) {
   if (state.last_toast && state.last_toast.id > ui.lastToastId) {
     ui.lastToastId = state.last_toast.id;
     if (state.last_toast.sound && state.config?.sound !== false) playCueMelody(state.config, state.last_toast.sound);
+  }
+
+  // Without an end in sight it is asked for a little at a time, so that it still stops when the background process does.
+  const playFor = state.config.rest_sound === "always" ? 30 : state.live.rest?.left || 0;
+  if (state.live.ambience && playFor > 0 && soundOn) {
+    ui.ambience = true;
+    playAmbience(theme, state.config, playFor, { night: viewOf(state).phase === "night" });
+  } else if (ui.ambience) {
+    ui.ambience = false;
+    stopAmbience();
   }
 
   if (ui.inTauri) {

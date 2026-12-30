@@ -1,6 +1,7 @@
 /** Time of day, moon and season for the scenes. Times come from the bridge as local minutes. */
 import { WEST_LAKE, ON_THE_LAKE, HANGZHOU, westLakeNow, onTheLakeNow, hangzhouNow, SEASON } from "./scenes/hangzhou.js";
 import { PLACES } from "./scenes/places.js";
+import { TRAIN } from "./scenes/train.js";
 import { themeId } from "./format.js";
 
 export const PHASES = [["dawn", "清晨"], ["day", "白天"], ["dusk", "黄昏"], ["night", "夜晚"]];
@@ -9,10 +10,10 @@ const HOME = { 4: westLakeNow, 5: hangzhouNow, 10: onTheLakeNow }; // the Hangzh
 export const SCENES = [
   [{ id: "pine", name: "松间湖", at: "day" }], [{ id: "sand", name: "赤砂谷", at: "day" }],
   [{ id: "bay", name: "月潮湾", at: "night" }], [{ id: "vinyl", name: "黑胶茶室", at: "dusk" }],
-  WEST_LAKE, HANGZHOU, ...PLACES.map((p) => [p]), ON_THE_LAKE,
+  WEST_LAKE, HANGZHOU, ...PLACES.map((p) => [p]), ON_THE_LAKE, [TRAIN],
 ];
 /** Where the heart of each picture is, from its left edge: a narrower window crops around it. */
-const FOCUS = { pine: 0.66, sand: 0.62, bay: 0.46, vinyl: 0.68, duanqiao: 0.55, su: 0.56, quyuan: 0.68, pinghu: 0.68, longjing: 0.7, jiuxi: 0.5, manlong: 0.55, gongchen: 0.48, qiantang: 0.6, rain: 0.68, onsen: 0.66, kyoto: 0.66, capsule: 0.68, santan: 0.48, leifeng: 0.68, bench: 0.6 };
+const FOCUS = { pine: 0.66, sand: 0.62, bay: 0.46, vinyl: 0.68, duanqiao: 0.55, su: 0.56, quyuan: 0.68, pinghu: 0.68, longjing: 0.7, jiuxi: 0.5, manlong: 0.55, gongchen: 0.48, qiantang: 0.6, rain: 0.68, onsen: 0.66, kyoto: 0.66, capsule: 0.68, santan: 0.48, leifeng: 0.68, bench: 0.6, train: 0.66 };
 for (const scene of SCENES.flat()) scene.focus = FOCUS[scene.id];
 
 function phaseOf({ rise, set, now }) {

@@ -50,7 +50,7 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
 
   await t.test("no Chinese is left on the English page, in any theme", async () => {
     const page = await browser.page(1440, 860);
-    for (let theme = 0; theme < 11; theme++) {
+    for (let theme = 0; theme < 12; theme++) {
       await page.open(`en/?theme=${theme}`);
       if (!theme) await sleep(700); // the small pictures come one by one
       assert.deepEqual(await page.run(CHINESE), [], `theme ${theme}`);
@@ -60,7 +60,7 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
   await t.test("the words on the widget stay clear of the bars behind them, in any theme and language", async () => {
     const page = await browser.page(1440, 860);
     for (const lang of ["en", "zh"])
-      for (let theme = 0; theme < 11; theme++) {
+      for (let theme = 0; theme < 12; theme++) {
         await page.open(`${lang}/?theme=${theme}`);
         const [end, start, long, max] = await page.run(`(() => {
           const at = (slot) => document.querySelector("#piece [data-slot=" + slot + "]"), words = at("meta");

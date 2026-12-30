@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { hasBrowser, launch, sleep } from "./browser.mjs";
 
-const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const THEMES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const HEALTH = `(() => {
   const ids = [...document.querySelectorAll("[id]")].map((n) => n.id);
   return { repeated: ids.filter((id, i) => ids.indexOf(id) !== i), broken: /NaN|undefined/.test(document.body.innerHTML), art: document.querySelectorAll(".hero-svg, .sculpt-svg").length };
@@ -30,7 +30,7 @@ test("pages", opts, async (t) => {
       await page.click(`${pet} .pet-head`);
       assert.ok(await page.run(`Boolean(document.querySelector("${pet} .is-happy"))`), `${theme}: the animal can be stroked`);
       // The thing in the drawing that pauses it: nothing may lie over it, not even the animal's empty corners
-      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40]][theme];
+      const prop = ["lbody", "flame", "lbody", null, [87, 63], [87, 70], [86.5, 58], [90, 71], [88, 56], [50, 97], [64, 40], [84, 56]][theme];
       const under = prop && await page.run(`(() => {
         const r = document.querySelector("${typeof prop === "string" ? `[data-slot=${prop}]` : ".sculpt-svg"}").getBoundingClientRect(), [x, y] = ${JSON.stringify(typeof prop === "string" ? [50, 50] : prop)};
         return document.elementFromPoint(r.x + (r.width * x) / 100, r.y + (r.height * y) / 100)?.closest("[data-wact]")?.dataset.wact;
@@ -350,7 +350,11 @@ test("pages", opts, async (t) => {
       return { map: [Math.round(map.width), Math.round(map.height)], covered, spilt, gap: art.left > map.left + 1 || art.right < map.right - 1,
         heart: (art.left + art.width * focus - map.left) / map.width, pet: pet.left >= map.left && pet.right <= map.right && pet.bottom <= box(".hero-rail-wrap").top + 2, note: document.getElementById("quick-note").offsetHeight, whole: Math.abs(art.width - map.width) < 2 && Math.abs(art.height - map.height) < 2 };
     })()`;
-    for (const [w, h] of [[1240, 760], [1600, 960], [1970, 1060], [980, 700]]) {
+    const curves = `(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), card = box("#signals-card"), studio = box(".widget-studio-card");
+      return { card: card.height > 0, grid: box("#signals-grid").height, above: card.bottom < studio.top, spare: studio.bottom - box(".widget-studio-row").bottom, ornament: [box(".footer-ornament svg").height, box(".footer-ornament").height] };
+    })()`;
+    for (const [w, h] of [[1240, 760], [1600, 960], [1970, 1060], [980, 700], [2293, 960]]) {
       await size(w, h);
       const tall = {};
       for (const layout of ["info", "even", "wide", "view", "immerse"]) {
@@ -362,6 +366,10 @@ test("pages", opts, async (t) => {
         if (layout === "immerse") assert.deepEqual(s.map, [w, h], "the landscape is the window");
         if (layout === "wide" && w >= 1480) assert.ok(s.note > 200, `the note has room: ${s.note}`);
         if (layout === "view") assert.ok(s.map[0] > w * 0.9, "the landscape spans the window");
+        const c = await page.run(curves);
+        assert.ok(c.ornament[0] <= c.ornament[1] + 1, `${layout} at ${w}x${h}: the drawing in the footer is whole: ${c.ornament}`);
+        assert.equal(c.card, layout === "view", `${layout} at ${w}x${h}: the curves have a card only in 赏景`);
+        if (layout === "view") assert.ok(c.grid > 100 && c.above && c.spare < 30, `the curves stand above the widget's card, which has no empty room: ${JSON.stringify(c)}`);
       }
       assert.ok(tall.info < tall.even && tall.even < tall.view, `${w}x${h}: ${JSON.stringify(tall)}`);
     }
@@ -514,6 +522,36 @@ test("pages", opts, async (t) => {
     assert.deepEqual(page.errors, []);
   });
 
+  await t.test("the picture of the week", async () => {
+    const page = await browser.page(1240, 760);
+    const ready = async () => { for (let i = 0; i < 100 && !(await page.run(`Boolean(document.querySelector(".week-do [data-save]:enabled"))`)); i++) await sleep(50); };
+    // Colours in the landscape, and ink in the bars, the sentences and the last line
+    const look = `(() => {
+      const c = document.querySelector(".week-view canvas"), pen = c.getContext("2d");
+      const colours = (...box) => { const d = pen.getImageData(...box).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return seen.size; };
+      return [c.width, c.height, colours(0, 0, 1080, 560), colours(72, 900, 936, 180), colours(72, 1170, 936, 180), colours(72, 1360, 936, 40), pen.getImageData(0, 0, 1080, 560).data.reduce((sum, v) => (sum * 31 + v) % 1000003, 7)];
+    })()`;
+    for (const theme of THEMES) {
+      await page.open(`index.html?theme=${theme}`);
+      await page.run(`document.querySelector('[data-nav="analytics"]').click()`);
+      await sleep(450); // the page slides in
+      await page.click("#view-analytics [data-week]");
+      await ready();
+      const [w, h, ...inks] = await page.run(look);
+      assert.deepEqual([w, h], [1080, 1440]);
+      assert.ok(inks[0] > 200 && inks.slice(1, 4).every((n) => n > 10), `${theme}: ${inks}`);
+      if (theme === 4) {
+        const before = inks.at(-1);
+        await page.click('.week-view [data-scene="su"]');
+        await ready();
+        assert.notEqual((await page.run(look)).at(-1), before, "another scene");
+        assert.equal(await page.run(`document.querySelectorAll(".week-view .on").length`), 2);
+      }
+      await healthy(page, `week ${theme}`);
+      await page.key("Escape", 27);
+      assert.equal(await page.run(`document.querySelectorAll(".week-view").length`), 0);
+    }
+  });
   await t.test("the parts of the settings", async () => {
     const page = await browser.page(1240, 800);
     await page.open("index.html?theme=4&view=settings");

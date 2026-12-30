@@ -23,7 +23,7 @@ from eyecare.core.camera import CAL, ONCE, SCREEN, AppEyes, Camera, border, for_
 from eyecare.core.audio import PRESET_LABELS, audible
 from eyecare.core.daylight import NEAR, daylight, options, settle, sky, zones
 from eyecare.core.dimmer import PREVIEW_S, Dimming, parts_of, whole
-from eyecare.core.engine import APP_OFF
+from eyecare.core.engine import APP_OFF, duration as _secs
 from eyecare.core.fight import Fight, Interruption
 from eyecare.core.inputs import Baselines, Summary
 from eyecare.core.insights import Highlights, dominant, shares
@@ -41,24 +41,26 @@ from eyecare.core.live import (
     upgrade,
     validate,
 )
+from eyecare.core.meeting import CASUAL, Meeting, in_call
 from eyecare.core.play import PlayOrWatch
 from eyecare.core.scenes import CHOICES, GameKind
-from eyecare.core.recap import daily_recap, weekly_recap
+from eyecare.core.recap import daily_recap, week_picture, weekly_recap
 from eyecare.core.retry import Backoff
 from eyecare.core.vision import REASONS, Signals, fmt, local_text_density, logical_height
 from eyecare.core.workspace import GONE_S, MAX_MINUTES, SLEPT_S, THEMES, Desk
-from eyecare.platforms import Availability, backend
+from eyecare.platforms import Availability, MediaUse, backend
 
 
 SOUND_CODES = tuple(code for code, _ in PRESET_LABELS)
-THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute")  # default voice of each theme
-SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop")  # until each had its own
+THEME_SOUNDS = ("drop", "wood", "bell", "bowl", "zheng", "cup", "eaves", "icicle", "suikin", "orbit", "flute", "platform")  # default voice of each theme
+SHARED_SOUNDS = ("drop", "wood", "bell", "bowl", "drop", "wood", "bowl", "bell", "wood", "bell", "drop", "platform")  # until each had its own
 OWN_EXE = "adaptive-eye-care.exe"
 SNOOZE_MIN = (5, 10, 15)  # what the card offers; a plain "later" takes the snooze_s of the settings
 MODULES = ("pomodoro", "todo", "note", "charts", "camera", "today", "load", "hours", "mix", "rest", "stamina", "actions")
 UNSURE_S = 4  # after a click on the other screen, readings may still be from the one before
 ASIDE_S = 10  # the other screen is read this much longer after the head turned back
 CAMERA_IDLE_OFF_S = 300  # 5 minutes of camera-away + no input on Mac: release camera so display can sleep
+AMBIENCE_IDLE_S = 600  # the background sound that plays all the time stops after so long without a key or the pointer
 # Why an activity was recognised
 WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文档": "文档页面，在持续打字", "聊天": "一条条的短消息", "用 AI": "常用的 AI 应用，或你标记过的页面",
              "填表格": "整齐的格子和数字", "读长文": "成段的文字，打字很少", "刷图文": "图片和短文字交错",
@@ -67,24 +69,17 @@ WHY_SCENE = {"写代码": "代码的排版，或常用的编程软件", "写文�
 # What "restore defaults" covers. The switches of single apps, the capture permission and learned habits stay.
 SETTINGS = (
     "strategy", "adaptive_s", "fixed_s", "max_break_s", "min_break_s", "effective_break_s", "return_prompt_s",
-    "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "hourly_adapt", "ml_assist",
-    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
+    "visual_percent", "pre_due", "auto_end_rest", "post_game", "game_cue", "meeting_quiet", "hourly_adapt", "ml_assist",
+    "checkin", "backlight", "game_kind", "sky", "ui_sky", "home_layout", "widget_fullscreen", "pet", "pom_remind", "sound", "rest_sound", "volume", "dim_rest", "motion", "fps", "visual_trial", "capture_games",
     "auto_dim", "dim_by", "dim_max", "dim_games", "camera_auto", "camera_tips", "near_cm", "camera_scene", "update_check",
 )
 # Load, relative to the target, up to which a focus round keeps reminders back.
 POM_LIMIT, POM_LIMIT_ENDING, POM_ENDING_S = 2.0, 2.6, 1200
 POM_QUIET_S = 15  # hands off for this long in the break of the pomodoro: the rest has begun
 POM_BACK_S = 10  # touched within this time: the user is there, and the next round can begin
+MEDIA_EVERY_S = 2  # how often to ask who uses the microphone or a camera
+OWN_CAMERA_S = 6  # the system may still report our own camera for so long after it was closed
 POM_CARD_S = 60  # how long the card stays when the break has come and the user works on
-
-
-def _secs(v):
-    v = max(0, int(v))
-    if v >= 3600:
-        return f"{v // 3600} 小时 {(v % 3600) // 60} 分"
-    if v < 60:
-        return f"{v} 秒"
-    return f"{v // 60} 分 {v % 60} 秒" if v % 60 else f"{v // 60} 分钟"
 
 
 class HeadlessController:
@@ -163,6 +158,10 @@ class HeadlessController:
         self.probe_down = False
         self.game_kind = GameKind()
         self.play = PlayOrWatch()
+        self.meeting = Meeting()
+        self.talking = False  # what it says, also when the reminders are not to wait for it
+        self.media, self.media_age = MediaUse(), MEDIA_EVERY_S  # who uses the microphone or a camera, and how old that is
+        self.own_camera_s = OWN_CAMERA_S  # since our own camera was last allowed to be open
         self.playing = False  # a game is in front: the desktop widget lets clicks through to it
         self.watching = self.guessing = False
         self.backlight = self.backend.Backlight() if (self.backend and not testing) else None
@@ -196,9 +195,10 @@ class HeadlessController:
         self.started_mono = None
         self.deadline_mono = None
         self.end_pending = False
-        self.last_save = 0
+        self.last_save = now
         self.pom_card, self.pom_card_s = "", 0  # "break" when it has come, "back" when it is over and the next round waits; seconds left to show it
         self.pom_rested = False  # in this break of the pomodoro
+        self.pom_held = False  # it ran when everything was paused, and goes on with the rest
         self.cleared = []  # last batch of deleted to-dos, for undo
         self.history_60 = []  # up to 60 entries of [effort, bright, text, change, dimmed]
         self.last_values = [None, None, None, None, 0]
@@ -245,7 +245,7 @@ class HeadlessController:
         mode = self.live.c["pom_remind"]
         if self.desk.on_break or self.desk.waiting:
             return True
-        if self.desk.deadline is None or mode == "always":
+        if self.desk.deadline is None and not self.pom_held or mode == "always":
             return False
         if mode == "never":
             return True
@@ -270,6 +270,36 @@ class HeadlessController:
             self.pom_rested = True
             self._pom_note("accept")
 
+    def _follow_meeting(self, ctx, elapsed):
+        """While others use the microphone or a camera, somebody is probably talking to somebody."""
+        self.own_camera_s = 0 if self.live.c["camera"] and not self.camera_hold else self.own_camera_s + elapsed
+        c = self.live.c
+        if not (c["meeting_quiet"] or c["rest_sound"] == "always") or not self.backend:
+            self.meeting, self.media, self.talking = Meeting(), MediaUse(), False
+            return False
+        self.media_age += elapsed
+        if self.media_age >= MEDIA_EVERY_S:
+            self.media_age = 0
+            try:
+                use = self.backend.media_use(self.own_camera_s < OWN_CAMERA_S)
+            except Exception:
+                use = None  # the reminders go on as without it
+            self.media = use if isinstance(use, MediaUse) else MediaUse()
+        # Voice chat in a game is part of the game, which has reminders of its own.
+        self.talking = self.meeting.tick(in_call(self.media), elapsed) and (ctx not in GAMES or self.guessing)
+        return self.talking and c["meeting_quiet"]
+
+    def ambience(self, now):
+        """Whether the surroundings of the theme play now: in a rest, or all the time the computer is in use."""
+        m = self.live
+        if m.paused or m.c["rest_sound"] == "off" or self.talking or m.ctx in ("locked", "sleep") or not audible(m.c, now):
+            return False
+        # One that began by itself may have nobody there to hear it, and after a rest the reminder sound has the word.
+        if m.rest and m.pom_rest != "quiet" and not m.milestone:
+            return True
+        # Nobody may be there any more, and a computer that plays something does not go to sleep.
+        return m.c["rest_sound"] == "always" and self.interruption.quiet < AMBIENCE_IDLE_S
+
     def _end_pom_rest(self, back=0):
         m = self.live
         if m.pom_rest:
@@ -277,6 +307,21 @@ class HeadlessController:
                 self.signals.round.clear()
             self.return_active = 0
             self.persist()
+
+    def _hold_pomodoro(self, hold):
+        """Pausing stops the pomodoro too, as its own button does, and going on starts it again."""
+        d = self.desk
+        if hold:
+            self.pom_held = d.deadline is not None or d.auto_paused
+            if d.deadline is not None:
+                self._end_pom_rest()
+                d.toggle()
+            d.auto_paused = False
+            self.pom_card = ""
+        elif self.pom_held:
+            self.pom_held = False
+            if d.deadline is None:
+                d.toggle()
 
     def _leave_break(self, outcome):
         """Out of the break by hand. What there was of a rest counts."""
@@ -294,11 +339,11 @@ class HeadlessController:
             m.withdraw()  # one reminder is enough
             self.pom_card_s, self.pom_rested = POM_CARD_S, False
             self._pom_note("shown")
-            self._emit_event("pomodoro_break", "该休息了", sound="start")
+            self._emit_event("pomodoro_break", "该休息了", sound=None if m.meeting else "start")
         elif turned == "focus":
             if m.pom_rest:
                 m.timer_elapsed()
-            self._emit_event("pomodoro_back", "休息够了", sound="finish")
+            self._emit_event("pomodoro_back", "休息够了", sound=None if m.meeting else "finish")
         elif turned == "gone":
             self._end_pom_rest()
         m.pom_hold = self._pomodoro_hold()
@@ -313,9 +358,9 @@ class HeadlessController:
                 self._pom_rest("asked")
             elif ctx == "locked" or self.camera.presence == "away":
                 self._pom_rest("quiet")
-            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"}:  # a film is no rest
+            elif min(quiet, spent) >= POM_QUIET_S and ctx in ELIGIBLE | {"assistant"} and not m.meeting:  # a film is no rest, and listening to others neither
                 self._pom_rest("quiet", since=min(quiet, spent))
-        elif d.waiting and not m.rest and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
+        elif d.waiting and not m.rest and not m.paused and quiet < POM_BACK_S and ctx not in UNSAFE_PROMPT | {"unknown"}:
             d.toggle()
 
     def _show_pomodoro(self, ctx, exe):
@@ -325,7 +370,7 @@ class HeadlessController:
         card = "back" if d.waiting else "break" if d.on_break and not self.live.rest and self.pom_card_s else ""
         if card and ctx == "unknown":  # in the middle of a change of windows
             return
-        self.pom_card = card if card and ctx in ELIGIBLE and self.can_deliver(exe) else ""
+        self.pom_card = card if card and ctx in ELIGIBLE and not self.live.meeting and self.can_deliver(exe) else ""
 
     def _game_chime(self):
         """A short sound is the only reminder that reaches a game which has the screen to itself."""
@@ -714,7 +759,7 @@ class HeadlessController:
             return "app"
         wanted = {app for app, what in off.items() if "camera_open" in what}
         if wanted:
-            if self.backend and (m.t % 2 == 0 or self.camera_hold != "app"):
+            if self.backend and (m.u.now.second % 2 == 0 or self.camera_hold != "app"):
                 self.camera_running = wanted & self.backend.running_apps()
             if getattr(self, "camera_running", None):
                 return "app"
@@ -824,7 +869,7 @@ class HeadlessController:
                 }
                 | ({"app_eyes": self.app_eyes.rows} if self.live.c["camera_apps"] else {}),
             )
-            self.last_save = self.live.t
+            self.last_save = self.live.u.now
         except OSError:
             pass
 
@@ -1066,6 +1111,7 @@ class HeadlessController:
             m.withdraw(settle=0)
         if ctx == "busy" and shell_state == Availability.FULLSCREEN and state and state.window_id == window_id and state.full:
             ctx = "immersive"
+        m.meeting = self._follow_meeting(ctx, max(1, int((now - m.u.now).total_seconds())))
         if ctx in GAMES:
             self.playing = True
         elif before == exe:  # not in the middle of a change of windows
@@ -1176,7 +1222,7 @@ class HeadlessController:
         if previous > 0 and m.u.streak == 0:
             self.signals.round.clear()
             cam.new_round()
-        if cam.presence and self._may_tell(ctx, exe, state) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold):
+        if cam.presence and self._may_tell(ctx, exe, state) and not (m.prompt or m.rest or m.pending_return or m.checkin.pending or m.focus_left or m.pom_hold or m.meeting):
             tip = cam.next_tip()
             if tip and tip["kind"] in ONCE:
                 self._keep_cal(m.c["camera_cal"] | dict(asked=1), m.c["camera_cals"])
@@ -1213,7 +1259,7 @@ class HeadlessController:
         if delivery and m.prompt:
             a = m.choice()
             self._emit_event("prompt", f"{a['name']} · {a['seconds']} 秒", self.reason(), sound="start" if audible(m.c, now) else None)
-        if delivery or m.t - self.last_save >= 30:
+        if delivery or abs((m.u.now - self.last_save).total_seconds()) >= 30:  # the clock may be put back
             self.persist()
 
     def _scene_card(self, ctx, frame, dpi):
@@ -1312,6 +1358,8 @@ class HeadlessController:
         p = payload or {}
         with self.lock:
             m = self.live
+            if action.startswith("desk_pom_"):
+                self.pom_held = False  # what is said to the pomodoro itself counts
             if action == "start_rest" and self.desk.phase == "break":
                 if not self.desk.on_break:
                     self.desk.toggle()
@@ -1380,6 +1428,7 @@ class HeadlessController:
                 m.paused = not m.paused  # stops the clock as well as the reminders
                 if m.paused:
                     m.cancel()
+                self._hold_pomodoro(m.paused)
                 return dict(ok=True, paused=m.paused)
             elif action == "set_focus":
                 mins = max(0, int(p.get("minutes", m.c["focus_minutes"])))
@@ -1737,8 +1786,10 @@ class HeadlessController:
                     enabled=self.enabled(),
                     playing=self.playing,
                     rest=rest_info,
+                    ambience=self.ambience(now),
                     prompt=prompt_info,
-                    pending_return=m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
+                    meeting=dict(apps=[app for app in self.media.apps if app not in CASUAL]) if m.meeting else None,
+                    pending_return=None if m.meeting else m.pending_return and m.pending_return | dict(away_s=m.pending_return["seconds"]),
                     checkin=m.checkin.pending is not None,
                     feeling=bool(m.feeling),
                     feedback=bool(m.feedback),
@@ -1817,6 +1868,7 @@ class HeadlessController:
                     left=d_left,
                     running=self.desk.deadline is not None,
                     waiting=self.desk.waiting,
+                    held=self.pom_held,
                     fresh=self.desk.fresh,
                     card=self.pom_card,
                     holding=m.pom_hold,
@@ -1830,6 +1882,7 @@ class HeadlessController:
                     peak_30=prof30,
                     recap_daily=daily_recap(m.archive, m.timing, m.timeline),
                     recap_weekly=weekly_recap(m.archive, m.timing),
+                    week=week_picture(m.archive),
                     timeline_round=m.timeline.items(True),
                     timeline_today=m.timeline.items(False),
                     timing_rows=m.timing.summary_rows(),

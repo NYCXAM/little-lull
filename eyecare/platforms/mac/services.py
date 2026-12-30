@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 
-from eyecare.platforms import Availability, WindowInfo
+from eyecare.platforms import Availability, MediaUse, WindowInfo
 from . import DATA, data_dir
 from .apps import BROWSERS, canonical_app_id
 from .capture import CAPTURE_HELP, Monitor as _BaseMonitor, capture_stopped
@@ -134,6 +134,10 @@ def screen_count() -> int | None:
 
 def notification_state() -> Availability:
     return _client.notification_state()
+
+
+def media_use(own_camera: bool) -> MediaUse:
+    return _client.media_use(own_camera)
 
 
 @contextmanager
