@@ -72,7 +72,7 @@
 
 ### Windows
 
-1. 在[最新版本](https://github.com/NYCXAM/little-lull/releases/latest)页面下载文件名以 `-setup.exe` 结尾的安装包，约 20 MB。
+1. 在[最新版本](https://github.com/NYCXAM/little-lull/releases/latest)页面下载文件名以 `-setup.exe` 结尾的安装包，约 28 MB。
 2. 双击运行。安装包**没有代码签名**，Windows 很可能会提示“Windows 已保护你的电脑”。点**更多信息**，核对文件名，再点**仍要运行**。
 3. 按提示装完。它只装给当前用户，不需要管理员权限，也不用另外装 Python 之类的东西。
 

@@ -72,7 +72,7 @@ Everything is on the page of the [latest release](https://github.com/NYCXAM/litt
 
 ### Windows
 
-1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 20 MB.
+1. Download the file ending in `-setup.exe` from the [latest release](https://github.com/NYCXAM/little-lull/releases/latest). It is about 28 MB.
 2. Run it. The installer is **not code-signed**, so Windows will probably say "Windows protected your PC". Click **More info**, check the file name, then click **Run anyway**.
 3. Follow the installer. It installs for your user account only, needs no administrator rights, and needs no Python or other tools.
 
