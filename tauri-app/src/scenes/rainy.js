@@ -206,16 +206,22 @@ function runners(k, id, runs, small) {
       art += lens(id,4,x,end,1.16*scale,-4,.94);
       return;
     }
-    // Compress the travel distance, then restore the shape of the drop.
-    const sy = h/224;
-    art += `<clipPath id="${id}run${i}"><rect x="${x-5}" y="${y}" width="10" height="${h}"/></clipPath><g clip-path="url(#${id}run${i})"><g transform="translate(${x} ${y}) scale(1 ${sy})">
-      <g class="trickle" style="animation-duration:${seconds}s;animation-delay:-${f(seconds*rnd(.16,.94))}s">
-        <g transform="scale(${scale} ${scale/sy})">
-          <path d="M0-15Q-.45-8-1-2H1Q.2-7 0-15" fill="url(#${id}tail)"/>
-          <use href="#${id}lens4"/>
+    // Follow the centre cubic between the ribbon edges.
+    const [, path] = ribbon(nodes.map(([a,b]) => [f(a-x),f(b-y),0]));
+    const rhythm = i%2 === 0 ? "rainLinger" : i%3 === 0 ? "rainTwice" : "rainRun";
+    const stop = rhythm === "rainLinger" ? 3 : 2;
+    const [bx,by] = nodes[stop];
+    art += lens(id,0,bx,by,.38*scale,0,.56);
+    if (rhythm === "rainTwice") art += lens(id,0,nodes[4][0],nodes[4][1],.38*scale,0,.56);
+    art += `<clipPath id="${id}run${i}"><rect x="${x-5}" y="${y}" width="10" height="${h}"/></clipPath>
+      <g clip-path="url(#${id}run${i})"><g transform="translate(${x} ${y})">
+        <g class="rain-runner" style="offset-path:path('${path}');animation-name:${rhythm};animation-duration:${seconds}s;animation-delay:-${f(seconds*rnd(.16,.94))}s">
+          <g transform="scale(${scale})">
+            <path d="M0-15Q-.4-8-1-2H1Q.2-7 0-15" fill="url(#${id}tail)"/>
+            <use href="#${id}lens4" fill-opacity="1"/>
+          </g>
         </g>
-      </g>
-    </g></g>`;
+      </g></g>`;
   });
   return { art, wiped };
 }
@@ -264,37 +270,52 @@ function wetGlass(k, id, small = false) {
 }
 
 function rainfall(k, id) {
-  const { rnd, repeat } = k;
-  // Keep the longest tails above the visible area when the tile wraps.
-  const layer = (name, count, min, max, width, opacity, seconds) => {
-    const tile = id + name;
-    const near = name === "near";
-    const d = repeat(count, i => {
-      const l = f(rnd(min,max)), x = f(rnd(265,805)), y = f(rnd(-45,235));
-      // Thin the foreground without moving the seeded beads.
-      if (near && i%2) return "";
-      const dx = f(-l*.22);
-      return near ? `M${x} ${y}q${f(dx/2-.94)} ${l/2} ${dx} ${l}q${f(-dx/2+.94)} -${l/2} ${-dx} -${l}Z`
-        : `M${x} ${y}l${dx} ${l}`;
+  let cool = "", warm = "", tiles = "";
+  const layer = (name, count, min, max, width, opacity, seconds, rows) => {
+    const tile = id + name, height = rows*280, drift = f(height*.22);
+    // Preserve the first row's random draws for the seeded glass.
+    let seed = count;
+    const extra = () => (seed = seed*16807 % 2147483647)/2147483647;
+    // Cover the extra width swept out by the slant.
+    const perRow = Math.round(count*582/540);
+    const d = k.repeat(perRow*rows, i => {
+      const rnd = i < count ? k.rnd : extra;
+      const length = f(min+(max-min)*rnd()), x = f(266+582*rnd());
+      const y = f(280*Math.floor(i/perRow)-45+280*rnd());
+      if (name !== "near") return `M${x} ${y}v${length}`;
+      if (i%2) return "";
+      const half = f(length/2);
+      return `M${x} ${y}q-.9 ${half} 0 ${length}q.9 -${half} 0 -${length}Z`;
     });
-    return `<defs><path id="${tile}" d="${d}" ${near ? 'fill="currentColor" stroke="none"' : ""}/></defs>
-      <g class="rainfall" style="animation-duration:${seconds}s" stroke-width="${width}" opacity="${opacity}">
-        <use href="#${tile}" y="-280"/><use href="#${tile}"/>
-      </g>`;
+    // Shear all strokes together to keep the exact slope.
+    tiles += `<path id="${tile}" d="${d}" transform="matrix(1 0 -.22 1 0 0)" ${name==="near" ? 'fill="currentColor" stroke="none"' : ""}/>`;
+    const group = `<g class="rainfall" style="--rain-x:-${drift}px;--rain-y:${height}px;animation-duration:${seconds*rows}s" stroke-width="${width}" opacity="${opacity}">
+      <use href="#${tile}" x="${drift}" y="-${height}"/><use href="#${tile}"/>
+    </g>`;
+    cool += group;
+    if (name !== "far") warm += group;
   };
-  return `<defs><g id="${id}fall" fill="none" stroke-linecap="round">
-    ${layer("far",358,2,7,.39,.29,2.1)}
-    ${layer("middle",148,6,16,.67,.43,1.24)}
-    ${layer("near",44,26,44,1,.18,.82)}
-    </g><clipPath id="${id}cones"><path d="${lamps.map(x => `M${x-5} 140h10l25 65h-60Z`).join("")}"/></clipPath></defs>
-    <use href="#${id}fall" color="#def1ff" stroke="#def1ff"/>
-    <use href="#${id}fall" color="#fff1bc" stroke="#fff1bc" clip-path="url(#${id}cones)" opacity="${k.lamp}"/>`;
+  layer("far",358,2,7,.39,.29,2.1,2);
+  layer("middle",148,6,16,.67,.43,1.24,3);
+  layer("near",44,26,44,1,.18,.82,4);
+  return `<defs>${tiles}<clipPath id="${id}cones"><path d="${lamps.map(x => `M${x-5} 140h10l25 65h-60Z`).join("")}"/></clipPath></defs>
+    <g fill="none" stroke-linecap="round">
+      <g color="#def1ff" stroke="#def1ff">${cool}</g>
+      <g color="#fff1bc" stroke="#fff1bc" clip-path="url(#${id}cones)" opacity="${k.lamp}">${warm}</g>
+    </g>`;
 }
 
 function ledge(k) {
-  const splashes = k.repeat(18, i => k.wrap(k.rnd(270,763), k.rnd(216,219),
-    `<path d="M-2.6 0a2.6 .42 0 1 0 5.2 0a2.6 .42 0 1 0-5.2 0M-.65-.25l-.8-1.15M.5-.25l.9-1.45${i%3 ? "" : "M0-.5v-1.6"}"
-      stroke="#e4f5ff" stroke-linecap="round" stroke-width=".36" fill="none" opacity=".46"/>`, f(k.rnd(.45,1.1))));
+  const groups = ["","",""];
+  for (let i=0; i<18; i++) {
+    const h = f(1.1 + (i*7%13)/10);
+    groups[i%3] += k.wrap(f(k.rnd(270,763)), f(k.rnd(216,219)),
+      `<path d="M0 0Q-1.6-.8-2.9 0M0 0Q1.6-.8 2.9 0M0 0L-1.6-${h}M0 0L1.5-${f(2.7-h*.6)}${i%4 ? "" : `M0 0V-${f(h+.4)}`}"/>`,
+      f(k.rnd(.45,1.1)));
+  }
+  const splashes = groups.map((drops,i) =>
+    `<g class="rain-splash" style="animation-name:rainSplash${i};animation-duration:${[1.3,1.7,2.3][i]}s;animation-delay:-${[.1,.7,1.5][i]}s" stroke="#e4f5ff" stroke-linecap="round" stroke-width=".4" stroke-dasharray="1.4 6" fill="none">${drops}</g>`
+  ).join("");
   return k.rect(265,215,535,5,"#596b79") + k.line("M265 215H800","#abbfc8",.7) + splashes;
 }
 
