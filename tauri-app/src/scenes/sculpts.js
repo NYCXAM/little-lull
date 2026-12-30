@@ -3,6 +3,7 @@
  * (time, meta, rest, bar, tide, picon), so patchSculpt() keeps every one of them up to date.
  */
 import { t } from "../i18n.js";
+import { widgetGlass } from "./rainy.js";
 import { trainCar } from "./train.js";
 import { widgetDetails } from "./details.js";
 import { makeKit } from "./kit.js";
@@ -134,8 +135,7 @@ function rainWindow(id, d) {
         <rect x="56" y="30" width="208" height="180" fill="url(#${id}sky)"/>
         ${repeat(7, (i) => { const h = 34 + ((i * 29) % 40); return `<rect x="${58 + i * 30}" y="${210 - h}" width="26" height="${h}" fill="#2b3a4c"/>${repeat(4, (j) => `<rect x="${63 + i * 30 + (j % 2) * 10}" y="${216 - h + Math.floor(j / 2) * 13}" width="6" height="7" fill="#ffcf83" opacity="${(i + j) % 3 ? 0.75 : 0.15}"/>`)}`; })}
         <g class="rainfall" opacity=".55">${repeat(44, (i) => `<path d="M${56 + ((i * 47) % 214)} ${-260 + ((i * 83) % 470)}l-2 13" stroke="#dcebf4" stroke-width="1.200"/>`)}</g>
-        ${repeat(24, (i) => `<ellipse cx="${62 + ((i * 53) % 198)}" cy="${36 + ((i * 37) % 166)}" rx="${1.400 + (i % 3) * 0.7}" ry="${1.800 + (i % 3) * 0.9}" fill="#e8f4fa" opacity=".5"/>`)}
-        ${repeat(5, (i) => `<g transform="translate(${76 + i * 42} 26)"><g class="trickle" style="animation-delay:-${i * 2.300}s"><path d="M0 0V-34" stroke="#eaf5fa" stroke-width="1.400" opacity=".4"/><ellipse rx="2.600" ry="3.600" fill="#eef8fc" opacity=".85"/></g></g>`)}
+        ${widgetGlass(makeKit(), id)}
       </g>
       <path d="M160 30V92M160 172V210M56 76H264" stroke="#a27b58" stroke-width="6"/>
       <rect x="82" y="92" width="156" height="82" rx="14" fill="#152433" opacity=".72"/>
