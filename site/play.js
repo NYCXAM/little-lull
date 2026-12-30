@@ -101,7 +101,8 @@ export function startPlay({ words, lang, calm }) {
   }, { rootMargin: "500px" }).observe($("real"));
 
   // ---- Twelve animals on a hill ----
-  $("hill").innerHTML = GALLERY.map((w, i) => `<button type="button" data-pet="${w.id}" style="--i:${i}"><span></span><b>${t(ANIMALS[w.id])}</b><small>♪ ${t(SOUNDS[w.id][1])}</small></button>`).join("");
+  $("hill").style.setProperty("--pet-count", GALLERY.length);
+  $("hill").innerHTML = GALLERY.map((w, i) => `<button type="button" data-pet="${w.id}" style="--offset:${i - (GALLERY.length - 1) / 2}"><span></span><b>${t(ANIMALS[w.id])}</b><small>♪ ${t(SOUNDS[w.id][1])}</small></button>`).join("");
   let napping = false;
   const settle = () => {
     const sat = Number($("sat").value);

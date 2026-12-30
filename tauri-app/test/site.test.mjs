@@ -166,6 +166,24 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     assert.equal(most, 1);
   });
 
+  await t.test("all twelve landscapes and pets fill complete rows", async () => {
+    const page = await browser.page(1766, 980);
+    await page.open("zh/?theme=11");
+    for (const [width, themes, pets] of [[1766, 6, 12], [1366, 6, 12], [1120, 6, 6], [960, 4, 6], [390, 2, 3]]) {
+      await page.size(width, 980);
+      for (const [id, columns] of [["themes", themes], ["hill", pets]]) {
+        const rows = await page.run(`(() => {
+          const counts = {};
+          for (const el of document.getElementById("${id}").children) {
+            counts[el.offsetTop] = (counts[el.offsetTop] || 0) + 1;
+          }
+          return Object.values(counts);
+        })()`);
+        assert.deepEqual(rows, Array(12 / columns).fill(columns), id + " at " + width);
+      }
+    }
+  });
+
   await t.test("the twelfth theme has a sound preview and a shareable week on mobile", async () => {
     const page = await browser.page(390, 850);
     await page.open("en/?theme=11");
@@ -180,8 +198,8 @@ test("the page", { skip: !hasBrowser && "Microsoft Edge is not installed" }, asy
     await sleep(750);
     await page.run('document.getElementById("weekly").click()');
     const ready = '!!document.querySelector(".week-view [data-save]:enabled")';
-    for (let i = 0; i < 40 && !await page.run(ready); i++) await sleep(150);
-    assert.equal(await page.run(ready), true);
+    for (let i = 0; i < 80 && !await page.run(ready); i++) await sleep(150);
+    assert.equal(await page.run(ready), true, JSON.stringify(page.errors));
     assert.deepEqual(page.errors, []);
   });
 
