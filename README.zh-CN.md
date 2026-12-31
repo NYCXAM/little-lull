@@ -4,17 +4,17 @@
 
 [English](README.md) · **简体中文**
 
-**写到半句话，休息提醒可以等一等。**
+**你在做什么，休息提醒就跟着调整。**
 
 [在线试用](https://little-lull.maxcai.dev/zh/?ref=github)　·　[下载 Windows / Mac 版](https://github.com/NYCXAM/little-lull/releases/latest)
 
-[![打字时提醒先等一等。停手后，角落弹出卡片，点击“开始休息”进入倒计时。](docs/images/demo-zh.gif)](https://little-lull.maxcai.dev/zh/?ref=github)
+[![开会时先等着，散会后弹出提醒卡片。玩游戏时，停手 10 秒后卡片才出现。点击“开始休息”进入倒计时。](docs/images/demo-zh.gif)](https://little-lull.maxcai.dev/zh/?ref=github)
 
 <sub>点击动图，在浏览器里用示例数据试一试。无需安装。</sub>
 
 </div>
 
-“歇一会”会根据用眼情况调整休息间隔。到了该休息的时候，它会等你停下打字、切换窗口或暂停视频，再在屏幕角落弹出一张卡片，不抢键盘焦点。
+“歇一会”是一款免费开源的休息提醒软件，支持 Mac 和 Windows，会跟着你正在做的事调整。眼睛累得快，就早点提醒；用得轻松，就晚一些。到了该休息的时候，它会挑个合适的时机：开会就等你开完，工作、看视频或玩游戏时，就尽量等你停一停，再在屏幕角落弹出一张小卡片。在 Mac 上，它住在菜单栏里。
 
 **屏幕分析和摄像头默认关闭。** 开启后，画面只在本机处理，不保存、不上传。用眼负担是估算值，[不能当作医学测量](#免责声明)。
 
@@ -22,12 +22,13 @@
 
 ## 功能
 
-**挑时候提醒**
+**跟着你正在做的事调整**
 - 多久提醒一次，跟着眼睛走。看小字、画面偏亮、操作密集时会早一些，轻松时会晚一些。设成 30 分钟，一轮大约是 20 到 35 分钟。
-- 提醒卡片出现在屏幕角落，不抢键盘，不理它就会自己收起，2 分钟后再来，之后间隔越来越长。
-- 正在打字时，等你停手再提醒，最多等 3 分钟。
 - 开会时不提醒：别的软件在用麦克风或摄像头，就等它用完。Discord 语音常常一挂几小时，不算开会。
 - 玩游戏时，等你停手 10 秒再提醒，最多等 3 分钟。
+- 快到休息时间时，如果你暂停视频，它可能会提前提醒。即使视频一直播放，到了时间也会提醒。
+- 正在打字时，等你停手再提醒，最多等 3 分钟。
+- 提醒卡片出现在屏幕角落，不抢键盘，不理它就会自己收起，2 分钟后再来，之后间隔越来越长。
 - 锁屏离开 5 分钟以上算休息过；离开得短，回来时会问你一句。
 - 每个应用都可以单独设置：不提醒、不检测、不调亮度、关摄像头。
 
@@ -97,6 +98,12 @@ Get-FileHash .\*-setup.exe
 3. 打开**系统设置 → 隐私与安全性**，往下找到“安全性”，点**仍要打开**。这个按钮大约保留一小时，没看到就再打开一次软件。
 4. 在弹出的框里再点一次**仍要打开**，用触控 ID 或管理员密码确认。以后就能直接打开了。
 
+想确认文件没有被改过，可以算出它的 SHA-256，和发布页上的对比：
+
+```bash
+shasum -a 256 ~/Downloads/Little-Lull_*_arm64.dmg
+```
+
 软件启动时不会要任何权限，用到时才问：
 - **录屏：** 打开屏幕分析时请求。不允许的话，就不能识别你在做什么，也不能自动调暗，其他功能照常。macOS 隔一段时间可能会再问一次。
 - **摄像头：** 打开摄像头时请求。如果先拒绝了，以后在系统设置里允许，要退出软件再打开才生效。
@@ -123,7 +130,7 @@ Get-FileHash .\*-setup.exe
 2. **多久休息一次。** 可选 20 到 60 分钟，还可以设每次最多休息多久。
 3. **屏幕分析。** 默认关闭。不打开的话，只按时间和键鼠操作估算。
 4. **摄像头。** 默认关闭，区别见[下文](#摄像头是可选的)。
-5. **番茄钟、待办、桌面摆件和提示音。** 还可以选择要不要开机自动启动。
+5. **番茄钟、待办、桌面摆件和提示音。** 还可以选择是否在登录时自动启动。
 
 以后用的时候：
 - 关掉窗口后，软件会留在托盘。左键打开主页，右键可以显示摆件或退出。Mac 上是留在菜单栏，点一下图标就有这些选项。
@@ -224,7 +231,7 @@ Get-FileHash .\*-setup.exe
 
 ## 自己编译
 
-下面是 Windows 的步骤。Mac 版用 [`tools/mac/build-app.sh`](tools/mac/build-app.sh) 编译，需要准备什么写在文件开头。
+### 在 Windows 上
 
 需要 Windows 11、[python.org 的 Python 3.13](https://www.python.org/downloads/)、带 C++ 的 [Visual Studio 生成工具](https://visualstudio.microsoft.com/downloads/)、[Rust](https://rustup.rs/) 和 [Node.js](https://nodejs.org/)。后台只用 Python 标准库。
 
@@ -239,6 +246,26 @@ npm run tauri build
 ```
 
 编译好后，双击主目录里的 `启动Tauri版.cmd`。重新编译前，先从托盘退出正在运行的程序。
+
+### 在 Mac 上
+
+需要 Apple 芯片、macOS 14 或更新的 Mac，Xcode 命令行工具（`xcode-select --install`）、[Python 3.13](https://www.python.org/downloads/)、[Rust](https://rustup.rs/) 和 [Node.js](https://nodejs.org/)，另外还要准备：
+- **一张代码签名证书，** 放在登录钥匙串里，自签名的就行：在“钥匙串访问”里选**证书助理 → 创建证书**，类型选**代码签名**。证书的名称和内容里不能有邮箱地址，否则脚本会停下。
+- **打包进软件的 Python：** 从 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 下载 `cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz`，脚本会核对它的 SHA-256。
+
+```bash
+git clone https://github.com/NYCXAM/little-lull.git
+cd little-lull
+SIGN_IDENTITY="你的证书名称" \
+PYTHON_STANDALONE_TAR="$HOME/Downloads/cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz" \
+tools/mac/build-app.sh
+```
+
+成品在 `tools/mac/out`，有软件本体和 DMG。其他可选设置写在 [`build-app.sh`](tools/mac/build-app.sh) 开头。
+
+### 测试和安装包
+
+下面是 Windows 的命令。
 
 **测试。** 界面测试会在后台打开一个隐藏的 Edge，结束后自动关闭。
 

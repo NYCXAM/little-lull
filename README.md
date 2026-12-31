@@ -4,17 +4,17 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Break reminders that wait for a pause.**
+**Break reminders that adapt to what you’re doing.**
 
 [Try the demo](https://little-lull.maxcai.dev/en/?ref=github) · [Download for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest)
 
-[![Little Lull waits while you type. When you pause, a card appears in the corner. Selecting Start a break starts the countdown.](docs/images/demo-en.gif)](https://little-lull.maxcai.dev/en/?ref=github)
+[![The reminder waits until a meeting ends. In a game, the card appears after 10 seconds of inactivity. Selecting Start a break starts the countdown.](docs/images/demo-en.gif)](https://little-lull.maxcai.dev/en/?ref=github)
 
 <sub>Click the animation to try the app with sample data. No installation needed.</sub>
 
 </div>
 
-Little Lull adjusts the time between breaks as you work. When a break is due, it looks for a pause in your typing, a window switch or a paused video. A small card appears in the corner without taking keyboard focus.
+Little Lull is a free, open-source break reminder for Mac and Windows that adapts to what you’re doing. Breaks come sooner when your eyes are working hard and later when they are not. When one is due, it looks for a good moment: it waits until your meeting is over, and tries to catch a pause in your work, video or game. Then a small card appears in the corner. On a Mac it lives in the menu bar.
 
 **Screen analysis and camera access are off by default.** If you enable them, images are processed on your device and never saved or uploaded. The app’s estimate of eye strain is [not a medical measurement](#disclaimer).
 
@@ -22,12 +22,13 @@ Little Lull adjusts the time between breaks as you work. When a break is due, it
 
 ## Features
 
-**Reminders that fit in**
+**Adapts to what you're doing**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
-- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
-- While you type it waits for you to stop, for 3 minutes at most.
 - No reminders in meetings: while another app uses the microphone or camera, the card waits until it is done. Discord voice often runs for hours, so it does not count as one.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
+- If you pause a video shortly before a break is due, Little Lull may remind you a little early. If you keep watching, it still reminds you when the break is due.
+- While you type it waits for you to stop, for 3 minutes at most.
+- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
@@ -99,6 +100,12 @@ The app is called 歇一会 in Finder.
 3. Open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway**. The button stays for about an hour. If it is not there, open the app once more.
 4. Click **Open Anyway** again in the window that follows, and confirm with Touch ID or an administrator password. From then on it opens normally.
 
+To check your copy, compare its SHA-256 with the one on the release page:
+
+```bash
+shasum -a 256 ~/Downloads/Little-Lull_*_arm64.dmg
+```
+
 It asks for no permission when it starts, only when something needs it:
 - **Screen recording,** when you turn on screen analysis. Without it the app cannot tell what you are doing or dim the screen by itself; everything else works. macOS may ask again from time to time.
 - **Camera,** when you turn on the camera. If you refuse at first and allow it later in System Settings, quit the app and open it again.
@@ -125,7 +132,7 @@ A tour of about a minute opens the first time. Every choice takes effect at once
 2. **How often to rest.** Choose 20 to 60 minutes between breaks, and how long a break may be.
 3. **Screen analysis.** Off until you turn it on. Without it, the app uses only time, keyboard and mouse activity.
 4. **Camera.** Off until you turn it on. See [below](#the-camera-is-optional).
-5. **Focus timer, to-do list, desktop widget, sounds.** Also whether to start with Windows.
+5. **Focus timer, to-do list, desktop widget, sounds.** You can also choose to start Little Lull when you sign in.
 
 After that:
 - Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit. On a Mac it stays in the menu bar, and a click on the icon shows all of these.
@@ -226,7 +233,7 @@ The software is provided as is, without warranty of any kind, and you use it at 
 
 ## Build from source
 
-These are the steps for Windows. The Mac version is built with [`tools/mac/build-app.sh`](tools/mac/build-app.sh); what it needs is listed at the top of that file.
+### On Windows
 
 You need Windows 11, [Python 3.13 from python.org](https://www.python.org/downloads/), [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with C++, [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/). The backend uses Python's standard library only.
 
@@ -241,6 +248,26 @@ npm run tauri build
 ```
 
 Then double-click `启动Tauri版.cmd` ("start the Tauri version") in the main folder. Quit a running copy from the tray before you build again.
+
+### On a Mac
+
+You need an Apple silicon Mac with macOS 14 or newer, the Xcode command line tools (`xcode-select --install`), [Python 3.13](https://www.python.org/downloads/), [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/), and also:
+- **A code signing certificate** in your login keychain. A self-signed one will do: in Keychain Access, choose **Certificate Assistant → Create a Certificate**, with the type **Code Signing**. Its name and details must not contain an email address, or the script stops.
+- **The Python that goes into the app:** `cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz` from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). The script checks its SHA-256.
+
+```bash
+git clone https://github.com/NYCXAM/little-lull.git
+cd little-lull
+SIGN_IDENTITY="name of your certificate" \
+PYTHON_STANDALONE_TAR="$HOME/Downloads/cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz" \
+tools/mac/build-app.sh
+```
+
+The app and the DMG are then in `tools/mac/out`. The other settings are listed at the top of [`build-app.sh`](tools/mac/build-app.sh).
+
+### Tests and installer
+
+These are the commands for Windows.
 
 **Tests.** The interface tests open a hidden Edge and close it when they are done.
 
