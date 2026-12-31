@@ -4,7 +4,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**Break reminders that wait for a pause.**
+**Break reminders that adapt to what you’re doing.**
 
 [Try the demo](https://little-lull.maxcai.dev/en/?ref=github) · [Download for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest)
 
@@ -14,7 +14,7 @@
 
 </div>
 
-Little Lull is a free, open-source break reminder for Mac and Windows. On a Mac it lives in the menu bar. It adjusts the time between breaks as you work. When a break is due, it looks for a pause in your typing, a window switch or a paused video. A small card appears in the corner without taking keyboard focus.
+Little Lull is a free, open-source break reminder for Mac and Windows that adapts to what you’re doing. Breaks come sooner when your eyes are working hard and later when they are not. When one is due, a small card appears in the corner at a moment that suits you, whether you are working, in a meeting, watching a video or playing a game. On a Mac it lives in the menu bar.
 
 **Screen analysis and camera access are off by default.** If you enable them, images are processed on your device and never saved or uploaded. The app’s estimate of eye strain is [not a medical measurement](#disclaimer).
 
