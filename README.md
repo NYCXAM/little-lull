@@ -8,13 +8,13 @@
 
 [Try the demo](https://little-lull.maxcai.dev/en/?ref=github) · [Download for Windows or Mac](https://github.com/NYCXAM/little-lull/releases/latest)
 
-[![Little Lull waits while you type. When you pause, a card appears in the corner. Selecting Start a break starts the countdown.](docs/images/demo-en.gif)](https://little-lull.maxcai.dev/en/?ref=github)
+[![The reminder waits until a meeting ends. In a game, the card appears after 10 seconds of inactivity. Selecting Start a break starts the countdown.](docs/images/demo-en.gif)](https://little-lull.maxcai.dev/en/?ref=github)
 
 <sub>Click the animation to try the app with sample data. No installation needed.</sub>
 
 </div>
 
-Little Lull is a free, open-source break reminder for Mac and Windows that adapts to what you’re doing. Breaks come sooner when your eyes are working hard and later when they are not. When one is due, a small card appears in the corner at a moment that suits you, whether you are working, in a meeting, watching a video or playing a game. On a Mac it lives in the menu bar.
+Little Lull is a free, open-source break reminder for Mac and Windows that adapts to what you’re doing. Breaks come sooner when your eyes are working hard and later when they are not. When one is due, it looks for a good moment: it waits until your meeting is over, and for a pause in your work, video or game. Then a small card appears in the corner. On a Mac it lives in the menu bar.
 
 **Screen analysis and camera access are off by default.** If you enable them, images are processed on your device and never saved or uploaded. The app’s estimate of eye strain is [not a medical measurement](#disclaimer).
 
@@ -22,12 +22,13 @@ Little Lull is a free, open-source break reminder for Mac and Windows that adapt
 
 ## Features
 
-**Reminders that fit in**
+**Adapts to what you're doing**
 - The time between breaks follows your eyes. Small text, a bright screen and busy input make it shorter, light use makes it longer. Set it to 30 minutes and a round lasts about 20 to 35.
-- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
-- While you type it waits for you to stop, for 3 minutes at most.
 - No reminders in meetings: while another app uses the microphone or camera, the card waits until it is done. Discord voice often runs for hours, so it does not count as one.
 - During a game it waits until your hands have been still for 10 seconds, for 3 minutes at most.
+- If you pause a video shortly before a break is due, Little Lull may remind you a little early. If you keep watching, it still reminds you when the break is due.
+- While you type it waits for you to stop, for 3 minutes at most.
+- The card appears in a corner. It never takes the keyboard, and it leaves by itself if you ignore it. It comes back after 2 minutes, then after longer and longer waits.
 - If you lock the screen for 5 minutes or more, that counts as a break. After a shorter absence it asks.
 - For each app you can turn off reminders, screen analysis, dimming or the camera.
 
@@ -131,7 +132,7 @@ A tour of about a minute opens the first time. Every choice takes effect at once
 2. **How often to rest.** Choose 20 to 60 minutes between breaks, and how long a break may be.
 3. **Screen analysis.** Off until you turn it on. Without it, the app uses only time, keyboard and mouse activity.
 4. **Camera.** Off until you turn it on. See [below](#the-camera-is-optional).
-5. **Focus timer, to-do list, desktop widget, sounds.** Also whether to start with Windows.
+5. **Focus timer, to-do list, desktop widget, sounds.** You can also choose to start Little Lull when you sign in.
 
 After that:
 - Closing the window keeps the app in the tray. Left-click the icon to open it, right-click to show the widget or quit. On a Mac it stays in the menu bar, and a click on the icon shows all of these.
