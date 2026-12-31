@@ -14,7 +14,7 @@
 
 </div>
 
-“歇一会”会根据用眼情况调整休息间隔。到了该休息的时候，它会等你停下打字、切换窗口或暂停视频，再在屏幕角落弹出一张卡片，不抢键盘焦点。
+“歇一会”是一款免费开源的休息提醒软件，支持 Mac 和 Windows，在 Mac 上住在菜单栏里。它会根据用眼情况调整休息间隔。到了该休息的时候，它会等你停下打字、切换窗口或暂停视频，再在屏幕角落弹出一张卡片，不抢键盘焦点。
 
 **屏幕分析和摄像头默认关闭。** 开启后，画面只在本机处理，不保存、不上传。用眼负担是估算值，[不能当作医学测量](#免责声明)。
 
@@ -96,6 +96,12 @@ Get-FileHash .\*-setup.exe
 2. 软件没有加入每年收费的 Apple 开发者计划，**没有经过苹果公证**，所以 macOS 第一次会拦住它。点**完成**，不要点蓝色的**移到废纸篓**。
 3. 打开**系统设置 → 隐私与安全性**，往下找到“安全性”，点**仍要打开**。这个按钮大约保留一小时，没看到就再打开一次软件。
 4. 在弹出的框里再点一次**仍要打开**，用触控 ID 或管理员密码确认。以后就能直接打开了。
+
+想确认文件没有被改过，可以算出它的 SHA-256，和发布页上的对比：
+
+```bash
+shasum -a 256 ~/Downloads/Little-Lull_*_arm64.dmg
+```
 
 软件启动时不会要任何权限，用到时才问：
 - **录屏：** 打开屏幕分析时请求。不允许的话，就不能识别你在做什么，也不能自动调暗，其他功能照常。macOS 隔一段时间可能会再问一次。
@@ -224,7 +230,7 @@ Get-FileHash .\*-setup.exe
 
 ## 自己编译
 
-下面是 Windows 的步骤。Mac 版用 [`tools/mac/build-app.sh`](tools/mac/build-app.sh) 编译，需要准备什么写在文件开头。
+### 在 Windows 上
 
 需要 Windows 11、[python.org 的 Python 3.13](https://www.python.org/downloads/)、带 C++ 的 [Visual Studio 生成工具](https://visualstudio.microsoft.com/downloads/)、[Rust](https://rustup.rs/) 和 [Node.js](https://nodejs.org/)。后台只用 Python 标准库。
 
@@ -239,6 +245,26 @@ npm run tauri build
 ```
 
 编译好后，双击主目录里的 `启动Tauri版.cmd`。重新编译前，先从托盘退出正在运行的程序。
+
+### 在 Mac 上
+
+需要 Apple 芯片、macOS 14 或更新的 Mac，Xcode 命令行工具（`xcode-select --install`）、[Python 3.13](https://www.python.org/downloads/)、[Rust](https://rustup.rs/) 和 [Node.js](https://nodejs.org/)，另外还要准备：
+- **一张代码签名证书，** 放在登录钥匙串里，自签名的就行：在“钥匙串访问”里选**证书助理 → 创建证书**，类型选**代码签名**。证书的名称和内容里不能有邮箱地址，否则脚本会停下。
+- **打包进软件的 Python：** 从 [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) 下载 `cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz`，脚本会核对它的 SHA-256。
+
+```bash
+git clone https://github.com/NYCXAM/little-lull.git
+cd little-lull
+SIGN_IDENTITY="你的证书名称" \
+PYTHON_STANDALONE_TAR="$HOME/Downloads/cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz" \
+tools/mac/build-app.sh
+```
+
+成品在 `tools/mac/out`，有软件本体和 DMG。其他可选设置写在 [`build-app.sh`](tools/mac/build-app.sh) 开头。
+
+### 测试和安装包
+
+下面是 Windows 的命令。
 
 **测试。** 界面测试会在后台打开一个隐藏的 Edge，结束后自动关闭。
 

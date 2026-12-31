@@ -14,7 +14,7 @@
 
 </div>
 
-Little Lull adjusts the time between breaks as you work. When a break is due, it looks for a pause in your typing, a window switch or a paused video. A small card appears in the corner without taking keyboard focus.
+Little Lull is a free, open-source break reminder for Mac and Windows. On a Mac it lives in the menu bar. It adjusts the time between breaks as you work. When a break is due, it looks for a pause in your typing, a window switch or a paused video. A small card appears in the corner without taking keyboard focus.
 
 **Screen analysis and camera access are off by default.** If you enable them, images are processed on your device and never saved or uploaded. The app’s estimate of eye strain is [not a medical measurement](#disclaimer).
 
@@ -98,6 +98,12 @@ The app is called 歇一会 in Finder.
 2. The app is not in Apple's paid developer programme and **not notarised by Apple**, so macOS stops it the first time. Click **Done**, not the blue **Move to Trash**.
 3. Open **System Settings → Privacy & Security**, scroll down to Security and click **Open Anyway**. The button stays for about an hour. If it is not there, open the app once more.
 4. Click **Open Anyway** again in the window that follows, and confirm with Touch ID or an administrator password. From then on it opens normally.
+
+To check your copy, compare its SHA-256 with the one on the release page:
+
+```bash
+shasum -a 256 ~/Downloads/Little-Lull_*_arm64.dmg
+```
 
 It asks for no permission when it starts, only when something needs it:
 - **Screen recording,** when you turn on screen analysis. Without it the app cannot tell what you are doing or dim the screen by itself; everything else works. macOS may ask again from time to time.
@@ -226,7 +232,7 @@ The software is provided as is, without warranty of any kind, and you use it at 
 
 ## Build from source
 
-These are the steps for Windows. The Mac version is built with [`tools/mac/build-app.sh`](tools/mac/build-app.sh); what it needs is listed at the top of that file.
+### On Windows
 
 You need Windows 11, [Python 3.13 from python.org](https://www.python.org/downloads/), [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with C++, [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/). The backend uses Python's standard library only.
 
@@ -241,6 +247,26 @@ npm run tauri build
 ```
 
 Then double-click `启动Tauri版.cmd` ("start the Tauri version") in the main folder. Quit a running copy from the tray before you build again.
+
+### On a Mac
+
+You need an Apple silicon Mac with macOS 14 or newer, the Xcode command line tools (`xcode-select --install`), [Python 3.13](https://www.python.org/downloads/), [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/), and also:
+- **A code signing certificate** in your login keychain. A self-signed one will do: in Keychain Access, choose **Certificate Assistant → Create a Certificate**, with the type **Code Signing**. Its name and details must not contain an email address, or the script stops.
+- **The Python that goes into the app:** `cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz` from [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). The script checks its SHA-256.
+
+```bash
+git clone https://github.com/NYCXAM/little-lull.git
+cd little-lull
+SIGN_IDENTITY="name of your certificate" \
+PYTHON_STANDALONE_TAR="$HOME/Downloads/cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz" \
+tools/mac/build-app.sh
+```
+
+The app and the DMG are then in `tools/mac/out`. The other settings are listed at the top of [`build-app.sh`](tools/mac/build-app.sh).
+
+### Tests and installer
+
+These are the commands for Windows.
 
 **Tests.** The interface tests open a hidden Edge and close it when they are done.
 
