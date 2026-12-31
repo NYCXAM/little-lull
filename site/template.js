@@ -23,6 +23,10 @@ const EYE = `<svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 1
 export function page(lang) {
   const w = WORDS[lang];
   const name = NAME[lang];
+  const ogImg = `${HOME}/og-image-${lang}.jpg?v=1`;
+  const ogAlt = lang === "zh"
+    ? "歇一会（Little Lull）主页预览 — 支持 Windows 和 Mac 的桌面护眼助手"
+    : "Little Lull homepage preview — desktop eye-care companion for Windows and Mac";
   const tile = (id, art) => `
         <article class="tile t-${id}">
           <div class="scene" aria-hidden="true">${art}</div>
@@ -35,8 +39,20 @@ export function page(lang) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${name}</title>
   <meta name="description" content="${w.about}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="${HOME}/${lang}/" />
+  <meta property="og:site_name" content="${name}" />
   <meta property="og:title" content="${name}" />
   <meta property="og:description" content="${w.about}" />
+  <meta property="og:image" content="${ogImg}" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="${ogAlt}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${name}" />
+  <meta name="twitter:description" content="${w.about}" />
+  <meta name="twitter:image" content="${ogImg}" />
   ${ICONS}
   <link rel="canonical" href="${HOME}/${lang}/" />
   <link rel="alternate" hreflang="zh-CN" href="../zh/" />
@@ -238,7 +254,21 @@ export const door = () => `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${NAME.zh} · ${NAME.en}</title>
-  <meta name="description" content="${WORDS.zh.about} ${WORDS.en.about}" />
+  <meta name="description" content="${WORDS.en.about}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="${HOME}/" />
+  <meta property="og:site_name" content="${NAME.en}" />
+  <meta property="og:title" content="${NAME.en} · ${NAME.zh}" />
+  <meta property="og:description" content="${WORDS.en.about}" />
+  <meta property="og:image" content="${HOME}/og-image-en.jpg?v=1" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Little Lull homepage preview — desktop eye-care companion for Windows and Mac" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${NAME.en} · ${NAME.zh}" />
+  <meta name="twitter:description" content="${WORDS.en.about}" />
+  <meta name="twitter:image" content="${HOME}/og-image-en.jpg?v=1" />
   ${ICONS}
   <script>
     var kept = null;
