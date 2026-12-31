@@ -23,10 +23,10 @@ const EYE = `<svg viewBox="0 0 480 310"><defs><clipPath id="lids"><path d="M40 1
 export function page(lang) {
   const w = WORDS[lang];
   const name = NAME[lang];
-  const ogImg = `${HOME}/og-image-${lang}.jpg?v=1`;
+  const ogImg = `${HOME}/og-image.jpg?v=2`;
   const ogAlt = lang === "zh"
-    ? "歇一会（Little Lull）主页预览 — 支持 Windows 和 Mac 的桌面护眼助手"
-    : "Little Lull homepage preview — desktop eye-care companion for Windows and Mac";
+    ? "歇一会（Little Lull）— 支持 Windows 和 macOS 的免费开源智能护眼助手"
+    : "Little Lull — Smart break reminders that adapt to your activity. Free & open source for Windows & macOS";
   const tile = (id, art) => `
         <article class="tile t-${id}">
           <div class="scene" aria-hidden="true">${art}</div>
@@ -46,8 +46,8 @@ export function page(lang) {
   <meta property="og:description" content="${w.about}" />
   <meta property="og:image" content="${ogImg}" />
   <meta property="og:image:type" content="image/jpeg" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  <meta property="og:image:width" content="2000" />
+  <meta property="og:image:height" content="1000" />
   <meta property="og:image:alt" content="${ogAlt}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${name}" />
@@ -260,15 +260,15 @@ export const door = () => `<!doctype html>
   <meta property="og:site_name" content="${NAME.en}" />
   <meta property="og:title" content="${NAME.en} · ${NAME.zh}" />
   <meta property="og:description" content="${WORDS.en.about}" />
-  <meta property="og:image" content="${HOME}/og-image-en.jpg?v=1" />
+  <meta property="og:image" content="${HOME}/og-image.jpg?v=2" />
   <meta property="og:image:type" content="image/jpeg" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Little Lull homepage preview — desktop eye-care companion for Windows and Mac" />
+  <meta property="og:image:width" content="2000" />
+  <meta property="og:image:height" content="1000" />
+  <meta property="og:image:alt" content="Little Lull — Smart break reminders that adapt to your activity. Free &amp; open source for Windows &amp; macOS" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${NAME.en} · ${NAME.zh}" />
   <meta name="twitter:description" content="${WORDS.en.about}" />
-  <meta name="twitter:image" content="${HOME}/og-image-en.jpg?v=1" />
+  <meta name="twitter:image" content="${HOME}/og-image.jpg?v=2" />
   ${ICONS}
   <script>
     var kept = null;
